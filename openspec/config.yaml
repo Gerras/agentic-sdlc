@@ -9,6 +9,9 @@ context: |
   or fixtures they exercise. Link their results from the change.
   Risk determines design depth, independent review and human involvement.
   Use the smallest workflow that can establish the applicable requirements.
+  For implementation work in this repository, follow the harness coding
+  conventions and quality checks in the root AGENTS.md. Adopting repositories
+  declare their own language, toolchain and checks.
 
 rules:
   proposal:

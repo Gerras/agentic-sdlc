@@ -8,6 +8,14 @@ OpenSpec serves two projects at once. In this repository, we specify and build t
 
 Start with a feature small enough to inspect by hand. The controller should be able to produce a candidate patch, catch an implementation that passes unit tests but misses a scenario, repair it, and resume after interruption. That demonstration exercises more of the vision than running several agents concurrently.
 
+### Harness implementation toolchain
+
+Use strict TypeScript on Node 24 for the controller and Pi adapter. Keep the runtime used in the Pi and OpenSpec assessment and use npm with a committed lockfile for repeatable installs. Bun would introduce a second runtime or package manager to qualify for the same slice. Adopting repositories keep their own toolchains and verification commands. The standing TypeScript, line-width and component-design conventions live in the [repository guidelines](../../../AGENTS.md#building-the-harness).
+
+Choose Biome for formatting and linting. One configuration covers the 100-column formatting target and recommended lint rules. Oxlint with Oxfmt is a viable alternative if we later need a specific type-aware lint rule that the selected Biome release cannot enforce. Keep compiler checking explicit in either case. [Biome CLI](https://biomejs.dev/reference/cli/#biome-ci) · [Oxlint type-aware linting](https://oxc.rs/docs/guide/usage/linter/type-aware.html) · [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html)
+
+At bootstrap, pin compatible tool versions and expose one verification command, `npm run check`. It runs Biome in check-only mode on maintained source and tests, `tsc --noEmit` on both, and `npm test` using `node:test` on compiled tests. A failure in any step fails the command. Test build output belongs in an ignored directory. Keep formatting fixes in a separate `npm run format` command so verification preserves the source it assessed. Map the constituent results to named checks when the harness verifies its own code. [TypeScript strict mode](https://www.typescriptlang.org/tsconfig/strict.html) · [Node 24 test runner](https://nodejs.org/docs/latest-v24.x/api/test.html) · [npm clean install](https://docs.npmjs.com/cli/v11/commands/npm-ci/)
+
 ## Components and authority
 
 ```mermaid
