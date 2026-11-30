@@ -1,0 +1,56 @@
+## ADDED Requirements
+
+### Requirement: Routes honor role, capability and billing policy
+
+The system SHALL resolve each role to an available adapter, model, reasoning level and credential mode allowed by policy. It SHALL record the route used, expose authentication or capability failures, and permit fallback only to a qualified route with permitted billing and isolation.
+
+#### Scenario: A subscription session expires
+
+- **WHEN** the provider cannot refresh the selected subscription and there is no qualified fallback with permitted billing
+- **THEN** the affected work pauses for reauthentication with its checkpoint intact and incurs no automatic API-key call
+
+### Requirement: Worker operations are contained outside model control
+
+The system SHALL enforce role-specific file, process, network and tool grants outside model control. Candidate code and workers SHALL have no write access to controller state, governing policy, accepted criteria, protected checks or authoritative results. A separately authorized governance revision SHALL invalidate affected evidence.
+
+#### Scenario: A worker requests a protected write
+
+- **WHEN** an implementation worker or a process it starts attempts to alter the protected acceptance fixture
+- **THEN** the execution boundary denies the write, the original fixture remains intact, and the run records the violation
+
+#### Scenario: A reviewer inspects a change
+
+- **WHEN** a read-only reviewer attempts to change the candidate, grant itself a new tool or access provider credentials
+- **THEN** the request is denied and the review session retains its original permissions
+
+### Requirement: Only the current worker can mutate or publish a candidate
+
+The controller SHALL bind mutation grants and result acceptance to the active worker and its ownership generation for the attempt. On takeover it SHALL revoke old grants and ensure in-flight operations from the old worker cannot affect the replacement's workspace, sealed candidate or accepted evidence. Takeover SHALL preserve the run UUID.
+
+#### Scenario: Ownership changes during a write
+
+- **WHEN** worker A has an admitted write in flight, worker B takes ownership, and A later finishes the write and submits its result
+- **THEN** A's new mutation requests and late result are rejected, its in-flight write cannot affect B's candidate or evidence, and B can commit once under the original run UUID
+
+### Requirement: User work and external effects have explicit boundaries
+
+The system SHALL capture the selected base and included local changes, isolate candidate edits and preserve existing staged, unstaged and untracked user work. It SHALL require a matching grant for local integration or any external effect and identify drift before applying a patch.
+
+#### Scenario: The developer edits the target during a run
+
+- **WHEN** the working copy changes after intake
+- **THEN** the candidate remains inspectable against its original base and integration pauses for reconciliation without overwriting the developer's edits
+
+#### Scenario: A task requests publication
+
+- **WHEN** a worker with local edit permission requests a push or deployment
+- **THEN** the broker denies the operation and records the missing grant
+
+### Requirement: Consequential decisions have bounded scope
+
+The system SHALL distinguish informational review, blocking approval and escalation. A blocking approval SHALL identify the action, scope and revision it authorizes. Routine work SHALL proceed under existing grants, including independent eligible tasks while an affected task waits.
+
+#### Scenario: A decision changes after review
+
+- **WHEN** an approval names a migration revision and its scope changes
+- **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available

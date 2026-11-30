@@ -1,0 +1,33 @@
+schema: spec-driven
+
+context: |
+  Use OpenSpec for developing this harness and for the SDLC it will run in each
+  adopting repository. The project vision is in agentic-sdlc-vision.md.
+  A change may document intended behavior before implementation. Keep its
+  proposal, delta specs, design, verifiable tasks and acceptance record together.
+  Resume from the relevant active change. Keep executable checks with the code
+  or fixtures they exercise. Link their results from the change.
+  Risk determines design depth, independent review and human involvement.
+  Use the smallest workflow that can establish the applicable requirements.
+
+rules:
+  proposal:
+    - State the intended outcome, affected capabilities, compatibility and scope.
+  specs:
+    - Describe observable behavior and concrete success or failure scenarios.
+    - Put product and library choices in the design.
+  design:
+    - Label proposals and assumptions. Link primary sources for external capabilities.
+    - Record the trade-off and the evidence that would change a significant decision.
+  tasks:
+    - Give each task a stable ID and an observable verification step.
+    - Keep tests with the behavior they check and state dependencies between phases.
+    - Leave implementation tasks open until their own acceptance checks pass.
+
+operations:
+  apply:
+    guidance:
+      - Work in reviewable checkpoints and record evidence and remaining gaps on the change.
+  archive:
+    guidance:
+      - Reconcile the delta with the current specs and verify the integrated change before archiving.

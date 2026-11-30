@@ -1,0 +1,272 @@
+# Proposed architecture for the local SDLC harness
+
+**Decision for the first release.** Build one local TypeScript controller. Use OpenSpec for the developer's workflow, Pi's SDK for role execution, and a disposable local runner for code and checks. The controller is the only component that can authorize a write, accept evidence or mark a change verified. Qualify the first release on this Windows workstation. See the [capability assessment](assessment.md) for upstream sources and local observations, and the [phased roadmap](tasks.md) for exit criteria.
+
+## Context and scope
+
+OpenSpec serves two projects at once. In this repository, we specify and build the harness under `openspec/changes/build-local-sdlc-harness/`. When a developer runs it elsewhere, the harness works on a change under **that repository's** OpenSpec root. Each project owns its requirements, tasks, decisions and results. A run in a target repository cannot revise the harness that is supervising it.
+
+Start with a feature small enough to inspect by hand. The controller should be able to produce a candidate patch, catch an implementation that passes unit tests but misses a scenario, repair it, and resume after interruption. That demonstration exercises more of the vision than running several agents concurrently.
+
+## Components and authority
+
+```mermaid
+flowchart TD
+    Dev[Developer or Pi command] --> C[Local controller]
+    O[OpenSpec change and project policy] --> C
+    C --> A[Role adapter]
+    A --> M[Configured model provider]
+    A --> B[Scoped tool broker]
+    C --> B
+    B --> W[Disposable candidate workspace]
+    C --> V[Independent check runner]
+    W --> V
+    C --> R[Fresh review and acceptance sessions]
+    V --> E[Controller-owned evidence and run state]
+    R --> C
+    C --> E
+    E --> P[OpenSpec verification record and candidate patch]
+```
+
+| Owner | Inputs and outputs | Authority |
+| --- | --- | --- |
+| Controller and OpenSpec integration | Reads the effective requirements, risk policy, task graph and candidate identity. Schedules a role or check. Records a transition and its reason. | Owns run state, budget, task projection and final acceptance. Calls the pinned OpenSpec CLI from the resolved root. |
+| Pi role adapter | Receives a role, task, immutable context references, tool grants, model and effort. Emits messages, structured proposals, tool requests, usage if available, and a terminal outcome. | Can request only the current attempt's grants. Commands to cancel or time out an attempt come from the controller. |
+| Tool broker and workspace | Exposes scoped read, list, edit and named check operations against a disposable snapshot. Returns bounded results to the role and a mutation record to the controller. | Enforces role, path and operation grants outside the model. Has no authority to accept a change. |
+| Verification runner | Takes a sealed candidate, a trusted check definition, runner image and read-only acceptance inputs. Builds or tests in fresh scratch space. | Trusted launcher observes process exit, timeout, required test discovery and result artifacts. Repository code runs with worker privileges. |
+| Run store and report writer | Stores transitions and manifests by run UUID, plus content-addressed diffs and logs. Publishes each run's redacted report and the owning change's run index. | Only the controller writes authoritative records. Reports and the index can be regenerated after interruption. |
+
+### Decision 1 — Keep the development cycle in OpenSpec
+
+1. Resolve the project and spec root explicitly. Start a stock `spec-driven` change from a requirement, or use `status`, `show` and `instructions apply` to resume a named change. For a small fix, keep the required artifacts brief. A high-risk change gets an architectural decision and explicit acceptance scenarios.
+2. Read the current capability specs together with the change's ADDED, MODIFIED, REMOVED and RENAMED requirements. Bind the effective scenarios, policy revision and approved scope to the run. The authoring phase can propose changes to design and acceptance. Once implementation starts, a changed requirement creates a new revision and invalidates affected work.
+3. Give each task a stable ID, prerequisite IDs, scenario references, allowed write scope and named checks. Store human-owned planning information in `tasks.md` or the capability specs. Materialize the execution graph from them at intake. Where an existing plan lacks metadata, the planner proposes the missing mapping in the change before dispatch. Reject cycles, missing references and unknown check IDs. OpenSpec's artifact dependencies determine when *documents* can be authored. The controller's task dependencies determine when *code* can be worked on.
+4. Scope every task checkbox to its own verification. The controller publishes acceptance evidence to the change and syncs/archives only when the applicable integrated gates pass and the local policy permits that operation. An authorized spec-only change can remain active across coding sessions. Raw machine logs stay in protected storage, with durable identifiers and a human-readable summary in the change.
+
+For the bootstrap, developers and their ordinary coding agents follow these same OpenSpec artifacts manually. Once the harness is qualified, it can take a small change to its own code as a target. Pin the running supervisor, policy and acceptance fixtures **outside** that candidate checkout. A candidate controller becomes eligible to supervise a subsequent run only after separate verification. This breaks the circular dependency in testing a harness with itself.
+
+### Stage contracts and handoffs
+
+**The controller calls a stage and consumes its result.** A trusted registry defines each versioned stage's named inputs, permitted outcomes, required outputs per outcome, and maximum capabilities. A workflow selects stages and declares how each outcome binds artifacts to the next stage's inputs. Planning, implementation, checks, reviews and human decisions all use this interface. A stage can be backed by a model, a command or a human response. The controller owns routing, authorization and final acceptance.
+
+For v1, use a local call for built-in handlers. Across the adapter process boundary, the controller wrapper sends and receives the [same JSON messages](#v1-handoff-schema) as newline-delimited JSON over private standard I/O. The wrapper keeps logs and provider-specific events off this protocol channel. The controller dispatches an invocation only after durably recording it. SQLite holds invocation metadata, accepted results, transition decisions and pending dispatches. A protected content-addressed store holds artifact bytes. This works with the sequential runner and requires no queue service.
+
+| Direction | What crosses the boundary |
+| --- | --- |
+| Controller → stage | An **invocation** names the run, workflow node and unique attempt. Its `inputs` map contains immutable, typed artifact references. The attempt record binds these inputs to the OpenSpec change revision, scope, policy, grants, budget and causal predecessor. The broker resolves only references granted to this attempt. |
+| Stage → controller | A **result** echoes the identity, declares one outcome and supplies the named output references for that outcome. The adapter publishes outputs through the broker, which hashes their bytes and records their origin. An outcome can carry a plan, findings, a sealed candidate or observations according to the stage contract. |
+| Controller → next attempt | The controller validates the envelope, matches the active attempt, validates the declared outcome, artifact types, contents, provenance and freshness, and applies the workflow's output-to-input bindings. Required inputs may also come from the pinned run context or a previously accepted output. It commits the result, selected transition and next pending invocation together. |
+
+**A loop-back is an ordinary workflow edge with a budget.** The workflow must declare every re-entry edge, its limit and the escalation or stop outcome when exhausted. The controller also enforces a run-wide bound. Task prerequisites within a plan remain acyclic. A timeout before a valid result is an execution failure. A valid `changes_requested` result is a review decision. The first can retry the same inputs under retry policy. The second starts a fresh implementation attempt with new information.
+
+#### Worked handoff from review to repair
+
+| Step | Controller action |
+| --- | --- |
+| 1. Review candidate A | Invoke `Review` with the pinned requirements, sealed candidate A and its verification evidence. |
+| 2. Review returns `changes_requested` | Accept a `review-findings@1` artifact containing finding F1, its scenario ID, candidate A's digest and supporting evidence. The workflow maps `Review.findings` to `Implement.feedback`. It also supplies the accepted plan and candidate A to the new invocation. |
+| 3. Implement repairs F1 | A new `Implement` attempt consumes those inputs and emits candidate B. Keep the findings and evidence for A in the history. Verify B and review B before using either result to accept B. |
+| 4. Interruption or repeated finding | On restart, dispatch the committed pending invocation. An identical result replay receives its recorded disposition. Conflicting, stale or superseded results cannot advance the workflow. When F1 recurs without progress, take the bounded escalation edge. |
+
+The workflow definition, stage versions and outcome bindings are pinned when a run starts. At intake, check every edge for compatible artifact versions and complete inputs, every loop for a finite limit, and every terminal outcome for its policy obligations. Adding a trusted stage requires registering its contract and handler and wiring it into the chosen workflow. The scheduler handles the same protocol.
+
+#### Validate input sources by path
+
+Start at each supported entry and follow the declared outcome transitions. Count the sources that can supply each port together on that path, including explicit imports, pinned run inputs and edge bindings. A required port needs exactly one type-compatible source. An optional port allows zero or one. Keep mutually exclusive outcomes separate. At a loop header, validate first entry before considering anything the loop body produces, then check the bindings on re-entry. Report the node, port, incoming path and missing or competing bindings before any worker starts.
+
+For example, `Implement.feedback` is optional on initial entry and binds to `Review.findings` on repair. If the repair route also supplies `Implement.candidate` from two sources, the workflow author must select one explicitly. A delivery stage can accept a plan from either an import or an in-flow planner when those entry paths are mutually exclusive. Dispatch still checks the selected artifact's contents and freshness.
+
+**Two other flows exercise the same seam.** A planning-only run can finish with `plan@1`. A delivery run can import that plan after checking its origin, owning change, requirements revision and relevant repository base. Its implementation node consumes the same input type it would receive from an in-flow planner. A completed planning run reports “planned” and leaves the feature's delivery status open.
+
+A future `DeployWatch` stage could take a release identity, rollout ID and observation policy, then return `healthy`, `unhealthy` or `inconclusive` with an observation artifact tied to that rollout. A release workflow could map `unhealthy` to a separate `Rollback` stage when policy grants it access to that environment and release. After an interrupted rollback, reconcile the provider's operation ID before retrying. Qualification in v1 uses a simulated watcher and rollback recorder. Production integration belongs in a later OpenSpec change.
+
+### Decision 2 — Separate the model connection from code execution
+
+Host policy sets the maximum permissions and allowed credential modes. A repository profile selects check IDs, immutable runner definitions, risk rules and role defaults within that ceiling. A change can narrow those grants. A repository that requests a wider boundary receives a decision request scoped to that revision. The first operator interface is a local CLI for start, status, pause, resume, cancel and report. A Pi command can call the same entry points.
+
+Use the Pi SDK in a dedicated local adapter process with an explicit resource loader, scoped model runtime and an allowlist of broker-backed tools. The adapter handles inference credentials. It never loads candidate JavaScript, repo extensions or candidate scripts into its process. The model's file operations and any executable code run through the broker in a different, restricted environment. A fresh read-only review session receives the specification, actual candidate diff and check results. Supply the implementer's claims only as explicitly identified follow-up evidence if needed.
+
+Configure roles by responsibility. Initial candidates are Astra/high for architecture, Sol/medium for planning, Terra for implementation, Sol/high for review, Sol for acceptance and Sol then Astra for troubleshooting. Resolve each to a concrete provider ID, effort and credential profile at startup. Record what actually ran. Both catalogs on this machine contain the three model families, but account support and effort representations can differ by adapter. Use the least costly qualified route according to **usage per accepted change**, including retries. [Capability assessment](assessment.md)
+
+Pi's `openai-codex` login is the first subscription route to qualify. Keep the credential store private to the adapter and let Pi handle refresh. On a refresh failure, suspend the affected run with a reauthentication reason. Retry a transient provider failure within budget. A route change must preserve the allowed account, billing mode, isolation and required capabilities. The official `codex exec` fallback gets the same adapter contract. Initially qualify it for a read-only role. Writable roles require a separate test of Codex's own tool loop. Keep API-key use explicitly configurable. [Pi subscriptions](https://docs.pi.dev/latest/subscriptions) · [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive/)
+
+### Decision 3 — Establish the local trust boundary before autonomous writes
+
+The trusted base consists of the controller binary, effective host policy, broker, verifier launcher, pinned runtime dependencies and host OS/container engine. Treat model output, repository instructions, candidate code, test output and workspace-supplied plugins as untrusted inputs. A local administrator or a compromised host can alter the controller and its evidence. Digests identify what was tested within this trust boundary.
+
+- At intake, snapshot the selected base and explicitly included local changes. Record file identities and detect working-tree drift before any integration. Preserve staged, unstaged and untracked user work. Exclude credentials, Git administration and unrelated files. If inclusion is ambiguous, run from the agreed base or obtain a scope decision. Return a patch against the captured base. Applying it to a changed checkout requires reconciliation.
+- On this machine, try Linux containers under Docker Desktop for candidate operations and checks. Give the runner a private workspace, ephemeral scratch space, a restricted user and explicit CPU/time/disk limits. Disable outbound networking for repo commands. Keep the host home, Docker socket, Git credentials, controller state and raw evidence outside the worker's mounts. Prepare dependencies from pinned inputs in a separate authorized step. Network access for model inference belongs to the adapter.
+- Keep approved requirements, test baselines, check commands, policy, runner definitions and build inputs that can redefine a gate under controller protection. Permit new implementation tests in scoped locations. Run authoritative checks from a fresh candidate with protected inputs overlaid read-only. Check the identity of the tests actually run, including zero-test and skipped cases. A legitimate change to a protected artifact travels through a separately authorized OpenSpec revision and invalidates prior evidence.
+- Grant only named operations and normalize paths at the execution boundary, including link targets and Windows junctions or equivalent reparse points. Seal the candidate and stop its writer before verification. Read-only reviewers have no file-write tool. Explicit local Git grants govern integration. Publishing, remote pushes and deployment require their own authorization.
+- Reuse Pi tool hooks for diagnostics. The external runner enforces the restrictions even when a repository test invokes another process. Docker availability and Codex's Windows sandbox documentation are evidence for candidate backends. Qualify each profile with the same boundary fixtures before enabling it. [Pi isolation](https://docs.pi.dev/latest/containerization) · [Codex Windows sandbox](https://developers.openai.com/codex/windows/)
+
+Qualification records identify the tested binary version and effective configuration. For each profile, record both a permitted operation that succeeds and a prohibited operation that the execution boundary denies through the normal tool path.
+
+### Decision 4 — Model completion as a transaction over evidence
+
+#### Fence worker ownership during takeover
+
+Each lease acquisition for a replacement worker advances a persisted generation. Bind the broker grant and private result channel to the run, attempt, worker and generation in trusted controller state. The broker checks that binding before admitting each mutation. The controller checks it again in the transaction that accepts a result, seals or publishes a candidate, or records authoritative evidence. IDs echoed by a worker cannot establish ownership. A replay of an already accepted result may return its recorded disposition and produces no new transition.
+
+An ownership check cannot stop a filesystem write that already began. Revoke A's grants and isolate its writable workspace and descendants before B can use a candidate. Start B from the last sealed checkpoint in a separate workspace, or drain A and reconcile its workspace against that checkpoint before reuse. An unresolved drain with no isolation keeps the replacement blocked. A's late reply cannot publish its workspace. B keeps the run UUID and can commit once under its own generation.
+
+#### Run store
+
+Use a small local SQLite store under the developer's application-data directory. Keep large logs and patches as files keyed by digest. Transactions, a single active writer per change, and uniqueness of attempt IDs are worth the dependency even for a sequential worker. A hand-edited status file would need its own solution for torn writes, repeated starts and two processes racing on resume. The store can rebuild human-readable projections. It can never reconstruct missing test evidence from checked boxes.
+
+| Record | Minimum contract |
+| --- | --- |
+| Run and task | Run UUID, committed start sequence, schema version, project and OpenSpec root, change and task IDs, prerequisites, scenario/requirement refs, risk, base and candidate digests, effective spec/policy/check-set digests, grants and budgets. |
+| Attempt and decision | Unique attempt ID, role, adapter/binary version, resolved provider/model/effort, workspace, start/end, observed usage, diagnosis, finding IDs, retry lineage, approval scope or blocker. |
+| Evidence | Producer identity and kind, scenario/check ID, exact command definition, input digests including toolchain and fixtures, start/end, observed exit or timeout, test counts where applicable, outcome, artifact digests and redacted log references. |
+| Acceptance and handoff | Scenario-by-scenario disposition on the integrated candidate, required reviewer findings and resolutions, surviving risks, patch digest and a reference to the reproducible evidence bundle. |
+
+#### Run identity and report history
+
+The caller creates and retains a unique request key before submitting an intentional start. The controller fingerprints the canonical start inputs, including the target project and change, requested revision, workflow selection and parameters. Exclude transport metadata and mutable controller defaults from that fingerprint. This lets the caller replay the original request after losing a reply. A deliberate second start gets a fresh key even when its inputs are identical.
+
+In one SQLite transaction insert the unique request key, fingerprint, new lowercase UUIDv4, owner, start sequence and first pending dispatch. The uniqueness constraint arbitrates concurrent submissions. For an existing key, return its committed UUID if the fingerprint matches, or return a conflict on a mismatch. Both paths preserve the original dispatch and history position. Retry a generated UUID collision with a fresh UUID under the same request key. Publish the report and its index from that one committed run. Resume looks up the run by UUID and acquires its lease. Repair adds an attempt under that UUID. Runs may share identical artifact bytes by digest while retaining separate manifests, status and evidence.
+
+Inside the owning OpenSpec change, `runs/<runId>/verification.md` is the stable report for that run. Initialize it with the UUID and starting status, then update it from that run's committed records. The change's top-level `verification.md` is an index with a **Latest run** link and a history of relative report links, ordered by committed start sequence. A paused, failed or in-progress run is also eligible to be latest. Finishing or resuming an older run preserves that ordering. Relative links continue to work when the whole change is archived.
+
+Publish the run report before publishing its index entry. Under the change's writer lease, render the index from current committed state and atomically replace each generated file. After interruption, regenerate any missing report before rebuilding the index. Keep both reports and the index outside the candidate fingerprint.
+
+During export qualification, trace a private synthetic diagnostic marker through the generated report, its linked attachments and the unpacked portable bundle. Include a public control to establish that the expected evidence reached the export. The report identifies omissions, and missing required evidence keeps its recorded gate disposition.
+
+The default delivery workflow runs intake → plan → implementation → verification → review → acceptance. Other workflows define their own stages and terminal outcomes. Only a delivery outcome that meets the applicable change-level policy can mark a feature verified. A finding goes to remediation and then back through affected checks. Paused, awaiting decision, blocked, cancelled and incomplete are distinct outcomes. For every required gate, distinguish passed, failed, skipped, missing, inconclusive and stale. Record risk-approved exclusions with a reason. Only current passes on every applicable gate, resolved blocking findings and complete scenario coverage permit verification.
+
+Record attempt intent before dispatch. Write blobs before committing their manifest and state transition together. On restart acquire the run lease, reconcile any old worker, and recover completed transitions. Treat an interrupted check as unknown and rerun it against the sealed candidate. A partially edited workspace is quarantined until its diff is reconciled, or recreated from the last accepted snapshot. Confirm the outcome of any interrupted external side effect before retrying it. A changed candidate, requirement, toolchain or policy invalidates dependent evidence. Rerun the whole final gate set in v1. Keep superseded evidence for audit.
+
+Fingerprint task definitions independently of their checkbox state. Exclude controller-generated reports and progress marks from the candidate identity. Otherwise, recording a successful check would invalidate the evidence it just produced. OpenSpec 2.2.0 reports ordinal IDs in its apply view, so use the stable task label in the plan across insertions and reordering. Derive requirement and scenario references from the capability path and headings. Treat a rename as a new input until its mapping is reconciled.
+
+### Decision 5 — Match supervision to risk and stop unproductive work
+
+| Risk | Required path by default |
+| --- | --- |
+| Low | A short OpenSpec change, bounded edit and targeted executable checks covering the scenario. The controller may accept directly. |
+| Medium | Plan, checks and independent diff review. Verify the combined scenarios before closure. |
+| High | Architecture, plan, independent review and feature acceptance from a fresh context. Derive acceptance cases independently of the implementing agent. |
+| Critical | High-risk path plus the human decision required by project policy for the affected boundary or irreversible action. |
+
+Assess risk from declared intent **and** observed paths, contract changes and command grants. Reassess on each candidate diff and stop the affected task before broader access. An informational review records a decision for later inspection. A blocking approval binds the human decision to the action, candidate or policy revision. An escalation asks for a decision when available routes cannot establish correctness. Independent tasks can remain eligible while a specific task waits.
+
+Set configurable hard limits on elapsed time, attempts, replans and escalations. Start the fixture with one routine repair, one stronger-model diagnosis and one replan. Persist counters across resumes. Time-limit individual commands and cancel descendants. Use provider token counts when available and combine hard call/time limits with conservative reservations when accounting is delayed. Repeat of the same failure signature on the same candidate ends the routine retry path. A design defect returns to planning or architecture. Exhaustion yields a blocker with the relevant diff, findings and attempts. Expose current stage, pending checks, role route, usage, retries and decisions via a local CLI and the change report. Price estimates and subscription consumption are separate fields.
+
+Charge model calls made inside an adapter, including format repair and fallback, to the same run budget. For an adapter with opaque retries, record the observable usage and reserve its configured worst-case call count before invoking it, or disable internal retries. Qualify the route for a hard cap only when the bound can be enforced.
+
+## End-to-end acceptance example
+
+A target change says export must preserve a stored value of zero, and missing values must render blank. The implementer fixes zero handling and its unit tests pass. An independent scenario check finds that a missing value now renders as zero. The controller records that failure against the candidate, leaves the change open and dispatches the finding for repair. On the repaired digest, rerun both scenarios and the required review. The final report links each scenario to the observed result. A restart after the first failure must lead back to the same outstanding work.
+
+## V1 handoff schema
+
+Both directions use this JSON Schema. The registry supplies the second validation layer for each stage, including its allowed outcomes and the required artifact types on each named port. The controller looks up producer identity and input lineage in the store. A matching hash establishes byte identity. Authority depends on the producer and the active grants.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "runId", "nodeId", "attemptId"],
+  "properties": {
+    "version": { "const": 1 },
+    "runId": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "nodeId": { "$ref": "#/$defs/id" },
+    "attemptId": { "$ref": "#/$defs/id" }
+  },
+  "oneOf": [
+    {
+      "required": ["message", "inputs"],
+      "properties": {
+        "message": { "const": "invoke" },
+        "inputs": { "$ref": "#/$defs/ports" }
+      }
+    },
+    {
+      "required": ["message", "outcome", "outputs"],
+      "properties": {
+        "message": { "const": "result" },
+        "outcome": { "$ref": "#/$defs/id" },
+        "outputs": { "$ref": "#/$defs/ports" }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "id": { "type": "string", "minLength": 1 },
+    "ports": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "digest"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$" },
+          "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
+```
+
+For example, this review result returns one findings artifact. The digest illustrates the wire format. The next invocation is constructed from the committed workflow edge and the accepted artifact manifest.
+
+```json
+{
+  "version": 1,
+  "message": "result",
+  "runId": "be54cc91-b1d9-4cd4-9ccf-3484b422ba0d",
+  "nodeId": "review",
+  "attemptId": "review-1",
+  "outcome": "changes_requested",
+  "outputs": {
+    "findings": {
+      "type": "review-findings@1",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  }
+}
+```
+
+The repair invocation below reuses the exact findings reference. Its other inputs come from the accepted plan and the sealed candidate that review examined. The broker resolves the full artifacts when the implementation stage reads its inputs.
+
+```json
+{
+  "version": 1,
+  "message": "invoke",
+  "runId": "be54cc91-b1d9-4cd4-9ccf-3484b422ba0d",
+  "nodeId": "implement",
+  "attemptId": "implement-2",
+  "inputs": {
+    "plan": {
+      "type": "plan@1",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "candidate": {
+      "type": "candidate@1",
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "feedback": {
+      "type": "review-findings@1",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  }
+}
+```
+
+## Risks, open decisions and decision points
+
+| Risk or open decision | Proposed default | Evidence that settles or changes it |
+| --- | --- | --- |
+| Is Pi's subscription route usable for every intended role on this account? | Start with Pi. Keep the working desktop Codex executable as the official fallback candidate. | Phase 0 requires a real structured turn per enabled route and effort, plus an interrupted or expired-auth fixture. Report unsupported routes individually. |
+| Does the runner isolate both implementation and verification on Windows? | Linux containers first. Support a repository only when its checks can run there. | Prove denied writes, inaccessible credentials and blocked egress, and exercise a real repository check. A Windows-only toolchain triggers a separately qualified native backend. |
+| Can an agent obtain a false green by changing the executed test set? | Pin the gate launcher, accepted fixtures and discovery expectations. Preserve independent end-to-end scenarios. | A fixture with passing unit tests and a missing acceptance behavior must stay incomplete. Qualify custom build/test loaders per repository. |
+| Can a user inspect a completed change after machine-local evidence is lost? | Keep a redacted verification summary and patch identity in OpenSpec. Export a portable evidence bundle before archive when retention policy requires it. | The pilot must identify which checks can be reproduced from the change and bundle on a fresh checkout. Redaction or missing output must remain visible. |
+| What warrants more infrastructure? | One controller, one writer per run, one worker at a time. | Add Pi Durable if interrupted long turns dominate wasted usage. Add App Server for interactive client needs. Consider parallel scheduling only after measured queue time outweighs integration and re-verification cost. |
+
+The [phased implementation tasks](tasks.md) identify when these decisions must be settled. Phase 2 is the smallest useful live demonstration. Phase 4 is the release qualification against the vision.
