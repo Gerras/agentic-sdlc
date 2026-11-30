@@ -30,10 +30,10 @@
 
 At the independent-review checkpoint, OpenSpec 2.2.0 strict validation passes for the revised change. The three capability deltas contain 20 requirements and 43 scenarios. OpenSpec reports all four planning artifacts complete and all 21 implementation tasks open. Phase 0 qualifies the isolated profiles and transport limits with controlled fixtures. Task 2.1 checks live subscription inference after task 1.7 qualifies durable call reservations. The [architecture](design.md) cites the pinned Pi session, settings and transport sources and the OpenSpec archive implementation behind these decisions.
 
-To repeat the structure check, select Node 24 and run this command from the project root.
+To repeat the structure check with Bun available and Node 24 on the path, run this command from the project root.
 
 ```powershell
-npx --yes @fission-ai/openspec@2.2.0 validate build-local-sdlc-harness --strict
+bunx --package '@fission-ai/openspec@2.2.0' openspec validate build-local-sdlc-harness --strict
 ```
 
 ## Lessons from the prior Agentic Platform
