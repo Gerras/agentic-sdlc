@@ -23,6 +23,11 @@ Where required by risk, independent review and acceptance SHALL assess the actua
 - **WHEN** a change preserves a stored zero but renders a missing value as zero and the spec requires a blank
 - **THEN** the failing integrated scenario produces a finding linked to the candidate and the feature remains open for repair
 
+#### Scenario: Review rejection causes repair despite passing pre-review checks
+
+- **WHEN** candidate A passes its pre-review checks but a fresh reviewer examines the diff and returns `changes_requested` with evidence for the missing-value scenario against A's digest
+- **THEN** the controller records that accepted review result as the cause of exactly one repair invocation carrying A and the finding, and verifies B only after fresh review and observed passing results for both the zero and missing-value scenarios on B
+
 ### Requirement: Remediation respects budgets and progress
 
 The system SHALL retain failure evidence, attempts, observed usage, elapsed time and available budgets across remediation. It SHALL detect a repeated failure without progress, escalate or replan within policy, and report a blocker with the remaining work when allowed routes or budgets are exhausted.
@@ -31,6 +36,20 @@ The system SHALL retain failure evidence, attempts, observed usage, elapsed time
 
 - **WHEN** the routine repair repeats the failure and the allowed diagnostic and replanning budget is exhausted
 - **THEN** the run stops with the finding, previous routes, attempts and evidence available for handoff
+
+### Requirement: Model dispatch reserves capacity before sending
+
+Before any live dispatch, the controller SHALL durably reserve the route's qualified maximum outbound inference submissions, including retries, fallback and output repair. An uncertain send SHALL retain capacity across restart. A resend SHALL require a fresh reservation. Settlement SHALL be idempotent and release unused capacity only on trustworthy evidence. The report SHALL distinguish reserved capacity from observed usage.
+
+#### Scenario: The final allowed call may have been sent
+
+- **WHEN** exactly one call remains, the inference endpoint receives it and the controller stops before recording its result
+- **THEN** a fresh controller process and repeated recovery retain the reservation, issue no second inference submission, and expose the unresolved send until it can be reconciled
+
+#### Scenario: Internal retries consume the same allowance
+
+- **WHEN** qualification induces a retryable failure and counts outbound inference submissions including any transport fallback at a controlled endpoint
+- **THEN** the measured behavior must fit the enforced reservation, and a route without an enforceable bound is ineligible for live budgeted work
 
 ### Requirement: Each run has a stable identity and report
 
@@ -57,8 +76,8 @@ Each intentional start SHALL carry a caller-generated request key. The controlle
 
 #### Scenario: The caller loses the start reply
 
-- **WHEN** a start commits but its reply is lost and the caller resubmits the same request key and inputs
-- **THEN** it receives the original UUID, with one initial dispatch and one report history entry at the original start position
+- **WHEN** a start commits but its reply is lost and a fresh CLI process resubmits the retained request key and original inputs
+- **THEN** it recovers the original UUID and report, with one initial dispatch and one report history entry at the original start position
 
 #### Scenario: The same key arrives with changed inputs
 

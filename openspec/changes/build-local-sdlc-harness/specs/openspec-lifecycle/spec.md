@@ -39,14 +39,33 @@ The system SHALL select gates from the project's effective policy and reassess t
 
 ### Requirement: The change records implementation gaps and closure
 
-A spec-only revision SHALL remain resumable with its intended behavior, compatibility implications, outstanding work and checks. Task completion SHALL reflect verified task results. The system SHALL allow integration acceptance and archival only after the change-level criteria pass and the requested operation is authorized.
+A spec-only revision SHALL remain resumable with its intended behavior, compatibility implications, outstanding work and checks. A delivery run SHALL record its verified task results, integrated candidate disposition and outstanding work in its own report.
 
 #### Scenario: A structurally valid change has pending work
 
 - **WHEN** all planning artifacts validate but a required implementation scenario has no result
 - **THEN** the change still identifies the pending work and remains open for implementation
 
-### Requirement: Reusable stages exchange versioned artifacts
+### Requirement: Shared delivery completion belongs to a selected run
+
+Before advancing shared delivery checkboxes, syncing specs or archiving, the controller SHALL verify a current, explicit selection of run, change revision, verified candidate, destination and authorized action. It SHALL prove the destination contains the integrated result under current gate inputs and serialize the operation with competing starts and selections. Applying the patch SHALL require a separate grant.
+
+#### Scenario: An earlier verified run cannot close a competing change
+
+- **WHEN** A verifies a candidate and B starts on the same change before A's closure request executes
+- **THEN** A's previous selection is stale even if the archive grant arrives late, A cannot advance shared checkboxes, sync or archive, B remains latest with its active change available, and A's report remains inspectable
+
+#### Scenario: The destination must contain the selected result
+
+- **WHEN** a selected run has passed every gate but its patch is absent from the named destination, or the change revision or relevant destination inputs have drifted
+- **THEN** shared delivery progress and closure wait for matching evidence and current authorization, and the verified candidate remains available in its report
+
+#### Scenario: Close a delivered change once
+
+- **WHEN** the selected run and revision are current, the destination is proven to contain the verified result, and policy authorizes closure
+- **THEN** the controller records shared completion, syncs and archives once, and both current and earlier run reports remain reachable after recovery
+
+### Requirement: Reusable stages
 
 A workflow SHALL compose registered stages through a common versioned invocation and result contract. Each stage SHALL declare its input types, outcomes, output types and required capabilities. The controller SHALL validate and bind named artifact references on each transition and enforce permissions and completion criteria for the selected workflow.
 
@@ -67,12 +86,17 @@ A workflow SHALL compose registered stages through a common versioned invocation
 
 ### Requirement: Each stage input has an unambiguous source on every reachable path
 
-Before dispatching any work, intake SHALL validate all supported entry paths and outcome transitions, including first entry and loop re-entry. On each reachable path, every required input SHALL have exactly one available, type-compatible source and every optional input at most one. Mutually exclusive paths MAY supply the same port from different sources.
+Before any dispatch, intake SHALL validate every supported entry and outcome path, including loop re-entry. Each required input SHALL have one type-compatible source on that path and an optional input at most one. An outcome transition MAY require an otherwise optional port and specify its source. On `Review.changes_requested` the repair SHALL receive the accepted review's findings and reviewed candidate. Dispatch SHALL verify their provenance and matching digest.
 
 #### Scenario: Feedback exists only on repair
 
 - **WHEN** the first implementation invocation lacks review feedback and the repair edge supplies findings
 - **THEN** intake rejects a workflow that requires feedback on first entry and accepts one that makes it optional there and binds findings on repair
+
+#### Scenario: A repair edge omits its cause or reviewed candidate
+
+- **WHEN** either the findings binding or the reviewed-candidate binding is removed from the `changes_requested` transition, even if a compatible artifact exists elsewhere
+- **THEN** intake rejects each broken workflow before dispatch and identifies the edge, missing port and required source, while first entry without feedback remains valid
 
 #### Scenario: Two candidate sources may reach the same invocation
 

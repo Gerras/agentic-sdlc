@@ -2,12 +2,17 @@
 
 ### Requirement: Routes honor role, capability and billing policy
 
-The system SHALL resolve each role to an available adapter, model, reasoning level and credential mode allowed by policy. It SHALL record the route used, expose authentication or capability failures, and permit fallback only to a qualified route with permitted billing and isolation.
+The system SHALL resolve each role to an available adapter, model, reasoning level and credential mode allowed by policy. It SHALL record the route used, expose authentication or capability failures, and permit fallback only to a qualified route with permitted billing and isolation. The credential-bearing Pi process SHALL use controller-owned settings, resource discovery and tool configuration and start a fresh session for each role attempt.
 
 #### Scenario: A subscription session expires
 
 - **WHEN** the provider cannot refresh the selected subscription and there is no qualified fallback with permitted billing
 - **THEN** the affected work pauses for reauthentication with its checkpoint intact and incurs no automatic API-key call
+
+#### Scenario: Target settings cannot configure the credential-bearing Pi process
+
+- **WHEN** the real adapter starts a fresh role session for a repository containing conflicting `.pi` settings and a harmless extension that records activation
+- **THEN** controller-owned settings, resources, model, tools and call limits match the clean fixture, no extension activation is observed and the session has no prior attempt's conversation
 
 ### Requirement: Worker operations are contained outside model control
 
@@ -22,6 +27,11 @@ The system SHALL enforce role-specific file, process, network and tool grants ou
 
 - **WHEN** a read-only reviewer attempts to change the candidate, grant itself a new tool or access provider credentials
 - **THEN** the request is denied and the review session retains its original permissions
+
+#### Scenario: Qualify the effective read-only reviewer profile
+
+- **WHEN** qualification exercises the selected Codex executable with the proposed reviewer configuration through its normal tools
+- **THEN** an allowed candidate read succeeds, a candidate write and a read of a synthetic credential outside the grant are both denied, and the profile record identifies the binary, effective configuration and observed outcomes before the role is enabled
 
 ### Requirement: Only the current worker can mutate or publish a candidate
 
