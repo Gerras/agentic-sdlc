@@ -1,0 +1,125 @@
+import { execFile } from "node:child_process";
+import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { containedExisting, hasCode } from "./paths.js";
+
+const exec = promisify(execFile);
+// OpenSpec exports its library entry point from dist/ and its CLI from bin/.
+const cli = fileURLToPath(
+  new URL("../bin/openspec.js", import.meta.resolve("@fission-ai/openspec")),
+);
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function openSpec(
+  cwd: string,
+  args: string[],
+  ...items: string[]
+): Promise<Record<string, unknown>> {
+  const argv = [cli, ...args, "--json"];
+  if (items.length) argv.push("--", ...items);
+  const { stdout } = await exec(process.execPath, argv, {
+    cwd,
+    env: { ...process.env, OPENSPEC_TELEMETRY: "0" },
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  }).catch((error: unknown) => {
+    if (!isRecord(error) || typeof error.code !== "number") throw error;
+    const detail = [error.stdout, error.stderr]
+      .filter((line): line is string => typeof line === "string" && Boolean(line.trim()))
+      .join("\n")
+      .trim();
+    throw new Error(`OpenSpec ${args[0]} failed (${error.code}): ${detail}`);
+  });
+  const payload: unknown = JSON.parse(stdout);
+  if (!isRecord(payload)) throw new Error("OpenSpec returned an invalid result");
+  return payload;
+}
+
+async function verifyRoot(payload: Record<string, unknown>, specRoot: string) {
+  const { root } = payload;
+  if (
+    !isRecord(root) ||
+    root.source !== "nearest" ||
+    typeof root.path !== "string" ||
+    (await realpath(join(root.path, "openspec"))) !== specRoot
+  ) {
+    throw new Error(`OpenSpec did not select the requested repository-local root: ${specRoot}`);
+  }
+}
+
+export async function requireStockSchema(specRoot: string) {
+  const schema = await openSpec(dirname(specRoot), ["schema", "which", "spec-driven"]);
+  if (schema.source !== "package") {
+    throw new Error(
+      "Intake requires the stock spec-driven schema from the pinned OpenSpec package",
+    );
+  }
+}
+
+export async function incompleteArtifacts(specRoot: string, change: string): Promise<string[]> {
+  const result = await openSpec(dirname(specRoot), ["status", `--change=${change}`]);
+  await verifyRoot(result, specRoot);
+  if (result.schemaName !== "spec-driven") {
+    throw new Error(`Change '${change}' must use the stock spec-driven schema`);
+  }
+  if (!Array.isArray(result.artifacts)) throw new Error("OpenSpec returned no artifact statuses");
+  const incomplete: string[] = [];
+  for (const artifact of result.artifacts) {
+    if (
+      !isRecord(artifact) ||
+      typeof artifact.id !== "string" ||
+      typeof artifact.status !== "string"
+    ) {
+      throw new Error("Invalid OpenSpec artifact status");
+    }
+    if (artifact.status !== "done" && artifact.status !== "skipped") {
+      incomplete.push(artifact.id);
+    }
+  }
+  return incomplete;
+}
+
+export async function validateReadyChange(specRoot: string, change: string) {
+  // A complete set of files can still contain a misplaced delta that the merger never sees.
+  await openSpec(dirname(specRoot), ["validate", "--type", "change"], change);
+}
+
+export async function createRequirement(specRoot: string, change: string, requirement: string) {
+  await verifyRoot(await openSpec(dirname(specRoot), ["list"]), specRoot);
+  const changes = join(specRoot, "changes");
+  await mkdir(changes, { recursive: true });
+  const changeRoot = await containedExisting(specRoot, changes);
+  const destination = join(changeRoot, change);
+  try {
+    await lstat(destination);
+    throw new Error(
+      `Change '${change}' already exists; use start without --requirement to inspect it`,
+    );
+  } catch (error) {
+    if (!hasCode(error, "ENOENT")) throw error;
+  }
+
+  // Prepare a complete stock change on the same filesystem, then publish it in one rename.
+  // A concurrent intake can only publish a nonempty directory, which rename cannot replace.
+  const staging = await mkdtemp(join(changeRoot, ".intake-"));
+  try {
+    await mkdir(join(staging, "openspec"));
+    await writeFile(join(staging, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await openSpec(staging, [
+      "new",
+      "change",
+      change,
+      "--schema",
+      "spec-driven",
+      `--description=${requirement}`,
+    ]);
+    await rename(join(staging, "openspec", "changes", change), destination);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
