@@ -5,18 +5,29 @@ import { dirname, join, posix } from "node:path";
 import { containedExisting, hasCode } from "../intake/paths.js";
 import type { TrackedInput } from "./manifest-base.js";
 import { digestBytes } from "./manifest-digest.js";
+import {
+  type LineEndings,
+  lineEndingDigest,
+  useNormalizedLineEndings,
+} from "./manifest-line-endings.js";
 
-const TrackedChange = {
+export const TrackedChange = {
   Deleted: "deleted",
   Present: "present",
 } as const;
 
-const GitFileMode = {
+export const GitFileMode = {
   Regular: "100644",
   Executable: "100755",
   Symlink: "120000",
   Gitlink: "160000",
 } as const;
+
+export type RegularGitMode = typeof GitFileMode.Regular | typeof GitFileMode.Executable;
+
+export function isRegularGitMode(mode: unknown): mode is RegularGitMode {
+  return mode === GitFileMode.Regular || mode === GitFileMode.Executable;
+}
 
 export type WorkingInput =
   | { readonly path: string; readonly change: typeof TrackedChange.Deleted }
@@ -25,6 +36,7 @@ export type WorkingInput =
       readonly change: typeof TrackedChange.Present;
       readonly mode: string;
       readonly digest: string;
+      readonly gitDigest?: string;
     };
 
 function matches(before: Stats, after: Stats): boolean {
@@ -70,8 +82,10 @@ export function isCredentialPath(path: string): boolean {
 
 type WorkingLayout = {
   readonly usesSymlinks: boolean;
-  readonly stagedPaths: ReadonlySet<string>;
+  readonly tracksFileMode: boolean;
+  readonly staged: ReadonlyMap<string, TrackedInput>;
   readonly stagedDirectories: ReadonlySet<string>;
+  readonly lineEndings: ReadonlyMap<string, LineEndings>;
 };
 
 async function requireUnlinkedParent(project: string, filename: string, path: string) {
@@ -85,14 +99,15 @@ export async function workingInput(
   project: string,
   { path, mode, object }: TrackedInput,
   head: TrackedInput | undefined,
-  { usesSymlinks, stagedPaths, stagedDirectories }: WorkingLayout,
+  { usesSymlinks, tracksFileMode, staged, stagedDirectories, lineEndings }: WorkingLayout,
+  preserveSelectedTask = false,
 ): Promise<WorkingInput | undefined> {
   const filename = join(project, path);
   try {
-    if (!stagedPaths.has(path)) {
+    if (!staged.has(path)) {
       // A staged leaf can replace a HEAD directory, including via a symlink.
       for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) {
-        if (stagedPaths.has(parent)) {
+        if (staged.has(parent)) {
           const replacement = join(project, parent);
           await requireUnlinkedParent(project, replacement, path);
           if (!(await lstat(replacement)).isDirectory()) {
@@ -109,7 +124,7 @@ export async function workingInput(
     }
     if (stat.isDirectory() && mode === GitFileMode.Gitlink) {
       // The parent repository pins the gitlink. Nested worktree contents are outside this base.
-      return head?.object === object
+      return !preserveSelectedTask && head?.object === object
         ? undefined
         : { path, change: TrackedChange.Present, mode, digest: digestBytes(object) };
     }
@@ -119,7 +134,7 @@ export async function workingInput(
         .update(`blob ${bytes.length}\0`)
         .update(bytes)
         .digest("hex");
-      return head?.mode === GitFileMode.Symlink && head.object === hash
+      return !preserveSelectedTask && head?.mode === GitFileMode.Symlink && head.object === hash
         ? undefined
         : {
             path,
@@ -133,29 +148,44 @@ export async function workingInput(
     }
     const fileMode = stat.mode & 0o100 ? GitFileMode.Executable : GitFileMode.Regular;
     const emulatedLink = mode === GitFileMode.Symlink && !usesSymlinks;
+    const index = staged.get(path);
     const indexPermissions =
-      process.platform === "win32" &&
-      (mode === GitFileMode.Regular || mode === GitFileMode.Executable);
+      isRegularGitMode(index?.mode) &&
+      (process.platform === "win32" ||
+        !tracksFileMode ||
+        (preserveSelectedTask && mode !== head?.mode));
     const workingMode = emulatedLink || indexPermissions ? mode : fileMode;
     const sha256 = createHash("sha256");
     const gitBlob = createHash(object.length === 64 ? "sha256" : "sha1").update(
       `blob ${stat.size}\0`,
     );
+    const policy = lineEndings.get(path);
+    const normalized = isRegularGitMode(workingMode) ? lineEndingDigest(policy) : undefined;
     await readStableFile(filename, stat, async (file) => {
       for await (const bytes of file.createReadStream({ autoClose: false })) {
         sha256.update(bytes);
         gitBlob.update(bytes);
+        normalized?.update(bytes);
       }
     });
     const unchanged = workingMode === head?.mode && gitBlob.digest("hex") === head.object;
-    return unchanged
-      ? undefined
-      : {
-          path,
-          change: TrackedChange.Present,
-          mode: workingMode,
-          digest: `sha256:${sha256.digest("hex")}`,
-        };
+    if (unchanged && !preserveSelectedTask) {
+      return undefined;
+    }
+    const indexBlob = isRegularGitMode(index?.mode) ? index?.object : undefined;
+    const gitDigest =
+      !unchanged &&
+      normalized !== undefined &&
+      (await useNormalizedLineEndings(project, policy, indexBlob, normalized))
+        ? normalized.digest()
+        : undefined;
+    return {
+      path,
+      change: TrackedChange.Present,
+      mode: workingMode,
+      digest: `sha256:${sha256.digest("hex")}`,
+      ...(gitDigest === undefined ? {} : { gitDigest }),
+    };
   } catch (error) {
     if (hasCode(error, "ENOENT") || hasCode(error, "ENOTDIR")) {
       return head === undefined ? undefined : { path, change: TrackedChange.Deleted };

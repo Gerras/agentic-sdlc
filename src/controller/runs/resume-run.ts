@@ -15,8 +15,9 @@ import {
 import { IntakeStatus } from "../intake/intake-status.js";
 import { assertOutsideProject, runDatabasePath, stateDirectory } from "./local-state.js";
 import { publishReports } from "./reports.js";
-import { manifestIdentity, runSummary, storedIntake } from "./run-view.js";
+import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
+import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
 
 const ResumeTransition = {
   Committed: "committed",
@@ -39,7 +40,7 @@ function fixtureInput(run: RunRecord) {
     throw new Error("Invalid stored input for the intake fixture");
   }
   return {
-    inputDigest: manifestIdentity(run).manifestDigest,
+    inputDigest: verifiedManifest(run).manifestDigest,
     intake: { status, initialTaskIds },
   } as const;
 }

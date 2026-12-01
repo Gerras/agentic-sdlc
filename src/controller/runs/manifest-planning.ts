@@ -5,12 +5,14 @@ import { isRecord, requireStockSchema } from "../intake/openspec.js";
 import { containedExisting, hasCode, isActiveChangeId } from "../intake/paths.js";
 import { type IntakeRequest, type IntakeResult, startIntake } from "../intake/start.js";
 import { parseTaskPlan } from "../intake/tasks.js";
+import { type RiskPolicy, readRiskPolicy } from "../policy/routing.js";
 import { digestBytes, digestTasks } from "./manifest-digest.js";
 import { isCredentialPath, readStableFile } from "./manifest-files.js";
 
 export type PlanningFile = {
   readonly path: string;
   readonly digest: string;
+  readonly gitDigest?: string;
 };
 
 type PlanningInput = {
@@ -180,21 +182,27 @@ export async function capturePlanningFiles(
 export function planningFiles(
   inputs: readonly PlanningInput[],
   change: string,
-  includeProgress = false,
+  {
+    includeProgress = false,
+    normalizeTaskLineEndings = false,
+  }: { includeProgress?: boolean; normalizeTaskLineEndings?: boolean } = {},
 ): readonly PlanningFile[] {
-  return inputs.map(({ path, bytes }) => ({
-    path,
-    digest:
-      !includeProgress && path === `changes/${change}/tasks.md`
-        ? digestTasks(bytes.toString("utf8"))
-        : digestBytes(bytes),
-  }));
+  return inputs.map(({ path, bytes }) => {
+    if (includeProgress || path !== `changes/${change}/tasks.md`) {
+      return { path, digest: digestBytes(bytes) };
+    }
+    const text = bytes.toString("utf8");
+    const digest = digestTasks(text);
+    return normalizeTaskLineEndings
+      ? { path, digest, gitDigest: digestTasks(text.replaceAll("\r\n", "\n")) }
+      : { path, digest };
+  });
 }
 
 export async function intakeFromCapturedPlanning(
   change: SelectedChange,
   inputs: readonly PlanningInput[],
-): Promise<{ intake: IntakeResult; checkNames: readonly string[] }> {
+): Promise<{ intake: IntakeResult; checkNames: readonly string[]; riskPolicy: RiskPolicy }> {
   // Checking the live root ensures its schema cannot be silently replaced by
   // the stock one in the isolated copy.
   await requireStockSchema(change.specRoot);
@@ -208,9 +216,9 @@ export async function intakeFromCapturedPlanning(
       await writeFile(target, bytes);
     }
     const intake = await startIntake({ project: staging, specRoot, change: change.change });
-    const checks = inputs.find(({ path }) => path === "harness.json");
+    const profileFile = inputs.find(({ path }) => path === "harness.json");
     const profile: unknown =
-      checks === undefined ? undefined : JSON.parse(checks.bytes.toString("utf8"));
+      profileFile === undefined ? undefined : JSON.parse(profileFile.bytes.toString("utf8"));
     // startIntake validated these values from the same immutable file bytes.
     const checkNames: string[] =
       isRecord(profile) && Array.isArray(profile.checks)
@@ -219,6 +227,7 @@ export async function intakeFromCapturedPlanning(
     return {
       intake: { ...intake, project: change.project, specRoot: change.specRoot },
       checkNames,
+      riskPolicy: readRiskPolicy(isRecord(profile) ? profile.riskPolicy : undefined),
     };
   } finally {
     await rm(staging, { recursive: true, force: true });

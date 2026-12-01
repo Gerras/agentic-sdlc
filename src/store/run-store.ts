@@ -13,6 +13,7 @@ import {
   type ChangeIdentity,
   type IntentCompletion,
   includeRunDetails,
+  isRunId,
   RequestConflictError,
   type RunLease,
   type RunOwner,
@@ -39,7 +40,6 @@ export { IntentStatus };
 
 const initialInvocationSuffix = "initial";
 const maxRunIdAllocationAttempts = 16;
-const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
   const row = await db.run.findUnique({ where: { requestKey }, include: includeRunDetails });
@@ -52,7 +52,7 @@ async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIde
 async function allocateRunId(db: RunQueries, generateUuid: () => string) {
   for (let attempt = 0; attempt < maxRunIdAllocationAttempts; attempt++) {
     const runId = generateUuid();
-    if (!uuidV4.test(runId)) {
+    if (!isRunId(runId)) {
       throw new Error("Run ID generator must return a lowercase UUIDv4");
     }
     const collision = await db.run.findUnique({ where: { runId }, select: { runId: true } });

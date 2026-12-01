@@ -1,6 +1,12 @@
 import type { InitialIntent, Prisma } from "../generated/prisma/client.js";
 import { IntentStatus } from "../generated/prisma/enums.js";
 
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+
+export function isRunId(value: string): boolean {
+  return uuidV4.test(value);
+}
+
 export interface ChangeIdentity {
   readonly specRoot: string;
   readonly change: string;

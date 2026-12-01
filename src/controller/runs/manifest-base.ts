@@ -1,11 +1,19 @@
-import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";
-import { promisify } from "node:util";
-import { bytesPerMebibyte } from "../bytes.js";
+import { isRunId } from "../../store/run-record.js";
 import { hasCode } from "../intake/paths.js";
+import { readGitText } from "./git-reader.js";
 import { digestRecord } from "./manifest-digest.js";
-import { isCredentialPath, type WorkingInput, workingInput } from "./manifest-files.js";
+import {
+  GitFileMode,
+  isCredentialPath,
+  isRegularGitMode,
+  type RegularGitMode,
+  TrackedChange,
+  type WorkingInput,
+  workingInput,
+} from "./manifest-files.js";
+import { gitLineEndings } from "./manifest-line-endings.js";
 import type { SelectedChange } from "./manifest-planning.js";
 
 export type { WorkingInput } from "./manifest-files.js";
@@ -26,42 +34,18 @@ export const BaseManifestKind = {
   PlanningFiles: "planning-files",
 } as const;
 
+export type SelectedTaskFile =
+  | { readonly mode: RegularGitMode; readonly normalizeLineEndings: boolean }
+  | { readonly mode: typeof GitFileMode.Symlink; readonly digest: string };
+
 export type BaseManifest =
   | (BaseIdentity & {
       readonly kind: typeof BaseManifestKind.Git;
       readonly tree: string;
       readonly trackedChanges: readonly WorkingInput[];
+      readonly taskFile: SelectedTaskFile | null;
     })
   | (BaseIdentity & { readonly kind: typeof BaseManifestKind.PlanningFiles });
-
-const exec = promisify(execFile);
-const gitOutputLimitBytes = 64 * bytesPerMebibyte;
-const gitEnv: NodeJS.ProcessEnv = {
-  ...process.env,
-  GIT_OPTIONAL_LOCKS: "0",
-  GIT_NO_REPLACE_OBJECTS: "1",
-};
-for (const name of [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_NAMESPACE",
-]) {
-  delete gitEnv[name];
-}
-
-async function git(project: string, args: string[]): Promise<string> {
-  const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", ...args], {
-    cwd: project,
-    env: gitEnv,
-    maxBuffer: gitOutputLimitBytes,
-    windowsHide: true,
-  });
-  return stdout;
-}
 
 function trackedInputs(lines: string, format: RegExp): TrackedInput[] {
   const inputs: TrackedInput[] = [];
@@ -78,24 +62,49 @@ function trackedInputs(lines: string, format: RegExp): TrackedInput[] {
   return inputs;
 }
 
-export async function gitBaseRevision(project: string): Promise<string | undefined> {
+export async function readGitTree(project: string, tree: string): Promise<TrackedInput[]> {
+  return trackedInputs(
+    await readGitText(project, ["ls-tree", "-rz", "--full-tree", tree, "--"]),
+    /^(\d+) \w+ ([a-f0-9]+)\t(.*)$/su,
+  );
+}
+
+export function isGeneratedReportPath(changePath: string): boolean {
+  if (changePath === "verification.md") {
+    return true;
+  }
+  const [directory, runId, filename, ...rest] = changePath.split("/");
+  return (
+    directory === "runs" &&
+    runId !== undefined &&
+    isRunId(runId) &&
+    filename === "verification.md" &&
+    rest.length === 0
+  );
+}
+
+export async function isGitProjectRoot(project: string): Promise<boolean> {
   let root: string;
   try {
-    root = (await git(project, ["rev-parse", "--show-toplevel"])).trimEnd();
+    root = (await readGitText(project, ["rev-parse", "--show-toplevel"])).trimEnd();
   } catch (error) {
     if (
       hasCode(error, "ENOENT") ||
       (error instanceof Error && error.message.includes("not a git repository"))
     ) {
-      return undefined;
+      return false;
     }
     throw error;
   }
-  if (relative(project, await realpath(root)) !== "") {
+  return relative(project, await realpath(root)) === "";
+}
+
+export async function gitBaseRevision(project: string): Promise<string | undefined> {
+  if (!(await isGitProjectRoot(project))) {
     return undefined;
   }
   // A recognized repository with no commits has no Git base to pin yet.
-  return git(project, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+  return readGitText(project, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
     .then((revision) => revision.trim())
     .catch((error: unknown) => {
       if (error instanceof Error && "code" in error && error.code === 1) {
@@ -114,49 +123,83 @@ export async function captureGitBase({
   if (revision === undefined) {
     return undefined;
   }
-  const [rawTree, rawHead, rawIndex, rawSymlinks] = await Promise.all([
-    git(project, ["rev-parse", `${revision}^{tree}`]),
-    git(project, ["ls-tree", "-rz", revision]),
-    git(project, ["ls-files", "--stage", "-z"]),
-    git(project, ["config", "--type=bool", "--default=true", "--get", "core.symlinks"]),
+  const [rawTree, head, rawIndex, rawSymlinks, rawFileMode] = await Promise.all([
+    readGitText(project, ["rev-parse", `${revision}^{tree}`]),
+    readGitTree(project, revision),
+    readGitText(project, ["ls-files", "--stage", "-z"]),
+    readGitText(project, ["config", "--type=bool", "--default=true", "--get", "core.symlinks"]),
+    readGitText(project, ["config", "--type=bool", "--default=true", "--get", "core.filemode"]),
   ]);
   const changeRoot = relative(project, join(specRoot, "changes", change))
     .split(sep)
     .join("/");
-  const included = ({ path }: TrackedInput) =>
-    path !== `${changeRoot}/tasks.md` &&
-    path !== `${changeRoot}/runs/.ledger.lock` &&
-    !isCredentialPath(path) &&
-    !/(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(?:\.harness-start|runs\/\.ledger(?:\.lock)?|(?:runs\/[^/]+\/)?verification\.md)$/u.test(
-      path,
+  const taskPath = `${changeRoot}/tasks.md`;
+  if (isCredentialPath(taskPath)) {
+    throw new Error("Cannot pin a selected task file in a credential path");
+  }
+  const included = ({ path }: TrackedInput) => {
+    if (path === taskPath || isCredentialPath(path)) {
+      return false;
+    }
+    const changePath = /(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(.+)$/su.exec(path)?.[1];
+    return (
+      changePath === undefined ||
+      (!isGeneratedReportPath(changePath) &&
+        !/^(?:\.harness-start|runs\/\.ledger(?:\.lock)?)$/u.test(changePath))
     );
-  const baseline = trackedInputs(rawHead, /^(\d+) \w+ ([a-f0-9]+)\t(.*)$/su).filter(included);
-  const staged = trackedInputs(rawIndex, /^(\d+) ([a-f0-9]+) 0\t(.*)$/su);
-  const stagedPaths = new Set(staged.map(({ path }) => path));
+  };
+  const baseline = head.filter(included);
+  const index = trackedInputs(rawIndex, /^(\d+) ([a-f0-9]+) 0\t(.*)$/su);
+  const staged = new Map(index.map((entry) => [entry.path, entry]));
   const stagedDirectories = new Set<string>();
-  for (const path of stagedPaths) {
+  for (const path of staged.keys()) {
     for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) {
       stagedDirectories.add(parent);
     }
   }
-  const usesSymlinks = rawSymlinks.trim() === "true";
   const byPath = new Map(baseline.map((entry) => [entry.path, entry]));
   const tracked = new Map(
-    [...baseline, ...staged.filter(included)].map((entry) => [entry.path, entry]),
+    [...baseline, ...index.filter(included)].map((entry) => [entry.path, entry]),
   );
+  const layout = {
+    usesSymlinks: rawSymlinks.trim() === "true",
+    tracksFileMode: rawFileMode.trim() === "true",
+    staged,
+    stagedDirectories,
+    lineEndings: await gitLineEndings(project, [...tracked.keys(), taskPath]),
+  };
   const trackedChanges: WorkingInput[] = [];
   for (const path of [...tracked.keys()].sort()) {
     const entry = tracked.get(path);
     if (entry === undefined) {
       throw new Error(`Missing tracked input: ${path}`);
     }
-    const changed = await workingInput(project, entry, byPath.get(path), {
-      usesSymlinks,
-      stagedPaths,
-      stagedDirectories,
-    });
+    const changed = await workingInput(project, entry, byPath.get(path), layout);
     if (changed !== undefined) {
       trackedChanges.push(changed);
+    }
+  }
+
+  const taskHead = head.find(({ path }) => path === taskPath);
+  const taskEntry = staged.get(taskPath) ??
+    taskHead ?? {
+      path: taskPath,
+      mode: GitFileMode.Regular,
+      // Only the object ID length is needed for an untracked regular file.
+      object: revision,
+    };
+  const capturedTask = await workingInput(project, taskEntry, taskHead, layout, true);
+  let taskFile: SelectedTaskFile | null = null;
+  if (capturedTask?.change === TrackedChange.Present) {
+    if (isRegularGitMode(capturedTask.mode)) {
+      taskFile = {
+        mode: capturedTask.mode,
+        normalizeLineEndings: capturedTask.gitDigest !== undefined,
+      };
+    } else if (capturedTask.mode === GitFileMode.Symlink) {
+      taskFile = { mode: capturedTask.mode, digest: capturedTask.digest };
+    } else {
+      throw new Error(`Cannot pin selected task file mode: ${capturedTask.mode}`);
     }
   }
 
@@ -164,7 +207,8 @@ export async function captureGitBase({
     kind: BaseManifestKind.Git,
     revision,
     tree: rawTree.trim(),
-    digest: digestRecord({ baseline, trackedChanges }),
+    digest: digestRecord({ baseline, trackedChanges, taskFile }),
     trackedChanges,
+    taskFile,
   };
 }

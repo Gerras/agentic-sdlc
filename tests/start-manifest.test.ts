@@ -66,12 +66,14 @@ test("captures effective intake while keeping generated reports and progress out
   assert.equal(first.manifest.toolchain.node.version, process.version);
   assert.equal(first.manifest.toolchain.openSpec.version, "2.2.0");
   assert.deepEqual(first.manifest.checkNames, ["unit", "future"]);
-  assert.deepEqual(first.manifest.policy, {
+  const { riskPolicy, ...fixturePolicy } = first.manifest.policy;
+  assert.deepEqual(fixturePolicy, {
     workflow: "delivery",
     workflowVersion: 1,
     mode: "deterministic",
     providerCalls: 0,
   });
+  assert.equal(riskPolicy.defaultRisk, "low");
   assert.deepEqual(first.manifest.scenarios, first.intake.scenarios);
   assert.deepEqual(first.intake.initialTaskIds, ["1.1"]);
   assert.equal(first.intake.project, project);
@@ -141,4 +143,41 @@ test("rejects a target schema shadow before using the frozen stock copy", async 
     captureStartInputs({ project, specRoot, change }),
     /stock spec-driven schema/,
   );
+});
+
+test("pins the effective risk policy from the selected root's frozen profile", async (context) => {
+  const project = createProject(context);
+  const specRoot = join(project, "docs", "openspec");
+  seedExisting(specRoot, tasksDocument(mappings, false));
+  const target = { project, specRoot, change };
+  const configured = {
+    defaultRisk: "medium",
+    paths: { "api/contracts": "high" },
+    tasks: { "1.1": "critical" },
+    privileges: { privileged_command: "critical" },
+  };
+  writeFixture(project, {
+    "openspec/harness.json": '{"checks":["unrelated"],"riskPolicy":{"defaultRisk":"low"}}',
+  });
+  writeFixture(specRoot, {
+    "harness.json": JSON.stringify({ checks: ["unit"], riskPolicy: configured }),
+  });
+  const first = await captureStartInputs(target);
+  assert.equal(first.manifest.policy.riskPolicy.defaultRisk, "medium");
+  assert.deepEqual(first.manifest.policy.riskPolicy.tasks, configured.tasks);
+  assert.equal(first.manifest.policy.riskPolicy.paths["api/contracts"], "high");
+  assert.deepEqual(first.manifest.checkNames, ["unit"]);
+
+  writeFixture(specRoot, {
+    "harness.json": '{"checks":["unit"],"riskPolicy":{"defaultRisk":"high"}}',
+  });
+  const second = await captureStartInputs(target);
+  assert.equal(second.manifest.policy.riskPolicy.defaultRisk, "high");
+  assert.equal(first.manifest.policy.riskPolicy.defaultRisk, "medium");
+  assert.notEqual(second.manifest.digest, first.manifest.digest);
+
+  writeFixture(specRoot, {
+    "harness.json": '{"checks":["unit"],"riskPolicy":{"defaultRisk":"typo"}}',
+  });
+  await assert.rejects(captureStartInputs(target), /riskPolicy/);
 });

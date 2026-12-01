@@ -16,7 +16,8 @@ import {
   type StartRequest,
 } from "./manifest.js";
 import { publishReports, reportPath, withReportAdmission } from "./reports.js";
-import { runSummary, storedIntake } from "./run-view.js";
+import { runSummary } from "./run-view.js";
+import { storedIntake } from "./sealed-inputs.js";
 
 async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
   const existing = await store.lookupStart(identity);

@@ -6,6 +6,7 @@ import { containedExisting } from "../intake/paths.js";
 import type { EffectiveScenario } from "../intake/scenarios.js";
 import type { IntakeRequest, IntakeResult } from "../intake/start.js";
 import type { IntakeTask } from "../intake/tasks.js";
+import type { RiskPolicy } from "../policy/routing.js";
 import {
   type BaseManifest,
   BaseManifestKind,
@@ -50,7 +51,7 @@ export type StartInputManifest = {
   readonly scenarios: readonly EffectiveScenario[];
   readonly tasks: readonly Omit<IntakeTask, "checked">[];
   readonly checkNames: readonly string[];
-  readonly policy: typeof startPolicy;
+  readonly policy: typeof startPolicy & { readonly riskPolicy: RiskPolicy };
   readonly toolchain: IntakeToolchain;
 };
 
@@ -98,6 +99,7 @@ function makeManifest(
   files: readonly PlanningFile[],
   intake: IntakeResult,
   checkNames: readonly string[],
+  riskPolicy: RiskPolicy,
   toolchain: IntakeToolchain,
 ): StartInputManifest {
   const planningDigest = digestRecord(files);
@@ -116,7 +118,7 @@ function makeManifest(
     scenarios: intake.scenarios,
     tasks: intake.tasks.map(({ checked: _progress, ...task }) => task),
     checkNames,
-    policy: startPolicy,
+    policy: { ...startPolicy, riskPolicy },
     toolchain,
   } as const;
   return { ...inputs, digest: digestRecord(inputs) };
@@ -143,7 +145,7 @@ export async function captureStartInputs(
     capturePlanningFiles(target),
     intakeToolchain(),
   ]);
-  const { intake, checkNames } = await intakeFromCapturedPlanning(target, planning);
+  const { intake, checkNames, riskPolicy } = await intakeFromCapturedPlanning(target, planning);
   const [currentBase, currentPlanning] = await Promise.all([
     captureGitBase(target),
     capturePlanningFiles(target),
@@ -151,8 +153,8 @@ export async function captureStartInputs(
   if (
     gitBase?.revision !== currentBase?.revision ||
     gitBase?.digest !== currentBase?.digest ||
-    digestRecord(planningFiles(planning, target.change, true)) !==
-      digestRecord(planningFiles(currentPlanning, target.change, true))
+    digestRecord(planningFiles(planning, target.change, { includeProgress: true })) !==
+      digestRecord(planningFiles(currentPlanning, target.change, { includeProgress: true }))
   ) {
     throw new Error(
       "Inputs changed while capturing the start manifest. Retry with current inputs.",
@@ -163,9 +165,16 @@ export async function captureStartInputs(
     manifest: makeManifest(
       target,
       gitBase,
-      planningFiles(planning, target.change),
+      planningFiles(planning, target.change, {
+        normalizeTaskLineEndings:
+          gitBase?.kind === BaseManifestKind.Git &&
+          gitBase.taskFile !== null &&
+          "normalizeLineEndings" in gitBase.taskFile &&
+          gitBase.taskFile.normalizeLineEndings,
+      }),
       intake,
       checkNames,
+      riskPolicy,
       toolchain,
     ),
   };
