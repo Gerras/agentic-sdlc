@@ -11,7 +11,7 @@ A coding agent can finish a task while the feature still fails its acceptance cr
 - Compose workflows from reusable stages with versioned inputs and outputs. Validate required bindings on each reachable transition. Review-driven repair receives the finding and the exact candidate the reviewer examined. Deliver that loop first, then demonstrate saved-plan reuse and a simulated rollout watcher and rollback recorder in v1.
 - Give a trusted controller responsibility for permissions, checkpointing, evidence, bounded remediation and final status. Qualify the credential-bearing Pi adapter and each worker profile independently. Reserve the maximum inference calls durably before any live dispatch and reconcile interrupted sends on resume. On worker takeover, isolate outstanding writes and accept results only from the current owner.
 - Give each intentional start its own request key, run UUID and stable report. Retrying the same start returns its original UUID. Resuming continues that run. The change links to the most recently started run and lists all earlier reports.
-- Deliver the architecture in this change now. The [roadmap and verification tasks](tasks.md) are pending implementation. The [design](design.md) and [capability assessment](assessment.md) record the proposed choices and what was checked on this workstation.
+- Track implementation and verification in the [phased roadmap](tasks.md). The [design](design.md) and [capability assessment](assessment.md) record the architectural decisions and what was checked on this workstation.
 
 ## Capabilities
 

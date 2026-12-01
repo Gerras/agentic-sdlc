@@ -63,6 +63,36 @@ flowchart TD
 
 For the bootstrap, developers and their ordinary coding agents follow these same OpenSpec artifacts manually. Once the harness is qualified, it can take a small change to its own code as a target. Pin the running supervisor, policy and acceptance fixtures **outside** that candidate checkout. A candidate controller becomes eligible to supervise a subsequent run only after separate verification. This breaks the circular dependency in testing a harness with itself.
 
+#### Start a local intake
+
+With Node 24 selected, run `bun ci` and `node --run build` from the harness checkout. The following commands use the compiled intake CLI. The first reads an existing change. The second creates a new stock OpenSpec change and saves the requirement verbatim in its README.
+
+```sh
+node --run start -- --project ../shop --change fix-export
+node --run start -- --project ../shop --spec-root backend/openspec --change add-export --requirement "Preserve zero when exporting a stored quantity."
+```
+
+`--spec-root` defaults to `openspec` and resolves relative to the selected project. An absolute path can select a root inside that project. Existing-change intake preserves the project files. A new change is prepared in a temporary directory with OpenSpec 2.2.0 and published as a complete directory. Starting again with the same change ID and a new requirement reports a conflict.
+
+Keep task descriptions and stable IDs in the ordinary OpenSpec checkboxes. Add one fenced `harness-tasks` JSON block in the change's `tasks.md` to bind those IDs to the inputs the controller needs. This example binds the checkbox `- [ ] 1.1 Preserve zero` to a scenario and a named check.
+
+```harness-tasks
+{
+  "1.1": {
+    "dependsOn": [],
+    "scenarios": ["export#Format%20zero/Stored%20zero"],
+    "writeScope": ["src/export.ts"],
+    "checks": ["unit"]
+  }
+}
+```
+
+Declare the project's available check names in `<spec-root>/harness.json`, for example `{"checks":["unit"]}`. Intake resolves names only. Scenario IDs combine the capability path, a `#`, and the URL-encoded requirement and scenario headings separated by `/`. Intake computes the effective scenarios for every capability touched by a delta and every baseline capability referenced by a task. It uses the pinned OpenSpec merge and Markdown parsers in memory to retain unchanged scenarios within those capabilities.
+
+The JSON result names the selected project, root and change. `planning_required` lists missing artifacts or mappings and offers zero tasks for dispatch. A required proposal or design containing only whitespace counts as missing. Intake ignores task checkboxes and mappings inside HTML comments. Task references must identify a declared `#### Scenario:` under its owning requirement. A bad reference or dependency cycle fails with the task ID.
+
+Before returning `ready`, intake runs the pinned OpenSpec change validator in strict mode. A mapped scenario needs a WHEN or GIVEN trigger and a THEN outcome, including when its text comes from the baseline. The `ready` result gives the scheduler complete task mappings and lists unchecked tasks with no prerequisites in `initialTaskIds`. A checked box alone cannot release a dependent task. This command covers intake in task 1.1. Durable run IDs, reports and initial dispatch belong to task 1.2.
+
 ### Stage contracts and handoffs
 
 **The controller calls a stage and consumes its result.** A trusted registry defines each versioned stage's named inputs, permitted outcomes, required outputs per outcome, and maximum capabilities. A workflow selects stages and declares how each outcome binds artifacts to the next stage's inputs. Planning, implementation, checks, reviews and human decisions all use this interface. A stage can be backed by a model, a command or a human response. The controller owns routing, authorization and final acceptance.
