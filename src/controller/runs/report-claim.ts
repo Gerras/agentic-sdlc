@@ -26,12 +26,12 @@ type ProvisionalClaim = {
   databasePath: string;
 };
 
-function readClaim(path: string): string | undefined {
+function readClaim(path: string): Buffer | undefined {
   try {
     if (!lstatSync(path).isFile()) {
       throw new Error(foreignHistory);
     }
-    return readFileSync(path, "utf8");
+    return readFileSync(path);
   } catch (error) {
     if (!hasCode(error, "ENOENT")) {
       throw error;
@@ -88,11 +88,11 @@ function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): boole
   }
 }
 
-async function replaceClaim(temporary: string, path: string, previous: string): Promise<void> {
+async function replaceClaim(temporary: string, path: string, previous: Buffer): Promise<void> {
   const deadline = Date.now() + 1_000;
   for (;;) {
     try {
-      if (readClaim(path) !== previous) {
+      if (!readClaim(path)?.equals(previous)) {
         throw new Error("The report claim changed during replacement. Retry this command.");
       }
       renameSync(temporary, path);
@@ -113,8 +113,8 @@ async function replaceClaim(temporary: string, path: string, previous: string): 
 async function writeClaim(
   folder: string,
   path: string,
-  previous: string | undefined,
-  contents: string,
+  previous: Buffer | undefined,
+  contents: Buffer,
 ): Promise<void> {
   const temp = join(folder, `.ledger-${randomUUID()}.tmp`);
   writeFileSync(temp, contents, { flag: "wx", mode: 0o600 });
@@ -142,12 +142,12 @@ export async function claimLedger(
 ): Promise<void> {
   const path = join(folder, ".ledger");
   const previous = readClaim(path);
-  const permanent = `${ledgerId}\n`;
-  if (previous === permanent) {
+  const permanent = Buffer.from(`${ledgerId}\n`);
+  if (previous?.equals(permanent)) {
     return;
   }
   if (previous !== undefined) {
-    const provisional = readProvisional(previous);
+    const provisional = readProvisional(previous.toString("utf8"));
     const mayReplace =
       provisional.ledgerId === ledgerId ||
       (databasePath !== undefined && !hasCommittedRun(provisional, change));
@@ -156,8 +156,10 @@ export async function claimLedger(
     }
   }
   const contents =
-    databasePath === undefined ? permanent : JSON.stringify({ version: 1, ledgerId, databasePath });
-  if (contents !== previous) {
+    databasePath === undefined
+      ? permanent
+      : Buffer.from(JSON.stringify({ version: 1, ledgerId, databasePath }));
+  if (!previous?.equals(contents)) {
     await writeClaim(folder, path, previous, contents);
   }
 }
