@@ -2,6 +2,9 @@ import { dirname } from "node:path";
 import { intakeStage } from "../../adapters/intake-role.js";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
+import type { WorkflowDefinition } from "../workflow/definition.js";
+import { deliveryWorkflow } from "../workflow/delivery.js";
+import { validateWorkflow } from "../workflow/validate.js";
 import {
   admitStart,
   assertOutsideProject,
@@ -11,7 +14,6 @@ import {
 import {
   canonicalStartRequest,
   captureStartInputs,
-  defaultWorkflow,
   prospectiveRevision,
   type StartRequest,
 } from "./manifest.js";
@@ -19,14 +21,23 @@ import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { storedIntake } from "./sealed-inputs.js";
 
-async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
+async function prepareRun(
+  store: RunStore,
+  request: StartRequest,
+  identity: StartIdentity,
+  workflow: WorkflowDefinition,
+) {
   const existing = await store.lookupStart(identity);
   if (existing) {
     return existing;
   }
-  if (request.workflow !== undefined && request.workflow !== defaultWorkflow) {
+  if (workflow.id !== deliveryWorkflow.id) {
+    throw new Error(`Unregistered delivery workflow: ${workflow.id}`);
+  }
+  if (request.workflow !== undefined && request.workflow !== workflow.id) {
     throw new Error(`Unknown workflow: ${request.workflow}`);
   }
+  const pinned = validateWorkflow(workflow);
 
   const { project, specRoot, change, revision } = request;
   if (request.requirement !== undefined) {
@@ -41,7 +52,7 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
     });
   }
 
-  const { intake, manifest } = await captureStartInputs({ project, specRoot, change });
+  const { intake, manifest } = await captureStartInputs({ project, specRoot, change }, pinned);
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
@@ -59,7 +70,12 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   });
 }
 
-export async function startRun(input: StartRequest, requestKey: string, configuredState?: string) {
+export async function startRun(
+  input: StartRequest,
+  requestKey: string,
+  configuredState?: string,
+  workflow: WorkflowDefinition = deliveryWorkflow,
+) {
   if (!requestKey.trim()) {
     throw new Error("Supply a nonempty --request-key");
   }
@@ -72,7 +88,7 @@ export async function startRun(input: StartRequest, requestKey: string, configur
     assertOutsideProject(ledgerDirectory, request.project);
     const run =
       (await store.lookupStart(identity)) ??
-      (await admitStart(ledgerDirectory, () => prepareRun(store, request, identity)));
+      (await admitStart(ledgerDirectory, () => prepareRun(store, request, identity, workflow)));
     try {
       await publishReports(store, run);
     } catch (error) {
