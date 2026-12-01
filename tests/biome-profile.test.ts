@@ -102,7 +102,9 @@ function checkProfile(context: TestContext, fixtures: readonly Fixture[]) {
   );
   for (const { path, errors } of fixtures) {
     const actual = diagnostics.filter((diagnostic) => diagnostic.path === path);
-    if (errors.length === 0) assert.deepEqual(actual, [], path);
+    if (errors.length === 0) {
+      assert.deepEqual(actual, [], path);
+    }
     for (const rule of errors) {
       assert.ok(
         actual.some(({ category, severity }) => category === rule && severity === "error"),
