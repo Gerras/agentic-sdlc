@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { type ChangeIdentity, RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 import { withSqliteGate } from "./local-state.js";
@@ -24,12 +25,12 @@ type ProvisionalClaim = {
   databasePath: string;
 };
 
-function readClaim(path: string): string | undefined {
+function readClaim(path: string): Buffer | undefined {
   try {
     if (!lstatSync(path).isFile()) {
       throw new Error(foreignHistory);
     }
-    return readFileSync(path, "utf8");
+    return readFileSync(path);
   } catch (error) {
     if (!hasCode(error, "ENOENT")) {
       throw error;
@@ -72,12 +73,39 @@ async function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity):
   }
 }
 
-function writeClaim(folder: string, path: string, previous: string | undefined, contents: string) {
+async function replaceClaim(temporary: string, path: string, previous: Buffer): Promise<void> {
+  const deadline = Date.now() + 1_000;
+  for (;;) {
+    try {
+      if (!readClaim(path)?.equals(previous)) {
+        throw new Error("The report claim changed during replacement. Retry this command.");
+      }
+      renameSync(temporary, path);
+      return;
+    } catch (error) {
+      // A Windows reader without delete sharing can briefly block atomic replacement.
+      const sharingError =
+        process.platform === "win32" &&
+        (hasCode(error, "EPERM") || hasCode(error, "EACCES") || hasCode(error, "EBUSY"));
+      if (!sharingError || Date.now() >= deadline) {
+        throw error;
+      }
+      await setTimeout(25);
+    }
+  }
+}
+
+async function writeClaim(
+  folder: string,
+  path: string,
+  previous: Buffer | undefined,
+  contents: Buffer,
+): Promise<void> {
   const temp = join(folder, `.ledger-${randomUUID()}.tmp`);
   writeFileSync(temp, contents, { flag: "wx", mode: 0o600 });
   if (previous !== undefined) {
     try {
-      renameSync(temp, path);
+      await replaceClaim(temp, path, previous);
       return;
     } catch (error) {
       unlinkSync(temp);
@@ -99,12 +127,12 @@ export async function claimLedger(
 ): Promise<void> {
   const path = join(folder, ".ledger");
   const previous = readClaim(path);
-  const permanent = `${ledgerId}\n`;
-  if (previous === permanent) {
+  const permanent = Buffer.from(`${ledgerId}\n`);
+  if (previous?.equals(permanent)) {
     return;
   }
   if (previous !== undefined) {
-    const provisional = readProvisional(previous);
+    const provisional = readProvisional(previous.toString("utf8"));
     const mayReplace =
       provisional.ledgerId === ledgerId ||
       (databasePath !== undefined && !(await hasCommittedRun(provisional, change)));
@@ -113,9 +141,11 @@ export async function claimLedger(
     }
   }
   const contents =
-    databasePath === undefined ? permanent : JSON.stringify({ version: 1, ledgerId, databasePath });
-  if (contents !== previous) {
-    writeClaim(folder, path, previous, contents);
+    databasePath === undefined
+      ? permanent
+      : Buffer.from(JSON.stringify({ version: 1, ledgerId, databasePath }));
+  if (!previous?.equals(contents)) {
+    await writeClaim(folder, path, previous, contents);
   }
 }
 

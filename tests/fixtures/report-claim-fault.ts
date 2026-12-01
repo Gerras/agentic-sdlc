@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { basename } from "node:path";
 import BetterSqlite3 from "better-sqlite3";
 
 const prepare = BetterSqlite3.prototype.prepare<unknown[]>;
@@ -35,3 +39,30 @@ Object.defineProperty(BetterSqlite3.prototype, "prepare", {
     return statement;
   },
 });
+
+const renameMode = process.env.TEST_REPORT_CLAIM;
+if (
+  process.platform === "win32" &&
+  (renameMode === "retry-promotion" || renameMode === "foreign-during-promotion")
+) {
+  const rename = fs.renameSync;
+  let failuresRemaining = 2;
+  fs.renameSync = (source, destination) => {
+    if (
+      typeof destination === "string" &&
+      basename(destination) === ".ledger" &&
+      failuresRemaining > 0
+    ) {
+      const current = fs.readFileSync(destination, "utf8");
+      assert.match(current, /^\{"version":1,/);
+      failuresRemaining--;
+      if (renameMode === "foreign-during-promotion") {
+        fs.writeFileSync(destination, "3e289c58-73c9-4fe3-a59e-59d95d7855aa\n");
+      }
+      process.stderr.write("Injected Windows report claim sharing failure\n");
+      throw Object.assign(new Error("Injected report claim sharing failure"), { code: "EPERM" });
+    }
+    rename(source, destination);
+  };
+  syncBuiltinESMExports();
+}
