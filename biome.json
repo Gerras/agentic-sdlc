@@ -20,7 +20,10 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        "noExcessiveLinesPerFile": { "level": "warn", "options": { "maxLines": 200 } }
+        "noExcessiveLinesPerFile": { "level": "warn", "options": { "maxLines": 200 } },
+        "noNestedTernary": "error",
+        "useBlockStatements": "error",
+        "useExplicitLengthCheck": "error"
       },
       "suspicious": {
         "noExplicitAny": "error"
