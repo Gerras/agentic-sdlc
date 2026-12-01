@@ -7,6 +7,7 @@ import {
   createProject,
   report,
   snapshot,
+  snapshotAfterStart,
   start,
   writeFixture,
 } from "./fixtures/intake-cli.js";
@@ -66,7 +67,7 @@ test("empty proposal and whitespace-only design keep an otherwise ready task in 
     "Complete the OpenSpec design artifact",
     "Complete the OpenSpec proposal artifact",
   ]);
-  assert.deepEqual(snapshot(project), before);
+  assert.deepEqual(snapshotAfterStart(project, output), before);
 });
 
 test("start pauses an existing change whose tasks lack execution mappings", (context) => {
@@ -93,7 +94,7 @@ test("start pauses an existing change whose tasks lack execution mappings", (con
     );
   }
   assert.deepEqual(
-    snapshot(project),
+    snapshotAfterStart(project, output),
     before,
     "intake must preserve the author’s task descriptions",
   );
@@ -119,7 +120,7 @@ test("start pauses a partial change that refers to a scenario awaiting its spec 
       (entry: unknown) => typeof entry === "string" && /specs artifact/.test(entry),
     ),
   );
-  assert.deepEqual(snapshot(project), before);
+  assert.deepEqual(snapshotAfterStart(project, output), before);
 });
 
 test("intake rejects a misplaced delta before declaring a fully mapped plan ready", (context) => {
