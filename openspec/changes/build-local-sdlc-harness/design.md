@@ -24,6 +24,8 @@ An asynchronous permission check must resolve before dispatch, and required writ
 
 At bootstrap, pin compatible tool versions and expose one verification command, `node --run check`, using the selected Node 24 executable. It runs Biome in check-only mode on maintained source and tests, `tsc --noEmit` on both, and the test script via `node --run test`. The test script builds the tests and runs the compiled tests with `node --test`. A failure in any step fails the command. Test build output belongs in an ignored directory. Keep formatting fixes in a separate `node --run format` command so verification preserves the source it assessed. Map the constituent results to named checks when the harness verifies its own code. [TypeScript strict mode](https://www.typescriptlang.org/tsconfig/strict.html) · [Node 24 test runner](https://nodejs.org/docs/latest-v24.x/api/test.html)
 
+Use Conventional Commits for new commit subjects and pull request titles in this repository. Squash-merge into `main` with the pull request title as the resulting subject. The Harness checks workflow runs the local Node title validator on pull request events, including edits and transitions to ready for review. It passes the title as environment data. [Repository guidelines](../../../AGENTS.md#commit-and-pull-request-titles) · [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) · [GitHub pull request events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
+
 ## Components and authority
 
 ```mermaid
