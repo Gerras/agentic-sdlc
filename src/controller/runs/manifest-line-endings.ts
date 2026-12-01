@@ -37,6 +37,8 @@ export async function gitLineEndings(
       "core.autocrlf",
     ]),
   ]);
+  const automatic = ["true", "input"].includes(autoCrlf.trim());
+  const configured = automatic ? lineEndings.Auto : lineEndings.Raw;
   const fields = attributes.split("\0");
   const policies = new Map<string, LineEndings>();
   for (let index = 0; index + 8 < fields.length; index += 9) {
@@ -56,8 +58,6 @@ export async function gitLineEndings(
     }
     const attribute = textAttribute(text) ?? textAttribute(crlf);
     const explicitEol = eol === "lf" || eol === "crlf";
-    const auto = ["true", "input"].includes(autoCrlf.trim());
-    const configured = auto ? lineEndings.Auto : lineEndings.Raw;
     policies.set(path, attribute ?? (explicitEol ? lineEndings.Text : configured));
   }
   if (policies.size !== paths.length || fields.length !== paths.length * 9 + 1) {
