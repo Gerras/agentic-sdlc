@@ -407,6 +407,76 @@ test("start reads an active change with a legacy name", (context) => {
   assert.deepEqual(snapshot(project), before);
 });
 
+test("a mapped checkbox hidden in a comment cannot enter the initial task list", (context) => {
+  const project = createProject(context);
+  const root = join(project, "openspec");
+  seedExisting(
+    root,
+    [
+      "<!-- Deferred work",
+      "- [ ] 1.1 Format numeric values",
+      "-->",
+      "```harness-tasks",
+      JSON.stringify({ "1.1": taskOne }),
+      "```",
+    ].join("\n"),
+  );
+  const output = report(start(project));
+  assert.partialDeepStrictEqual(output, { status: "planning_required" });
+  assert.ok("tasks" in output && "initialTaskIds" in output);
+  assert.deepEqual(output.tasks, []);
+  assert.deepEqual(output.initialTaskIds, []);
+  assert.ok("planning" in output && Array.isArray(output.planning));
+  assert.ok(
+    output.planning.some((entry: unknown) => typeof entry === "string" && entry.includes("1.1")),
+  );
+});
+
+test("empty proposal and whitespace-only design keep an otherwise ready task in planning", (context) => {
+  const project = createProject(context);
+  const root = join(project, "openspec");
+  seedExisting(root, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
+  writeFixture(root, {
+    [`changes/${change}/proposal.md`]: "",
+    [`changes/${change}/design.md`]: " \t\r\n",
+  });
+  const before = snapshot(project);
+
+  const output = report(start(project));
+
+  assert.partialDeepStrictEqual(output, { status: "planning_required" });
+  assert.ok("initialTaskIds" in output);
+  assert.deepEqual(output.initialTaskIds, []);
+  assert.ok("planning" in output && Array.isArray(output.planning));
+  assert.deepEqual(output.planning.toSorted(), [
+    "Complete the OpenSpec design artifact",
+    "Complete the OpenSpec proposal artifact",
+  ]);
+  assert.deepEqual(snapshot(project), before);
+});
+
+test("intake surfaces the strict validation diagnostic for a draft acceptance scenario", (context) => {
+  const project = createProject(context);
+  const root = join(project, "openspec");
+  seedExisting(root, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
+  writeFixture(root, {
+    [`changes/${change}/specs/export/spec.md`]: exportDelta.replace(
+      "- **WHEN** a stored quantity is zero\n- **THEN** the export renders it as `0`",
+      "TODO write expected behavior.",
+    ),
+  });
+  const before = snapshot(project);
+
+  const result = start(project);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Stored zero/);
+  assert.match(result.stderr, /WHEN\/GIVEN step/);
+  assert.match(result.stderr, /THEN step/);
+  assert.equal(result.stdout, "");
+  assert.deepEqual(snapshot(project), before);
+});
+
 test("intake rejects a misplaced delta before declaring a fully mapped plan ready", (context) => {
   const project = createProject(context);
   const root = join(project, "openspec");
@@ -510,3 +580,146 @@ for (const { name, first, second, diagnostics } of [
     assert.deepEqual(snapshot(project), before);
   });
 }
+
+const implementationNotes = "validation#Validate%20rows/Implementation%20notes";
+const validationWithNotes = `${baseline("Validation", "Validate rows", "Valid row")}
+#### Implementation notes
+
+Use the existing validation API.
+`;
+
+test("start rejects a task mapped to prose in an untouched baseline spec", (context) => {
+  const project = createProject(context);
+  const specRoot = join(project, "openspec");
+  const mappedTask = { ...taskTwo, scenarios: [implementationNotes] };
+  seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": mappedTask }));
+  writeFixture(specRoot, { "specs/validation/spec.md": validationWithNotes });
+  const before = snapshot(project);
+
+  const result = start(project);
+
+  assert.notEqual(result.status, 0);
+  assert.ok(
+    result.stderr.includes(`Task 1.2 references unknown scenario "${implementationNotes}"`),
+  );
+  assert.deepEqual(snapshot(project), before);
+});
+
+test("start binds declared, unfenced scenarios to their own requirements", (context) => {
+  const project = createProject(context);
+  const specRoot = join(project, "openspec");
+  const reviewNotes = "validation#Review%20rows/Implementation%20notes";
+  const mappedTask = { ...taskTwo, scenarios: [validation, implementationNotes, reviewNotes] };
+  seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": mappedTask }));
+  writeFixture(specRoot, {
+    "specs/validation/spec.md": `${validationWithNotes}
+\`\`\`markdown
+#### Scenario: Example only
+
+- **WHEN** an example is read
+- **THEN** it stays an example
+\`\`\`
+
+#### Scenario: Implementation notes ####
+
+- **WHEN** validation runs
+- **THEN** it records its notes
+
+### Requirement: Review rows
+
+The application SHALL review the validation notes.
+
+##### Scenario: Heading at the wrong level
+
+This is a detail about the requirement.
+
+#### scenario: Implementation notes
+
+- **WHEN** review runs
+- **THEN** it reads the validation notes
+`,
+  });
+
+  const output = report(start(project));
+
+  assert.partialDeepStrictEqual(output, { status: "ready" });
+  assert.ok("scenarios" in output && Array.isArray(output.scenarios));
+  const scenarios = output.scenarios
+    .map(readScenario)
+    .filter(([id]) => id.startsWith("validation#"));
+  assert.deepEqual(
+    scenarios.map(([id]) => id),
+    [validation, implementationNotes, reviewNotes],
+  );
+  const texts = new Map(scenarios);
+  assert.match(texts.get(implementationNotes) ?? "", /it records its notes/);
+  assert.match(texts.get(reviewNotes) ?? "", /it reads the validation notes/);
+});
+
+const validationMissingOutcome = baseline("Validation", "Validate rows", "Valid row").replace(
+  "- **THEN** its existing behavior is preserved",
+  "```markdown\n- **THEN** its existing behavior is preserved\n```",
+);
+const exportMissingTrigger = exportBaseline.replace(
+  "- **WHEN** the stored quantity is missing",
+  "The stored quantity may be missing.",
+);
+
+for (const { name, path, spec, id, missing } of [
+  {
+    name: "an untouched capability",
+    path: "specs/validation/spec.md",
+    spec: validationMissingOutcome,
+    id: validation,
+    missing: "a THEN step",
+  },
+  {
+    name: "a capability changed by a different requirement's delta",
+    path: "specs/export/spec.md",
+    spec: exportMissingTrigger,
+    id: blank,
+    missing: "a WHEN/GIVEN step",
+  },
+]) {
+  test(`start requires steps in a task-mapped scenario from ${name}`, (context) => {
+    const project = createProject(context);
+    const specRoot = join(project, "openspec");
+    seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }));
+    writeFixture(specRoot, { [path]: spec });
+    const before = snapshot(project);
+
+    const result = start(project);
+
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes(`Task 1.2 references scenario "${id}" missing ${missing}`));
+    assert.deepEqual(snapshot(project), before);
+  });
+}
+
+test("start proceeds when a retained baseline scenario without steps has no task mapping", (context) => {
+  const project = createProject(context);
+  const specRoot = join(project, "openspec");
+  const mappedTask = { ...taskTwo, scenarios: [heading, validation] };
+  seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": mappedTask }));
+  writeFixture(specRoot, { "specs/export/spec.md": exportMissingTrigger });
+
+  const output = report(start(project));
+
+  assert.partialDeepStrictEqual(output, { status: "ready" });
+  assert.ok("scenarios" in output && Array.isArray(output.scenarios));
+  assert.ok(new Map(output.scenarios.map(readScenario)).has(blank));
+});
+
+test("start leaves a partial plan editable when a mapped baseline scenario lacks steps", (context) => {
+  const project = createProject(context);
+  const specRoot = join(project, "openspec");
+  const mappedTask = { ...taskOne, scenarios: [zero, validation] };
+  seedExisting(specRoot, tasksDocument({ "1.1": mappedTask }, false));
+  writeFixture(specRoot, { "specs/validation/spec.md": validationMissingOutcome });
+  const before = snapshot(project);
+
+  const output = report(start(project));
+
+  assert.partialDeepStrictEqual(output, { status: "planning_required", initialTaskIds: [] });
+  assert.deepEqual(snapshot(project), before);
+});

@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { containedExisting, hasCode } from "./paths.js";
+import { containedExisting, hasCode, readOptionalText } from "./paths.js";
 
 const exec = promisify(execFile);
 // OpenSpec exports its library entry point from dist/ and its CLI from bin/.
@@ -77,16 +77,22 @@ export async function incompleteArtifacts(specRoot: string, change: string): Pro
     ) {
       throw new Error("Invalid OpenSpec artifact status");
     }
-    if (artifact.status !== "done" && artifact.status !== "skipped") {
+    if (artifact.status === "skipped") continue;
+    if (artifact.status !== "done") {
       incomplete.push(artifact.id);
+    } else if (artifact.id === "proposal" || artifact.id === "design") {
+      // Stock status checks file presence. These two artifacts have no downstream parser.
+      const changeDir = join(specRoot, "changes", change);
+      const content = await readOptionalText(changeDir, join(changeDir, `${artifact.id}.md`));
+      if (!content?.trim()) incomplete.push(artifact.id);
     }
   }
   return incomplete;
 }
 
 export async function validateReadyChange(specRoot: string, change: string) {
-  // A complete set of files can still contain a misplaced delta that the merger never sees.
-  await openSpec(dirname(specRoot), ["validate", "--type", "change"], change);
+  // The stock validator reports untestable acceptance criteria as warnings in normal mode.
+  await openSpec(dirname(specRoot), ["validate", "--strict", "--type", "change"], change);
 }
 
 export async function createRequirement(specRoot: string, change: string, requirement: string) {

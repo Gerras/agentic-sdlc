@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { startIntake } from "../src/controller/intake/start.js";
 import { bindTasks, parseTaskPlan } from "../src/controller/intake/tasks.js";
+
+type Expect<Condition extends true> = Condition;
+type Equal<Left, Right> = [Left] extends [Right] ? ([Right] extends [Left] ? true : false) : false;
+type Result = Awaited<ReturnType<typeof startIntake>>;
+type Ready = Extract<Result, { status: "ready" }>;
+type PlanningRequired = Extract<Result, { status: "planning_required" }>;
+type Mapping = Readonly<
+  Record<"dependsOn" | "scenarios" | "writeScope" | "checks", readonly string[]>
+>;
+
+export type IntakeResultContract = [
+  Expect<Equal<Result["status"], "ready" | "planning_required">>,
+  Expect<Equal<Pick<Ready["tasks"][number], keyof Mapping>, Mapping>>,
+  Expect<Equal<Pick<PlanningRequired["tasks"][number], keyof Mapping>, Partial<Mapping>>>,
+  Expect<Equal<PlanningRequired["initialTaskIds"], readonly []>>,
+];
 
 const zero = "platform/export#Export%20values/Keep%20a%20stored%20zero";
 const blank = "platform/export#Export%20values/Show%20blank%20for%20a%20missing%20value";
@@ -72,6 +89,78 @@ test("returns actionable planning gaps for prose checkboxes and partially mapped
     "Task 1.2 needs at least one scenario in scenarios.",
   ]);
   assert.match(bindTasks(ordinary, scenarios, checks).missingMappings[1] ?? "", /Task 1\.2/);
+});
+
+test("does not bind a live mapping to a commented checkbox", () => {
+  const commented = plan("<!--\r\n- [ ] 1.1 Preserve zero.\r\n-->", { "1.1": zeroMapping });
+  const result = bindTasks(commented, scenarios, checks);
+  assert.deepEqual(result.tasks, []);
+  assert.deepEqual(result.missingMappings, [
+    "Add a labeled task checkbox to tasks.md.",
+    "Add a matching [1.1] checkbox to tasks.md or remove its orphaned harness-tasks mapping.",
+  ]);
+});
+
+test("ignores commented mapping blocks and preserves literal comments inside fences", () => {
+  const markdown = [
+    "~~~md",
+    "<!-- An unclosed marker in a fenced example.",
+    "~~~",
+    "<!--",
+    "- [ ] 1.1 A withdrawn task with the same label.",
+    "```harness-tasks",
+    "This is not JSON.",
+    "```",
+    "-->",
+    "- [ ] 1.1 Preserve zero.",
+  ].join("\r\n");
+  const literalCheck = "export-<!--literal-->";
+  const mapping = { ...zeroMapping, checks: [literalCheck] };
+  assert.deepEqual(
+    bindTasks(plan(markdown, { "1.1": mapping }), scenarios, new Set([literalCheck])),
+    {
+      tasks: [{ ...mapping, id: "1.1", description: "Preserve zero.", checked: false }],
+      missingMappings: [],
+    },
+  );
+});
+
+test("preserves literal comment openers in Markdown code spans and escaped prose", () => {
+  const description = "Preserve literal `<!--` and escaped \\<!-- markers.";
+  const markdown = [
+    "An example description can contain ``a ` followed by <!--``.",
+    `- [ ] 1.1 ${description}`,
+    "- [ ] 1.2 Preserve zero. <!-- Comment",
+    "- [ ] 1.3 Hidden task.",
+    "-->",
+  ].join("\n");
+  const result = bindTasks(
+    plan(markdown, { "1.1": zeroMapping, "1.2": zeroMapping }),
+    scenarios,
+    checks,
+  );
+  assert.deepEqual(result.missingMappings, []);
+  assert.deepEqual(
+    result.tasks.map(({ id, description }) => [id, description]),
+    [
+      ["1.1", description],
+      ["1.2", "Preserve zero."],
+    ],
+  );
+});
+
+test("locates visible task and mapping diagnostics after multiline comments", () => {
+  const markdown = [
+    "<!--",
+    "- [ ] 1.1 Hidden task.",
+    "-->",
+    "- [ ] Preserve zero.",
+    "```harness-tasks",
+    "not JSON",
+    "```",
+  ];
+  assert.match(parseTaskPlan(markdown.slice(0, 4).join("\r\n")).missingMappings[0] ?? "", /line 4/);
+  assert.throws(() => parseTaskPlan(markdown.join("\r\n")), /Invalid harness-tasks JSON.*line 5/);
 });
 
 test("reports both the affected task and the offending graph or verification reference", () => {

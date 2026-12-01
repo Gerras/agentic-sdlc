@@ -28,18 +28,31 @@ type OpenSpecMerge = {
   ): Promise<{ rebuilt: string }>;
 };
 
-type OpenSpecParser = {
-  MarkdownParser: new (
-    content: string,
-  ) => {
-    parseSpec(capability: string): {
-      requirements: {
-        name: string;
-        text: string;
-        scenarios: { name: string; rawText: string }[];
-      }[];
-    };
+type MarkdownSection = {
+  level: number;
+  title: string;
+  content: string;
+  children: MarkdownSection[];
+};
+
+type ParsedScenario = { name: string; rawText: string };
+
+declare class OpenSpecMarkdownParser {
+  constructor(content: string);
+  parseSpec(capability: string): {
+    requirements: { name: string; text: string; scenarios: ParsedScenario[] }[];
   };
+  protected parseScenarios(requirementSection: MarkdownSection): ParsedScenario[];
+}
+
+type OpenSpecParser = { MarkdownParser: typeof OpenSpecMarkdownParser };
+
+type OpenSpecRequirementBlocks = {
+  isScenarioLabeledHeader(headerLine: string): boolean;
+};
+
+type OpenSpecRequirementText = {
+  scenarioStepCoverage(scenarioRaw: string): { hasTrigger: boolean; hasOutcome: boolean };
 };
 
 type OpenSpecDiscovery = {
@@ -49,12 +62,33 @@ type OpenSpecDiscovery = {
 // OpenSpec 2.2.0 ships these modules and their declarations in dist, but its
 // package exports only the entry point. Keep the internal imports tied to that pin.
 const openSpecEntry = import.meta.resolve("@fission-ai/openspec");
-const [merge, parser, discovery]: [OpenSpecMerge, OpenSpecParser, OpenSpecDiscovery] =
-  await Promise.all([
-    import(new URL("./core/specs-apply.js", openSpecEntry).href),
-    import(new URL("./core/parsers/markdown-parser.js", openSpecEntry).href),
-    import(new URL("./utils/spec-discovery.js", openSpecEntry).href),
-  ]);
+const [merge, parser, requirementBlocks, requirementText, discovery]: [
+  OpenSpecMerge,
+  OpenSpecParser,
+  OpenSpecRequirementBlocks,
+  OpenSpecRequirementText,
+  OpenSpecDiscovery,
+] = await Promise.all([
+  import(new URL("./core/specs-apply.js", openSpecEntry).href),
+  import(new URL("./core/parsers/markdown-parser.js", openSpecEntry).href),
+  import(new URL("./core/parsers/requirement-blocks.js", openSpecEntry).href),
+  import(new URL("./core/parsers/requirement-text.js", openSpecEntry).href),
+  import(new URL("./utils/spec-discovery.js", openSpecEntry).href),
+]);
+
+class EffectiveSpecParser extends parser.MarkdownParser {
+  protected override parseScenarios(requirement: MarkdownSection): ParsedScenario[] {
+    // OpenSpec counts any nonempty child section. Harness references require an
+    // explicit scenario label, checked before the parser strips it from the name.
+    return super.parseScenarios({
+      ...requirement,
+      children: requirement.children.filter(
+        (section) =>
+          section.level === 4 && requirementBlocks.isScenarioLabeledHeader(`#### ${section.title}`),
+      ),
+    });
+  }
+}
 
 function capabilitySegments(capability: string): string[] {
   const segments = capability.split("/");
@@ -146,7 +180,7 @@ export async function resolveScenarios(
     if (content === undefined) {
       continue;
     }
-    const spec = new parser.MarkdownParser(content).parseSpec(capability);
+    const spec = new EffectiveSpecParser(content).parseSpec(capability);
     for (const requirement of spec.requirements) {
       for (const scenario of requirement.scenarios) {
         const id = `${capability}#${encodeURIComponent(requirement.name)}/${encodeURIComponent(scenario.name)}`;
@@ -166,4 +200,32 @@ export async function resolveScenarios(
     }
   }
   return scenarios;
+}
+
+export function validateScenarioSteps(
+  scenarios: readonly EffectiveScenario[],
+  tasks: readonly { id: string; scenarios: readonly string[] }[],
+): void {
+  // Strict change validation checks the deltas. Check task references against
+  // the merged spec as well, where a mapped scenario may come from the baseline.
+  const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+  for (const task of tasks) {
+    for (const id of task.scenarios) {
+      const scenario = byId.get(id);
+      if (scenario === undefined) {
+        throw new Error(`Task ${task.id} references unknown scenario ${JSON.stringify(id)}.`);
+      }
+      const { hasTrigger, hasOutcome } = requirementText.scenarioStepCoverage(
+        `#### Scenario: ${scenario.scenario}\n${scenario.text}`,
+      );
+      if (!hasTrigger || !hasOutcome) {
+        const missing = [!hasTrigger && "a WHEN/GIVEN step", !hasOutcome && "a THEN step"]
+          .filter(Boolean)
+          .join(" and ");
+        throw new Error(
+          `Task ${task.id} references scenario ${JSON.stringify(id)} missing ${missing}.`,
+        );
+      }
+    }
+  }
 }

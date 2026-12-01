@@ -81,7 +81,9 @@ Keep task descriptions and stable IDs in the ordinary OpenSpec checkboxes. Add o
 
 Declare the project's available check names in `<spec-root>/harness.json`, for example `{"checks":["unit"]}`. Intake resolves names only. Scenario IDs combine the capability path, a `#`, and the URL-encoded requirement and scenario headings separated by `/`. Intake computes the effective scenarios for every capability touched by a delta and every baseline capability referenced by a task. It uses the pinned OpenSpec merge and Markdown parsers in memory to retain unchanged scenarios within those capabilities.
 
-The JSON result names the selected project, root and change. `planning_required` lists missing artifacts or mappings so a developer or planner can complete the existing change. A bad reference or dependency cycle fails with the task ID. Before returning `ready`, intake also runs the pinned OpenSpec change validator. In a ready plan, `initialTaskIds` lists unchecked tasks with no prerequisites. A checked box alone cannot release a dependent task. This command covers intake in task 1.1. Durable run IDs, reports and initial dispatch belong to task 1.2.
+The JSON result names the selected project, root and change. `planning_required` lists missing artifacts or mappings and offers zero tasks for dispatch. A required proposal or design containing only whitespace counts as missing. Intake ignores task checkboxes and mappings inside HTML comments. Task references must identify a declared `#### Scenario:` under its owning requirement. A bad reference or dependency cycle fails with the task ID.
+
+Before returning `ready`, intake runs the pinned OpenSpec change validator in strict mode. A mapped scenario needs a WHEN or GIVEN trigger and a THEN outcome, including when its text comes from the baseline. The `ready` result gives the scheduler complete task mappings and lists unchecked tasks with no prerequisites in `initialTaskIds`. A checked box alone cannot release a dependent task. This command covers intake in task 1.1. Durable run IDs, reports and initial dispatch belong to task 1.2.
 
 ### Stage contracts and handoffs
 

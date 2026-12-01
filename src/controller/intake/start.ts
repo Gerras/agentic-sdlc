@@ -8,8 +8,14 @@ import {
   validateReadyChange,
 } from "./openspec.js";
 import { containedExisting, isCapabilitySegment, readOptionalText } from "./paths.js";
-import { resolveScenarios } from "./scenarios.js";
-import { bindTasks, parseTaskPlan } from "./tasks.js";
+import { type EffectiveScenario, resolveScenarios, validateScenarioSteps } from "./scenarios.js";
+import {
+  bindTasks,
+  hasCompleteMapping,
+  type IntakeTask,
+  parseTaskPlan,
+  type ReadyIntakeTask,
+} from "./tasks.js";
 
 export interface IntakeRequest {
   project: string;
@@ -17,6 +23,29 @@ export interface IntakeRequest {
   change: string;
   requirement?: string;
 }
+
+type IntakeContext = {
+  readonly project: string;
+  readonly specRoot: string;
+  readonly change: string;
+  readonly scenarios: readonly EffectiveScenario[];
+};
+
+export type IntakeResult = IntakeContext &
+  (
+    | {
+        readonly status: "ready";
+        readonly tasks: readonly ReadyIntakeTask[];
+        readonly planning: readonly [];
+        readonly initialTaskIds: readonly string[];
+      }
+    | {
+        readonly status: "planning_required";
+        readonly tasks: readonly IntakeTask[];
+        readonly planning: readonly string[];
+        readonly initialTaskIds: readonly [];
+      }
+  );
 
 async function namedChecks(specRoot: string): Promise<Set<string>> {
   const text = await readOptionalText(specRoot, join(specRoot, "harness.json"));
@@ -40,7 +69,7 @@ async function namedChecks(specRoot: string): Promise<Set<string>> {
   return names;
 }
 
-export async function startIntake(request: IntakeRequest) {
+export async function startIntake(request: IntakeRequest): Promise<IntakeResult> {
   const { change, requirement } = request;
   if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
     throw new Error("Expected the name of an active OpenSpec change");
@@ -78,17 +107,22 @@ export async function startIntake(request: IntakeRequest) {
   const { tasks, missingMappings } = bindTasks(plan, scenarioIds, checks);
   planning.push(...missingMappings);
   if (!scenarios.length) planning.push("Identify the applicable OpenSpec scenarios");
-  if (!planning.length) await validateReadyChange(specRoot, change);
+  const context = { project, specRoot, change, scenarios };
+  if (planning.length > 0) {
+    return { ...context, status: "planning_required", tasks, planning, initialTaskIds: [] };
+  }
+  if (!tasks.every(hasCompleteMapping)) {
+    throw new Error("Cannot mark intake ready with incomplete task mappings");
+  }
+  await validateReadyChange(specRoot, change);
+  validateScenarioSteps(scenarios, tasks);
   return {
-    status: planning.length ? "planning_required" : "ready",
-    project,
-    specRoot,
-    change,
-    scenarios,
+    ...context,
+    status: "ready",
     tasks,
-    planning,
-    initialTaskIds: planning.length
-      ? []
-      : tasks.filter((t) => !t.checked && t.dependsOn?.length === 0).map((t) => t.id),
+    planning: [],
+    initialTaskIds: tasks
+      .filter((task) => !task.checked && task.dependsOn.length === 0)
+      .map((task) => task.id),
   };
 }

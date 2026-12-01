@@ -10,6 +10,12 @@ export type IntakeTask = TaskMapping & {
   readonly checked: boolean;
 };
 
+export type ReadyIntakeTask = Required<IntakeTask>;
+
+export function hasCompleteMapping(task: IntakeTask): task is ReadyIntakeTask {
+  return mappingFields.every((field) => task[field] !== undefined);
+}
+
 export type TaskPlan = {
   readonly tasks: IntakeTask[];
   readonly missingMappings: string[];
@@ -159,6 +165,41 @@ function parseMappings(lines: string[], line: number): Map<string, TaskMapping> 
   return mappings;
 }
 
+function commentStart(line: string, offset: number): number {
+  if (line.indexOf("<!--", offset) === -1) return -1;
+  // Skip escaped delimiters and code spans with matching backtick runs.
+  const tokens = /\\[\\`<]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<!--/g;
+  tokens.lastIndex = offset;
+  for (const { 0: token, index } of line.matchAll(tokens)) {
+    if (token === "<!--") return index;
+  }
+  return -1;
+}
+
+function maskCommentLine(line: string, inComment: boolean): [visible: string, inComment: boolean] {
+  const beginsWithComment = inComment || line.trimStart().startsWith("<!--");
+  let visible = "";
+  let offset = 0;
+  while (offset < line.length) {
+    if (inComment) {
+      const end = line.indexOf("-->", offset);
+      if (end === -1) break;
+      offset = end + 3;
+      inComment = false;
+    } else {
+      const start = commentStart(line, offset);
+      if (start === -1) {
+        visible += line.slice(offset);
+        break;
+      }
+      visible += line.slice(offset, start);
+      offset = start + 4;
+      inComment = true;
+    }
+  }
+  return [beginsWithComment ? "" : visible, inComment];
+}
+
 function readTaskDocument(markdown: string): {
   checkboxes: Checkbox[];
   mappings: Map<string, TaskMapping>;
@@ -166,6 +207,7 @@ function readTaskDocument(markdown: string): {
   const lines = markdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
   let mappings: Map<string, TaskMapping> | undefined;
   let fence: Fence | undefined;
+  let inComment = false;
   for (const [index, line] of lines.entries()) {
     const [, marker, trailing] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     const info = trailing?.trim();
@@ -180,7 +222,7 @@ function readTaskDocument(markdown: string): {
       }
       continue;
     }
-    if (marker !== undefined && !(marker.startsWith("`") && info?.includes("`"))) {
+    if (!inComment && marker !== undefined && !(marker.startsWith("`") && info?.includes("`"))) {
       if (info === "harness-tasks" && mappings !== undefined) {
         throw new Error(
           `Duplicate harness-tasks block at tasks.md line ${index + 1}. Keep one block.`,
@@ -192,12 +234,14 @@ function readTaskDocument(markdown: string): {
         ...(info === "harness-tasks" ? { mappingLines: [] } : {}),
       };
       lines[index] = "";
+      continue;
     }
+    [lines[index], inComment] = maskCommentLine(line, inComment);
   }
   if (fence?.mappingLines !== undefined) {
     throw new Error(`Unclosed harness-tasks block at tasks.md line ${fence.line}.`);
   }
-  // OpenSpec counts checkboxes inside examples. Blank those lines without shifting source locations.
+  // OpenSpec's parser counts fenced and commented checkboxes. Keep source line numbers.
   return {
     checkboxes: pinnedOpenSpecTasks.parseLocatedTaskLines(lines.join("\n")),
     mappings: mappings ?? new Map(),
