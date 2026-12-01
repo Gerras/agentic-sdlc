@@ -126,3 +126,28 @@ The controller SHALL route a result only through an edge declared for that outco
 
 - **WHEN** the same unresolved finding reaches its configured limit
 - **THEN** the controller follows the declared escalation or stop outcome with the evidence chain intact
+
+### Requirement: Each loop has one re-entry point
+
+Each loop SHALL declare one header node. Entry from outside the loop and every back edge owned by that loop SHALL target its header. Nested loops SHALL have their own headers and bounded traversals. Intake SHALL reject invalid entry or re-entry edges before dispatch and identify the loop, offending edge and expected header.
+
+#### Scenario: Nested loops return to their respective headers
+
+- **WHEN** an inner loop requests another pass, then exits, and the enclosing loop later requests another pass
+- **THEN** each back edge creates a fresh attempt at its own loop's header and charges that loop's traversal budget once
+
+#### Scenario: A back edge jumps across loop boundaries
+
+- **WHEN** a workflow declares an inner back edge to the outer header, or gives a loop a second re-entry target in its body
+- **THEN** intake rejects each graph before dispatch and names the offending edge and that loop's declared header
+
+### Requirement: A subflow returns to its exact caller once
+
+Each subflow call SHALL bind a distinct call identity to the run, caller invocation, return point and callee invocation. An accepted terminal outcome SHALL resume only that caller at the saved point after the call. The caller SHALL route the outcome through its own declared transitions. Recovery and duplicate result delivery SHALL produce exactly one committed caller resumption per accepted return.
+
+#### Scenario: Two nodes call the same Judge across a restart
+
+- **WHEN** node A finishes a call to Judge, node B calls the same Judge in the same run, and A's result is replayed while B is waiting
+- **THEN** B remains suspended until its own Judge returns, even when both calls produce identical outcome and artifact bytes
+- **WHEN** the controller commits B's Judge return and stops before resuming B, then a fresh process resumes the run and receives the result again
+- **THEN** A and B each advance from their own saved call site exactly once, each receives its own call's result identity, and the ledger shows one logical Judge call per caller
