@@ -93,7 +93,7 @@ export async function resumeRun(
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);
     }
-    publishReports(store, current);
+    await publishReports(store, current);
     return { ...runSummary(current), transition };
   } finally {
     store.close();
