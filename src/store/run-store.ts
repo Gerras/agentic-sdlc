@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { IntentStatus } from "../generated/prisma/enums.js";
+import { appendPolicyEvent } from "./policy-events.js";
 import {
   openRunConnection,
   type RunConnection,
@@ -11,6 +12,7 @@ import {
   AcquireOutcomeKind,
   type ChangeIdentity,
   type IntentCompletion,
+  includeRunDetails,
   RequestConflictError,
   type RunLease,
   type RunOwner,
@@ -24,6 +26,7 @@ import {
   sameLease,
 } from "./run-record.js";
 
+export { PolicyVersionConflictError } from "./policy-events.js";
 export type {
   ChangeIdentity,
   RunLease,
@@ -34,13 +37,12 @@ export type {
 export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
 export { IntentStatus };
 
-const includeIntent = { intent: true } as const;
 const initialInvocationSuffix = "initial";
 const maxRunIdAllocationAttempts = 16;
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
-  const row = await db.run.findUnique({ where: { requestKey }, include: includeIntent });
+  const row = await db.run.findUnique({ where: { requestKey }, include: includeRunDetails });
   if (row && row.fingerprint !== fingerprint) {
     throw new RequestConflictError();
   }
@@ -65,7 +67,7 @@ async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
   const rows = await db.run.findMany({
     where: { specRoot, changeId: change },
     orderBy: { startSequence: "desc" },
-    include: includeIntent,
+    include: includeRunDetails,
   });
   return rows.map(readRun);
 }
@@ -155,19 +157,23 @@ export class RunStore {
           stage: input.initialStage,
         },
       });
-      return { kind: StartOutcomeKind.Created, run: readRun({ ...row, intent }) };
+      return { kind: StartOutcomeKind.Created, run: readRun({ ...row, intent, policyEvents: [] }) };
     });
   }
 
   findRun(runId: string): Promise<RunRecord | undefined> {
     return this.database.read(async (db) => {
-      const row = await db.run.findUnique({ where: { runId }, include: includeIntent });
+      const row = await db.run.findUnique({ where: { runId }, include: includeRunDetails });
       return row ? readRun(row) : undefined;
     });
   }
 
   listRuns(change: ChangeIdentity): Promise<RunRecord[]> {
     return this.database.read((db) => listRuns(db, change));
+  }
+
+  appendPolicyEvent(runId: string, expectedVersion: number, eventJson: string): Promise<void> {
+    return this.database.write((db) => appendPolicyEvent(db, runId, expectedVersion, eventJson));
   }
 
   withChangeRuns(
@@ -182,7 +188,7 @@ export class RunStore {
   // A caller must reconcile the old owner before presenting its observed lease for replacement.
   acquire(runId: string, owner: RunOwner, replace?: RunLease): Promise<AcquireOutcome> {
     return this.database.write(async (db) => {
-      const row = await db.run.findUnique({ where: { runId }, include: includeIntent });
+      const row = await db.run.findUnique({ where: { runId }, include: includeRunDetails });
       if (!row) {
         throw new Error(`Unknown run ${runId}`);
       }
