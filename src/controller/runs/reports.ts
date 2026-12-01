@@ -73,7 +73,7 @@ export async function withReportAdmission<T>(
     // Another ledger may have published while this start waited for the reports lock.
     const first = (await store.listRuns(change)).at(-1);
     currentReport(root, first?.runId);
-    claimLedger(folder, change, store.ledgerId, databasePath);
+    await claimLedger(folder, change, store.ledgerId, databasePath);
     return commit();
   });
 }
@@ -105,9 +105,9 @@ function publish(folder: string, owner: string, body: string) {
 export function publishReports(store: RunStore, run: RunRecord): Promise<void> {
   const root = directory(join(run.specRoot, "changes", run.change));
   const runs = directory(join(root, "runs"), true);
-  return withReportGate(runs, () =>
-    store.withChangeRuns(run, (history) => {
-      claimLedger(runs, run, store.ledgerId);
+  return withReportGate(runs, async () => {
+    await claimLedger(runs, run, store.ledgerId);
+    return store.withChangeRuns(run, (history) => {
       const links: string[] = [];
       for (const entry of history) {
         const folder = directory(join(runs, entry.runId), true);
@@ -132,6 +132,6 @@ export function publishReports(store: RunStore, run: RunRecord): Promise<void> {
         first.runId,
         `# Verification\n\n**Latest run** ${links[0]}\n\n## History\n\n${links.map((link) => `- ${link}`).join("\n")}`,
       );
-    }),
-  );
+    });
+  });
 }

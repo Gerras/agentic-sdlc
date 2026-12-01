@@ -1,22 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname } from "node:path";
 import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js";
 import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
 import { type RunRecord, RunStore } from "../../store/run-store.js";
-import { hasCode } from "../intake/paths.js";
-import { stateDirectory } from "./local-state.js";
+import { assertOutsideProject, runDatabasePath, stateDirectory } from "./local-state.js";
 import { publishReports } from "./reports.js";
 import { manifestIdentity, runSummary, storedIntake } from "./run-view.js";
-
-function ownerHasExited(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    // Permission denial or a reused live PID cannot prove the prior process is gone.
-    return hasCode(error, "ESRCH");
-  }
-}
+import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
 
 function fixtureInput(run: RunRecord) {
   if (run.intent.stage !== "observe-intake") {
@@ -38,13 +27,19 @@ function fixtureInput(run: RunRecord) {
 
 async function advanceFixture(
   store: RunStore,
-  run: RunRecord,
+  runId: string,
   adapter: IntakeRoleAdapter,
   signal?: AbortSignal,
 ): Promise<"committed" | "interrupted" | "finished" | "busy"> {
-  const owner = { ownerId: randomUUID(), ownerPid: process.pid };
-  const abandoned = run.lease && ownerHasExited(run.lease.ownerPid) ? run.lease : undefined;
-  const acquired = await store.acquire(run.runId, owner, abandoned);
+  using lock = lockRunWriter(store.databasePath, runId);
+  if (!lock) {
+    return "busy";
+  }
+  const run = await store.findRun(runId);
+  if (!run) {
+    throw new Error(`Run disappeared during resume: ${runId}`);
+  }
+  const acquired = await store.acquire(runId, localRunOwner(), abandonedRunOwner(run.lease));
   if (acquired.kind !== "acquired") {
     return acquired.kind;
   }
@@ -79,13 +74,19 @@ export async function resumeRun(
   adapter: IntakeRoleAdapter = createFixtureRoleAdapter(),
   signal?: AbortSignal,
 ) {
-  const store = await RunStore.open(join(stateDirectory(configuredState), "runs.sqlite"));
+  const directory = stateDirectory(configuredState);
+  const store = await RunStore.open(runDatabasePath(directory));
   try {
     const run = await store.findRun(runId);
     if (!run) {
       throw new Error(`Unknown run ${runId}`);
     }
-    const transition = await advanceFixture(store, run, adapter, signal);
+    assertOutsideProject(directory, run.project);
+    assertOutsideProject(dirname(store.databasePath), run.project);
+    const transition =
+      run.intent.status === "pending"
+        ? await advanceFixture(store, runId, adapter, signal)
+        : "finished";
     const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);

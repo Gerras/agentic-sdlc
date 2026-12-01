@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { openRunConnection, type RunConnection, type RunQueries } from "./run-connection.js";
+import {
+  openRunConnection,
+  type RunConnection,
+  type RunQueries,
+  readOnlyRunConnection,
+} from "./run-connection.js";
 import {
   type ChangeIdentity,
   type IntentCompletion,
@@ -88,8 +93,34 @@ export class RunStore {
     return new RunStore(await openRunConnection(databasePath));
   }
 
+  static hasCommittedRun(
+    databasePath: string,
+    ledgerId: string,
+    { specRoot, change }: ChangeIdentity,
+  ): Promise<boolean> {
+    return readOnlyRunConnection(databasePath, async (db) => {
+      const ledger = await db.runStore.findUnique({
+        where: { singleton: 1n },
+        select: { ledgerId: true },
+      });
+      if (ledger?.ledgerId !== ledgerId) {
+        throw new Error("The original ledger identity changed");
+      }
+
+      const run = await db.run.findFirst({
+        where: { specRoot, changeId: change },
+        select: { runId: true },
+      });
+      return run !== null;
+    });
+  }
+
   get ledgerId(): string {
     return this.database.ledgerId;
+  }
+
+  get databasePath(): string {
+    return this.database.databasePath;
   }
 
   close(): Promise<void> {
