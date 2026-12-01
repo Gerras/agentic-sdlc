@@ -7,9 +7,9 @@ import { hasCode } from "../intake/paths.js";
 
 export const runDatabaseFilename = "runs.sqlite";
 
-const startAdmissionSqliteBusyTimeoutMs = 0;
-const startAdmissionWaitLimitMs = 60_000;
-const startAdmissionPollIntervalMs = 50;
+const gateBusyTimeoutMs = 0;
+const gateWaitLimitMs = 60_000;
+const gatePollIntervalMs = 50;
 
 export function stateDirectory(configured?: string, project?: string) {
   const local =
@@ -50,13 +50,22 @@ function assertOutsideProject(directory: string, project: string) {
 // New-change intake publishes a directory before the run transaction can commit.
 // A separate SQLite writer lock serializes that preparation across CLI processes.
 // The OS releases it on exit. Existing run reads and dispatches use the run database.
-export async function admitStart<T>(directory: string, prepare: () => Promise<T>): Promise<T> {
-  // Poll asynchronously so the SQLite busy handler does not block the event loop.
-  const gate = new DatabaseSync(join(directory, "start-admission.sqlite"), {
-    timeout: startAdmissionSqliteBusyTimeoutMs,
-  });
+export function admitStart<T>(directory: string, prepare: () => Promise<T>): Promise<T> {
+  return withSqliteGate(
+    join(directory, "start-admission.sqlite"),
+    "Another start is still preparing inputs. Replay this request key.",
+    prepare,
+  );
+}
+
+export async function withSqliteGate<T>(
+  path: string,
+  busyMessage: string,
+  prepare: () => T | Promise<T>,
+): Promise<T> {
+  const gate = new DatabaseSync(path, { timeout: gateBusyTimeoutMs });
   try {
-    const deadline = Date.now() + startAdmissionWaitLimitMs;
+    const deadline = Date.now() + gateWaitLimitMs;
     for (;;) {
       try {
         gate.exec("BEGIN IMMEDIATE");
@@ -66,11 +75,11 @@ export async function admitStart<T>(directory: string, prepare: () => Promise<T>
           throw error;
         }
         if (Date.now() >= deadline) {
-          throw new Error("Another start is still preparing inputs. Replay this request key.", {
+          throw new Error(busyMessage, {
             cause: error,
           });
         }
-        await setTimeout(startAdmissionPollIntervalMs);
+        await setTimeout(gatePollIntervalMs);
       }
     }
     return await prepare();

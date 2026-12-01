@@ -120,13 +120,14 @@ export async function captureGitBase({
     git(project, ["ls-files", "--stage", "-z"]),
     git(project, ["config", "--type=bool", "--default=true", "--get", "core.symlinks"]),
   ]);
-  const tasks = relative(project, join(specRoot, "changes", change, "tasks.md"))
+  const changeRoot = relative(project, join(specRoot, "changes", change))
     .split(sep)
     .join("/");
   const included = ({ path }: TrackedInput) =>
-    path !== tasks &&
+    path !== `${changeRoot}/tasks.md` &&
+    path !== `${changeRoot}/runs/.ledger.lock` &&
     !isCredentialPath(path) &&
-    !/(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(?:\.harness-start|runs\/\.ledger|(?:runs\/[^/]+\/)?verification\.md)$/u.test(
+    !/(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(?:\.harness-start|runs\/\.ledger(?:\.lock)?|(?:runs\/[^/]+\/)?verification\.md)$/u.test(
       path,
     );
   const baseline = trackedInputs(rawHead, /^(\d+) \w+ ([a-f0-9]+)\t(.*)$/su).filter(included);
