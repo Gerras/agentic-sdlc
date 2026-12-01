@@ -183,6 +183,8 @@ Keep database-enforced uniqueness, foreign keys, strict tables and check constra
 
 The pinned adapter opens deferred transactions. At the start of a write transaction, update the ledger singleton to its existing value and verify one matching row. This acquires SQLite's writer lock before reading the lease, allocating a run or publishing reports. Read related runs and intents in the same transaction so both come from one snapshot. Within one Node process, queue operations by canonical database path because a native busy wait would otherwise block the event loop that holds the other connection's transaction.
 
+Use the adapter's pinned `better-sqlite3` driver for ledger bootstrap as well. Both connections then share the library's POSIX file-lock bookkeeping. Exercise lock contention from a separate process to match concurrent CLI invocations. [SQLite file-locking guidance](https://sqlite.org/howtocorrupt.html#multiple_copies_of_sqlite_linked_into_the_same_application)
+
 Use a small local SQLite store under the developer's application-data directory. Keep large logs and patches as files keyed by digest. Transactions, a single active writer per change, and uniqueness of attempt IDs are worth the dependency even for a sequential worker. A hand-edited status file would need its own solution for torn writes, repeated starts and two processes racing on resume. The store can rebuild human-readable projections. It can never reconstruct missing test evidence from checked boxes.
 
 | Record | Minimum contract |
