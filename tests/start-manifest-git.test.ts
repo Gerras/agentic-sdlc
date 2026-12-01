@@ -4,6 +4,7 @@ import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { captureStartInputs } from "../src/controller/runs/manifest.js";
+import { captureGitBase } from "../src/controller/runs/manifest-base.js";
 import { change, createProject, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
 
@@ -11,7 +12,7 @@ const mappings = { "1.1": taskOne, "1.2": taskTwo };
 
 function fixtureGit(project: string) {
   return (...args: string[]) =>
-    execFileSync("git", args, {
+    execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
       cwd: project,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
