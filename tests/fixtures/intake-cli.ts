@@ -7,9 +7,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { TestContext } from "node:test";
@@ -21,7 +21,8 @@ export const stockSchema = "schema: spec-driven\n";
 
 export function createProject(context: TestContext) {
   const fixture = mkdtempSync(join(tmpdir(), "agentic-sdlc-intake-"));
-  context.after(() => rmSync(fixture, { recursive: true, force: true }));
+  // An early intake rejection can briefly leave Git holding the project cwd on Windows.
+  context.after(() => rm(fixture, { recursive: true, force: true, maxRetries: 5 }));
   const project = join(fixture, "project with spaces");
   mkdirSync(project);
   return realpathSync(project);
@@ -57,6 +58,7 @@ export function snapshotAfterStart(project: string, output: object) {
     run,
     runs,
     join(runs, ".ledger"),
+    join(runs, ".ledger.lock"),
     join(dirname(runs), "verification.md"),
   ]);
   return snapshot(project).filter((entry) => !generated.has(entry.path));

@@ -1,17 +1,21 @@
-import { join } from "node:path";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
-import { admitStart, stateDirectory } from "./local-state.js";
+import { admitStart, runDatabasePath, stateDirectory } from "./local-state.js";
 import {
   canonicalStartRequest,
   captureStartInputs,
   prospectiveRevision,
   type StartRequest,
 } from "./manifest.js";
-import { checkReportDestination, publishReports, reportPath } from "./reports.js";
+import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary, storedIntake } from "./run-view.js";
 
-async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
+async function prepareRun(
+  store: RunStore,
+  request: StartRequest,
+  identity: StartIdentity,
+  databasePath: string,
+) {
   const existing = store.lookupStart(identity);
   if (existing) {
     return existing;
@@ -37,16 +41,21 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
-  checkReportDestination(store, request);
-  return store.start({
-    ...identity,
-    project,
-    specRoot,
-    change,
-    intakeJson: JSON.stringify(intake),
-    manifestJson: JSON.stringify(manifest),
-    initialStage: "observe-intake",
-  }).run;
+  return withReportAdmission(
+    store,
+    request,
+    databasePath,
+    () =>
+      store.start({
+        ...identity,
+        project,
+        specRoot,
+        change,
+        intakeJson: JSON.stringify(intake),
+        manifestJson: JSON.stringify(manifest),
+        initialStage: "observe-intake",
+      }).run,
+  );
 }
 
 export async function startRun(input: StartRequest, requestKey: string, configuredState?: string) {
@@ -56,13 +65,14 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const store = new RunStore(join(directory, "runs.sqlite"));
+  const databasePath = runDatabasePath(directory, request.project);
+  const store = new RunStore(databasePath);
   try {
     const run =
       store.lookupStart(identity) ??
-      (await admitStart(directory, () => prepareRun(store, request, identity)));
+      (await admitStart(directory, () => prepareRun(store, request, identity, databasePath)));
     try {
-      publishReports(store, run);
+      await publishReports(store, run);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(

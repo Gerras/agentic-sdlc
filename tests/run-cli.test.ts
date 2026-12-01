@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { change, stockSchema, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
@@ -131,4 +131,39 @@ test("replay and concurrent resume use the pinned intake while report order foll
   assert.match(readFileSync(first.reportPath, "utf8"), /Initial fixture dispatch: succeeded/);
   assert.match(readFileSync(second.reportPath, "utf8"), /Initial fixture dispatch: pending/);
   assert.deepEqual(authoredSnapshot(fixture), revised);
+});
+
+test("start and resume reject a ledger moved into the project even through a linked state directory", async (context) => {
+  const fixture = createRunFixture(context);
+  writeFixture(fixture.specRoot, { "config.yaml": stockSchema });
+  const request = ["--requirement", "Observe intake."];
+  const started = await startRun(fixture, "inside-project", request);
+  const committed = runRows(fixture);
+  const report = readFileSync(started.reportPath, "utf8");
+
+  const inside = join(fixture.project, "moved state");
+  const alias = join(dirname(fixture.project), "linked state");
+  renameSync(fixture.stateDir, inside);
+  symlinkSync(inside, alias, "junction");
+  const outsideProject = /state directory outside the target project/i;
+  const invalidPaths = [inside, alias];
+  if (process.platform !== "win32") {
+    // An unprivileged Windows process can make a directory junction but may not make file links.
+    const fileAlias = join(dirname(fixture.project), "linked database");
+    mkdirSync(fileAlias);
+    symlinkSync(join(inside, "runs.sqlite"), join(fileAlias, "runs.sqlite"));
+    invalidPaths.push(fileAlias);
+  }
+  for (const stateDir of invalidPaths) {
+    const originalFiles = readdirSync(stateDir);
+    const invalid = { ...fixture, stateDir };
+    await assert.rejects(startRun(invalid, "inside-project", request), outsideProject);
+    await assert.rejects(resumeRun(invalid, started.runId), outsideProject);
+    assert.deepEqual(runRows(invalid), committed);
+    assert.equal(readFileSync(started.reportPath, "utf8"), report);
+    assert.deepEqual(readdirSync(stateDir), originalFiles);
+  }
+
+  renameSync(inside, fixture.stateDir);
+  assert.equal((await resumeRun(fixture, started.runId)).transition, "committed");
 });
