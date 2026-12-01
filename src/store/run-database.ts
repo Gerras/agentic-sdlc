@@ -1,0 +1,36 @@
+import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaClient } from "../generated/prisma/client.js";
+import { initializeRunSchema } from "./run-schema.js";
+
+const busyTimeoutMs = 10_000;
+
+export async function openRunDatabase(
+  databasePath: string,
+): Promise<{ client: PrismaClient; ledgerId: string }> {
+  const path = resolve(databasePath);
+  const bootstrap = new DatabaseSync(path, { timeout: busyTimeoutMs });
+  let ledgerId: string;
+  try {
+    bootstrap.exec("PRAGMA synchronous = FULL");
+    ledgerId = initializeRunSchema(bootstrap);
+  } finally {
+    bootstrap.close();
+  }
+
+  // This adapter takes a native file path and only strips a leading "file:".
+  const adapter = new PrismaBetterSqlite3({
+    url: path,
+    timeout: busyTimeoutMs,
+    fileMustExist: true,
+  });
+  const client = new PrismaClient({ adapter });
+  try {
+    await client.$executeRaw`PRAGMA synchronous = FULL`;
+    return { client, ledgerId };
+  } catch (error) {
+    await client.$disconnect();
+    throw error;
+  }
+}

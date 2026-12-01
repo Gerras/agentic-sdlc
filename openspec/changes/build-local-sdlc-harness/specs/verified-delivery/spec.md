@@ -102,3 +102,8 @@ The system SHALL support inspection, pause, resume and cancellation. Recovery SH
 
 - **WHEN** a run committed its verified state but stopped during the OpenSpec report write
 - **THEN** resuming regenerates the report from the committed evidence without repeating a completed external effect
+
+#### Scenario: Resume a ledger created by an earlier harness version
+
+- **WHEN** the upgraded harness opens an existing local ledger containing pending run A and later completed run B, replays A's start key, and resumes A
+- **THEN** A keeps its UUID, sealed inputs, report location and original dispatch, earlier ownership generations remain fenced, and B retains its recorded result and position as the latest run
