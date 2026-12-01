@@ -1,63 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { observeCandidate } from "../src/controller/policy/candidate-observation.js";
-import { captureStartInputs } from "../src/controller/runs/manifest.js";
-import type { RunRecord } from "../src/store/run-record.js";
-import { change, createProject, writeFixture } from "./fixtures/intake-cli.js";
-import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
-
-async function record(project: string): Promise<RunRecord> {
-  const specRoot = join(project, "openspec");
-  const { intake, manifest } = await captureStartInputs({ project, specRoot, change });
-  return {
-    project,
-    specRoot,
-    change,
-    runId: "12345678-1234-4567-8123-123456789abc",
-    startSequence: 1,
-    intakeJson: JSON.stringify(intake),
-    manifestJson: JSON.stringify(manifest),
-    intent: {
-      status: "pending",
-      invocationId: "intake-fixture",
-      stage: "intake",
-      resultJson: null,
-    },
-    lease: null,
-    policyEvents: [],
-  };
-}
-
-function fixture(context: TestContext) {
-  const project = createProject(context);
-  seedExisting(join(project, "openspec"), tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=Harness test",
-        "-c",
-        "user.email=harness@example.invalid",
-        "-c",
-        "core.fsmonitor=false",
-        ...args,
-      ],
-      { cwd: project, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    ).trimEnd();
-  const init = () => {
-    git("init", "--quiet", "--object-format=sha1");
-    git("config", "--local", "core.autocrlf", "false");
-  };
-  const commit = () => {
-    git("commit", "--quiet", "--no-gpg-sign", "-m", "Candidate fixture");
-    return git("rev-parse", "HEAD");
-  };
-  return { project, git, init, commit };
-}
+import { fixture, record } from "./fixtures/git-candidate.js";
+import { change, writeFixture } from "./fixtures/intake-cli.js";
+import { taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
 
 test("observes both rename paths, removals and gitlink changes against the sealed base", async (context) => {
   const { project, git, init, commit } = fixture(context);

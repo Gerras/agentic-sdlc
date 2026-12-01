@@ -82,7 +82,7 @@ test("a request key and grant cannot return after scope, revision or action chan
   for (const changed of [
     observe(["migrations/accounts.sql"]),
     observe(first.scope, "candidate-b"),
-    observe(first.scope, first.revision, "privileged_command"),
+    observe(first.scope, first.revision, "contract_change"),
   ]) {
     const after = [...before, changed];
     assert.deepEqual(projectPolicy(context, after).eligibleTaskIds, ["docs"]);
@@ -97,7 +97,10 @@ test("a request key and grant cannot return after scope, revision or action chan
   }
   const backInScope = taskStatus("export", [...before, observe(["src/export.ts"], "candidate-b")]);
   assert.equal(backInScope.risk, "high");
-  assert.ok(backInScope.approvalRequest);
+  assert.equal(backInScope.approvalRequest, undefined);
+  assert.equal(backInScope.approval, undefined);
+  assert.ok(backInScope.prospectiveGrant);
+  assert.notEqual(backInScope.prospectiveGrant.key, originalGrant.key);
 });
 
 test("informational review keeps a grant active and escalation only blocks its own task", () => {
