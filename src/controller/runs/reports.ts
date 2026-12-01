@@ -69,10 +69,10 @@ export function withReportAdmission<T>(
   const first = store.listRuns(change).at(-1);
   currentReport(root, first?.runId);
   const folder = directory(join(root, "runs"), true);
-  return withReportGate(folder, () => {
+  return withReportGate(folder, async () => {
     // Another ledger may have published while this start waited for the reports lock.
     currentReport(root, store.listRuns(change).at(-1)?.runId);
-    claimLedger(folder, change, store.ledgerId, databasePath);
+    await claimLedger(folder, change, store.ledgerId, databasePath);
     return commit();
   });
 }
@@ -104,9 +104,9 @@ function publish(folder: string, owner: string, body: string) {
 export function publishReports(store: RunStore, run: RunRecord): Promise<void> {
   const root = directory(join(run.specRoot, "changes", run.change));
   const runs = directory(join(root, "runs"), true);
-  return withReportGate(runs, () =>
+  return withReportGate(runs, async () => {
+    await claimLedger(runs, run, store.ledgerId);
     store.withChangeRuns(run, (history) => {
-      claimLedger(runs, run, store.ledgerId);
       const links: string[] = [];
       for (const entry of history) {
         const folder = directory(join(runs, entry.runId), true);
@@ -131,6 +131,6 @@ export function publishReports(store: RunStore, run: RunRecord): Promise<void> {
         first.runId,
         `# Verification\n\n**Latest run** ${links[0]}\n\n## History\n\n${links.map((link) => `- ${link}`).join("\n")}`,
       );
-    }),
-  );
+    });
+  });
 }

@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const prepare = DatabaseSync.prototype.prepare;
@@ -30,3 +34,23 @@ DatabaseSync.prototype.exec = function (sql) {
     stop();
   }
 };
+
+if (process.platform === "win32" && process.env.TEST_REPORT_CLAIM === "retry-promotion") {
+  const rename = fs.renameSync;
+  let failuresRemaining = 2;
+  fs.renameSync = (source, destination) => {
+    if (
+      typeof destination === "string" &&
+      basename(destination) === ".ledger" &&
+      failuresRemaining > 0
+    ) {
+      const current = fs.readFileSync(destination, "utf8");
+      assert.match(current, /^\{"version":1,/);
+      failuresRemaining--;
+      process.stderr.write("Injected Windows report claim sharing failure\n");
+      throw Object.assign(new Error("Injected report claim sharing failure"), { code: "EPERM" });
+    }
+    rename(source, destination);
+  };
+  syncBuiltinESMExports();
+}
