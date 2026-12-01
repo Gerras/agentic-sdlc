@@ -10,16 +10,27 @@ These conventions apply to this repository. When the harness runs against anothe
 
 - Write TypeScript for Node 24. Use the project's pinned Bun version to manage dependencies, commit `bun.lock` with dependency changes, and run `bun ci` for a frozen install.
 - Let Biome format TypeScript with two-space indentation and a 100-column target. Wrap expressions at natural boundaries. A long URL, literal or fixture can stay intact when splitting it would obscure or change its value.
+- Separate logical steps with a blank line and give an involved condition a descriptive name when its purpose is unclear.
 - Enable TypeScript `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. Receive external JSON as `unknown` and validate it at the boundary. Use discriminated unions for stage outcomes and handle each case exhaustively. Give a local justification for a type assertion or lint suppression when the tool cannot express an invariant.
 - Apply SOLID at the boundaries that vary. The controller decides whether a run advances. Adapters call providers, the store persists transitions, and the check runner observes executions. Give callers only the operations they need. A deterministic adapter and a live adapter must honor the same contract, including failure and cancellation. Prefer plain functions and composition inside each component. Introduce an interface when a caller needs that boundary.
 - Once bootstrapped, run `node --run check` on Node 24 before declaring a harness code task complete. It checks formatting and lint with Biome, types with `tsc --noEmit`, and compiled tests with `node --test`. Use `node --run format` for intentional formatting edits. Record the checks and scenario results on the owning OpenSpec change.
 
+### Commit and pull request titles
+
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every new commit subject and pull request title. Use `type(scope): description` with an optional scope. The allowed types are `feat`, `fix`, `perf`, `build`, `ci`, `docs`, `refactor`, `test`, `chore`, `style`, and `revert`.
+
+Use `type(scope)!: description` for a breaking title and explain the incompatibility with a `BREAKING CHANGE:` footer in the commit or pull request body. Squash-merge into `main` and use the pull request title as the squash commit subject.
+
+The Harness checks workflow validates pull request titles. Check a proposed commit subject or pull request title locally with `node scripts/check-commit-title.ts "feat(intake): accept an existing change"`.
+
 ### Blocking Biome rules
 
-Start with Biome's recommended preset. Set the following rules to `error` in their specified scopes.
+Start with Biome's recommended preset. Configure the rules below as errors in their specified scopes, with an earlier warning for file length.
 
 | Scope | Rules | Convention |
 | --- | --- | --- |
+| Maintained source, scripts and tests | `style/noExcessiveLinesPerFile` | Biome warns above 200 lines. `node --run lint` fails above 250. Blank lines and comments count. Split files by responsibility. |
+| Maintained source, scripts and tests | `style/useBlockStatements`, `style/useExplicitLengthCheck`, `style/noNestedTernary` | Use braces for control-flow bodies, compare lengths explicitly, and use separate branches for decisions that would require nested ternaries. |
 | Maintained TypeScript source and tests | `suspicious/noExplicitAny` | Accept untrusted inputs as `unknown` and validate them before use. |
 | Controller and adapter code | `nursery/noFloatingPromises`, `nursery/noMisusedPromises` | Await required writes and permission decisions. Return a promise when the caller owns completion. A bare `void persist()` can pass lint and still lose a checkpoint. |
 | Code that routes stage outcomes | `nursery/useExhaustiveSwitchCases` with `requireExplicitCase: true` | Give each declared outcome an explicit case, including when the switch has a `default` branch. |

@@ -1,0 +1,21 @@
+{
+  "name": "agentic-sdlc",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "check": "node --run lint && node --run typecheck && node --run test",
+    "lint": "biome ci . && biome lint --only=style/noExcessiveLinesPerFile --config-path=./biome.file-limit.json .",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"require('node:fs').rmSync('.test-build', { recursive: true, force: true })\" && tsc && node --test --test-isolation=process --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.test-build/scripts/require-executed-tests.js --test-reporter-destination=stderr \".test-build/tests/**/*.test.js\"",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}
