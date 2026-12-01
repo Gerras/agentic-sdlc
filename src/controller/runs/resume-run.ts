@@ -1,4 +1,3 @@
-import { dirname } from "node:path";
 import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js";
 import {
   type IntakeRoleAdapter,
@@ -10,10 +9,10 @@ import {
   AcquireOutcomeKind,
   IntentStatus,
   type RunRecord,
-  RunStore,
+  type RunStore,
 } from "../../store/run-store.js";
 import { IntakeStatus } from "../intake/intake-status.js";
-import { assertOutsideProject, runDatabasePath, stateDirectory } from "./local-state.js";
+import { openExistingRun } from "./local-state.js";
 import { publishReports } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
@@ -94,15 +93,8 @@ export async function resumeRun(
   adapter: IntakeRoleAdapter = createFixtureRoleAdapter(),
   signal?: AbortSignal,
 ) {
-  const directory = stateDirectory(configuredState);
-  const store = await RunStore.open(runDatabasePath(directory));
+  const { store, run } = await openExistingRun(runId, configuredState);
   try {
-    const run = await store.findRun(runId);
-    if (!run) {
-      throw new Error(`Unknown run ${runId}`);
-    }
-    assertOutsideProject(directory, run.project);
-    assertOutsideProject(dirname(store.databasePath), run.project);
     const transition =
       run.intent.status === IntentStatus.pending
         ? await advanceFixture(store, runId, adapter, signal)

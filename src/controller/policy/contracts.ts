@@ -27,6 +27,15 @@ export const PolicyAction = {
 
 export type PolicyAction = (typeof PolicyAction)[keyof typeof PolicyAction];
 
+export function requiresOperationDetails(action: PolicyAction): boolean {
+  return action === PolicyAction.PrivilegedCommand || action === PolicyAction.ExternalEffect;
+}
+
+export type PolicyOperationDetails = {
+  readonly operation: string;
+  readonly destination: string;
+};
+
 export const PolicyEventKind = {
   Observe: "observe",
   Informational: "informational",
@@ -41,6 +50,7 @@ export type PolicyObservation = PolicyTaskEvent & {
   readonly scope: readonly string[];
   readonly action: PolicyAction;
   readonly revision: string;
+  readonly details?: PolicyOperationDetails;
 };
 
 export type PolicyEvent =
@@ -60,6 +70,7 @@ export type PolicyDecision = {
   readonly action: PolicyAction;
   readonly scope: readonly string[];
   readonly revision: string;
+  readonly details?: PolicyOperationDetails;
 };
 
 export type PolicyTaskStatus = Omit<PolicyDecision, "key"> & {
@@ -69,6 +80,7 @@ export type PolicyTaskStatus = Omit<PolicyDecision, "key"> & {
   readonly pendingChecks: readonly string[];
   readonly informational: readonly string[];
   readonly escalation?: string;
+  readonly awaitingOperation?: true;
   readonly approvalRequest?: PolicyDecision;
   readonly approval?: PolicyDecision;
   readonly prospectiveGrant?: PolicyDecision;

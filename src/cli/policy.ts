@@ -13,6 +13,7 @@ const runOptions = { run: textOption, [stateDir]: textOption } as const;
 export const policyUsage = [
   "agentic-sdlc status --run <uuid> [--state-dir <dir>]",
   "agentic-sdlc observe --run <uuid> --task <id> [--scope <path> ...] [--candidate <commit>] [--action <action>] [--state-dir <dir>]",
+  "  For privileged_command and external_effect, supply [--operation <exact operation> --destination <exact destination>].",
   "agentic-sdlc decide --run <uuid> --task <id> --kind <informational|escalate|approve> [--reason <text> | --request-key <key>] [--state-dir <dir>]",
 ];
 
@@ -75,17 +76,29 @@ export async function policyCommand(command: PolicyCli, args: string[]) {
       task: textOption,
       candidate: textOption,
       action: textOption,
+      operation: textOption,
+      destination: textOption,
       scope: { type: "string", multiple: true },
     },
   });
-  if (values.scope === undefined && values.candidate === undefined) {
-    throw new Error("Supply a requested --scope or a candidate commit to inspect");
+  if (values.scope === undefined && values.candidate === undefined && values.action === undefined) {
+    throw new Error("Supply a requested --scope, a --candidate commit or an --action to inspect");
   }
+  const details =
+    values.operation === undefined && values.destination === undefined
+      ? {}
+      : {
+          details: {
+            operation: required(values.operation, "operation"),
+            destination: required(values.destination, "destination"),
+          },
+        };
   return inspectRunPolicy(required(values.run, "run"), values[stateDir], {
     kind: PolicyEventKind.Observe,
     taskId: required(values.task, "task"),
     scope: values.scope ?? [],
     action: values.action ?? PolicyAction.Edit,
     ...(values.candidate === undefined ? {} : { candidate: values.candidate }),
+    ...details,
   });
 }

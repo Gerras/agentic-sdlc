@@ -63,8 +63,9 @@ export function runPolicyStatus(
     initialTaskIds,
   };
   const events = run.policyEvents.map((text) => readPolicyEvent(JSON.parse(text)));
-  if (proposed !== undefined) {
-    events.push(proposed);
-  }
-  return { policyPinned: true, version: events.length, ...projectPolicy(context, events) };
+  return {
+    policyPinned: true,
+    version: events.length + (proposed === undefined ? 0 : 1),
+    ...projectPolicy(context, events, proposed),
+  };
 }

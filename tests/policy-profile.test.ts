@@ -12,7 +12,7 @@ test("task classifications, path boundaries and privilege classification use the
   const policy = readRiskPolicy({
     defaultRisk: "medium",
     paths: { "CORE\\wire": "critical", migrations: "low" },
-    tasks: { export: "low" },
+    tasks: { export: "low", security: "high" },
     privileges: { contract_change: "critical" },
   });
   assert.deepEqual(stagesFor(assessRisk(policy, "docs", ["docs"], "edit")), [
@@ -23,12 +23,26 @@ test("task classifications, path boundaries and privilege classification use the
     "accept",
   ]);
   assert.equal(assessRisk(policy, "later", ["migrations"], "edit"), "medium");
-  assert.equal(assessRisk(policy, "export", ["src/export.ts"], "edit"), "low");
-  assert.equal(assessRisk(policy, "export", ["core/wireless"], "edit"), "low");
+  assert.equal(assessRisk(policy, "export", ["src/export.ts"], "edit"), "medium");
+  assert.equal(assessRisk(policy, "export", ["core/wireless"], "edit"), "medium");
+  assert.equal(assessRisk(policy, "security", ["src/security.ts"], "edit"), "high");
   for (const scope of ["core", "core/WIRE/contracts.ts", "."]) {
     assert.equal(assessRisk(policy, "export", [scope], "edit"), "critical");
   }
   assert.equal(assessRisk(policy, "export", ["src/export.ts"], "contract_change"), "critical");
+});
+
+test("a previously sealed task rule cannot lower the default for a reused task ID", () => {
+  const captured = {
+    ...readRiskPolicy(undefined),
+    defaultRisk: "critical",
+    tasks: { "1.1": "low" },
+  };
+  const policy = readSealedRiskPolicy(JSON.parse(JSON.stringify(captured)));
+  assert.deepEqual(policy, captured);
+  for (const scope of ["src/export.ts", "src/billing.ts"]) {
+    assert.equal(assessRisk(policy, "1.1", [scope], "edit"), "critical");
+  }
 });
 
 test("rejects invalid policy and event values and restores only the captured policy", () => {

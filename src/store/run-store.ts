@@ -6,6 +6,7 @@ import {
   type RunConnection,
   type RunQueries,
   readOnlyRunConnection,
+  readRunLocation,
 } from "./run-connection.js";
 import {
   type AcquireOutcome,
@@ -88,8 +89,12 @@ async function release(db: RunQueries, lease: RunLease): Promise<boolean> {
 export class RunStore {
   private constructor(private readonly database: RunConnection) {}
 
-  static async open(databasePath: string): Promise<RunStore> {
-    return new RunStore(await openRunConnection(databasePath));
+  static async open(databasePath: string, expectedLedgerId?: string): Promise<RunStore> {
+    return new RunStore(await openRunConnection(databasePath, expectedLedgerId));
+  }
+
+  static readRunLocation(databasePath: string, runId: string) {
+    return readRunLocation(databasePath, runId);
   }
 
   static hasCommittedRun(

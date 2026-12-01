@@ -1,6 +1,12 @@
 import { isRecord } from "../intake/openspec.js";
 import { stableTaskId } from "../intake/task-mapping.js";
-import { PolicyAction, type PolicyEvent, PolicyEventKind } from "./contracts.js";
+import {
+  PolicyAction,
+  type PolicyEvent,
+  PolicyEventKind,
+  type PolicyOperationDetails,
+  requiresOperationDetails,
+} from "./contracts.js";
 import { canonicalScope } from "./policy-paths.js";
 
 const actions = Object.values(PolicyAction);
@@ -36,6 +42,22 @@ function readAction(value: unknown): PolicyAction {
   return action;
 }
 
+function readDetails(value: unknown, action: PolicyAction): PolicyOperationDetails {
+  if (!requiresOperationDetails(action)) {
+    throw new Error(`Policy action ${action} does not accept operation details.`);
+  }
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((key) => key !== "operation" && key !== "destination")
+  ) {
+    throw new Error("Policy operation details must specify an operation and a destination.");
+  }
+  return {
+    operation: readText(value.operation, "Policy operation"),
+    destination: readText(value.destination, "Policy operation destination"),
+  };
+}
+
 function validateFields(value: Record<string, unknown>, fields: readonly string[]): void {
   for (const key of Object.keys(value)) {
     if (key !== "kind" && key !== "taskId" && !fields.includes(key)) {
@@ -54,15 +76,18 @@ export function readPolicyEvent(value: unknown): PolicyEvent {
   }
 
   switch (value.kind) {
-    case PolicyEventKind.Observe:
-      validateFields(value, ["scope", "action", "revision"]);
+    case PolicyEventKind.Observe: {
+      validateFields(value, ["scope", "action", "revision", "details"]);
+      const action = readAction(value.action);
       return {
         kind: value.kind,
         taskId,
         scope: readScope(value.scope),
-        action: readAction(value.action),
+        action,
         revision: readText(value.revision, "Policy observation revision"),
+        ...(Object.hasOwn(value, "details") ? { details: readDetails(value.details, action) } : {}),
       };
+    }
     case PolicyEventKind.Informational:
     case PolicyEventKind.Escalate:
       validateFields(value, ["reason"]);

@@ -38,7 +38,17 @@ test("the CLI raises risk on the actual diff and binds approval to the current s
   function git(...args: string[]) {
     return execFileSync(
       "git",
-      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        ...args,
+      ],
       { cwd: fixture.project, encoding: "utf8" },
     ).trim();
   }
@@ -95,10 +105,16 @@ test("the CLI raises risk on the actual diff and binds approval to the current s
   assert.ok(Array.isArray(observed.task.scope) && observed.task.scope.includes(contract));
   const key = object(observed.task.approvalRequest).key;
   assert.ok(typeof key === "string");
+  function assertReportedDecision(decision: unknown) {
+    const expected = JSON.stringify(decision, null, 2).replace(/^/gmu, "      ");
+    assert.ok(readFileSync(run.reportPath, "utf8").includes(expected));
+  }
+  assertReportedDecision(observed.task.approvalRequest);
   const approval = ["--task", first, "--kind", "approve", "--request-key", key];
   const approved = execute("decide", ...approval);
   assert.deepEqual(approved.eligible, initial.eligible);
   assert.equal(object(approved.task.prospectiveGrant).revision, candidate);
+  assertReportedDecision(approved.task.approval);
 
   const expanded = execute("observe", "--task", first, "--scope", "db/migration.sql");
   assert.deepEqual(expanded.eligible, [independent]);

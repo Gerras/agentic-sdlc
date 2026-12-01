@@ -8,14 +8,18 @@ const busyTimeoutMs = 10_000;
 
 export async function openRunDatabase(
   databasePath: string,
+  expectedLedgerId?: string,
 ): Promise<{ client: PrismaClient; ledgerId: string }> {
   const path = resolve(databasePath);
   // On POSIX a separate SQLite library could release this driver's locks when closing the file.
-  const bootstrap = new BetterSqlite3(path, { timeout: busyTimeoutMs });
+  const bootstrap = new BetterSqlite3(path, {
+    fileMustExist: expectedLedgerId !== undefined,
+    timeout: busyTimeoutMs,
+  });
   let ledgerId: string;
   try {
     bootstrap.pragma("synchronous = FULL");
-    ledgerId = initializeRunSchema(bootstrap);
+    ledgerId = initializeRunSchema(bootstrap, expectedLedgerId);
   } finally {
     bootstrap.close();
   }

@@ -11,19 +11,22 @@ function schemaVersion(database: Database): unknown {
   return database.pragma("user_version", { simple: true });
 }
 
-function existingLedger(database: Database): string {
+function existingLedger(database: Database, expectedLedgerId?: string): string {
   const id = database
     .prepare<[], { ledger_id: unknown }>("SELECT ledger_id FROM run_store WHERE singleton = 1")
     .get()?.ledger_id;
   if (typeof id !== "string") {
     throw new Error("Run store has no ledger ID");
   }
+  if (expectedLedgerId !== undefined && id !== expectedLedgerId) {
+    throw new Error("Run store ledger changed before opening");
+  }
   return id;
 }
 
-export function initializeRunSchema(database: Database): string {
+export function initializeRunSchema(database: Database, expectedLedgerId?: string): string {
   if (schemaVersion(database) === currentSchemaVersion) {
-    return existingLedger(database);
+    return existingLedger(database, expectedLedgerId);
   }
 
   const initialize = database.transaction(() => {
@@ -31,6 +34,9 @@ export function initializeRunSchema(database: Database): string {
     const lockedVersion = schemaVersion(database);
     switch (lockedVersion) {
       case 0: {
+        if (expectedLedgerId !== undefined) {
+          throw new Error("Run store ledger changed before opening");
+        }
         database.exec(readFileSync(initialSchema, "utf8"));
         const id = randomUUID();
         database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
@@ -38,12 +44,12 @@ export function initializeRunSchema(database: Database): string {
         return id;
       }
       case initialSchemaVersion: {
-        const id = existingLedger(database);
+        const id = existingLedger(database, expectedLedgerId);
         database.exec(readFileSync(policyEventMigration, "utf8"));
         return id;
       }
       case currentSchemaVersion:
-        return existingLedger(database);
+        return existingLedger(database, expectedLedgerId);
       default:
         throw new Error(`Unsupported run store schema version ${String(lockedVersion)}`);
     }

@@ -1,12 +1,13 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative, sep } from "node:path";
-import { promisify } from "node:util";
+import type { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import { bytesPerMebibyte } from "../bytes.js";
 import { hasCode } from "../intake/paths.js";
 
-const exec = promisify(execFile);
 const gitOutputLimitBytes = 64 * bytesPerMebibyte;
 const gitTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const gitExecutableName = process.platform === "win32" ? "git.exe" : "git";
@@ -44,31 +45,92 @@ function gitExecutable(project: string): Promise<string> {
   return cachedGit.executable;
 }
 
-export async function readGit(project: string, args: string[]): Promise<Buffer> {
+function gitOptions(project: string) {
   const inherited = Object.entries(process.env).filter(
     ([name]) => !name.toUpperCase().startsWith("GIT_"),
   );
-  // Windows can prefer a program in the target cwd when the executable name is unqualified.
-  const { stdout } = await exec(
-    await gitExecutable(project),
-    ["-c", "core.fsmonitor=false", ...args],
-    {
-      cwd: project,
-      env: {
-        ...Object.fromEntries(inherited),
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_NO_REPLACE_OBJECTS: "1",
-        GIT_NO_LAZY_FETCH: "1",
-        GIT_TERMINAL_PROMPT: "0",
-      },
-      encoding: "buffer",
-      maxBuffer: gitOutputLimitBytes,
-      windowsHide: true,
+  return {
+    cwd: project,
+    env: {
+      ...Object.fromEntries(inherited),
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_NO_LAZY_FETCH: "1",
+      GIT_TERMINAL_PROMPT: "0",
     },
-  );
-  return stdout;
+    windowsHide: true,
+  };
 }
 
-export async function readGitText(project: string, args: string[]): Promise<string> {
-  return gitTextDecoder.decode(await readGit(project, args));
+async function readGit(project: string, args: string[], input?: string): Promise<Buffer> {
+  // Windows can prefer a program in the target cwd when the executable name is unqualified.
+  const executable = await gitExecutable(project);
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      executable,
+      ["-c", "core.fsmonitor=false", ...args],
+      { ...gitOptions(project), encoding: "buffer", maxBuffer: gitOutputLimitBytes },
+      (error, stdout) => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve(stdout);
+        }
+      },
+    );
+    child.stdin?.on("error", reject).end(input);
+  });
+}
+
+export async function readGitText(
+  project: string,
+  args: string[],
+  input?: string,
+): Promise<string> {
+  return gitTextDecoder.decode(await readGit(project, args, input));
+}
+
+export async function consumeGitBlob<T>(
+  project: string,
+  object: string,
+  consume: (stream: Readable) => Promise<T>,
+): Promise<T> {
+  const child = spawn(
+    await gitExecutable(project),
+    ["-c", "core.fsmonitor=false", "cat-file", "blob", object],
+    { ...gitOptions(project), stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const completed = new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`Could not read Git blob ${object}: ${signal ?? code}`));
+      }
+    });
+  });
+  try {
+    const [result] = await Promise.all([consume(child.stdout), completed]);
+    return result;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
+  }
+}
+
+export async function digestGitBlob(project: string, object: string): Promise<string> {
+  return consumeGitBlob(project, object, async (stream) => {
+    const digest = createHash("sha256");
+    for await (const bytes of stream) {
+      digest.update(bytes);
+    }
+    return `sha256:${digest.digest("hex")}`;
+  });
+}
+
+export async function readGitBlobText(project: string, object: string): Promise<string> {
+  // OpenSpec task normalization parses a complete document at both intake and observation.
+  return gitTextDecoder.decode(await consumeGitBlob(project, object, buffer));
 }

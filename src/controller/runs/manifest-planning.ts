@@ -12,6 +12,7 @@ import { isCredentialPath, readStableFile } from "./manifest-files.js";
 export type PlanningFile = {
   readonly path: string;
   readonly digest: string;
+  readonly gitDigest?: string;
 };
 
 type PlanningInput = {
@@ -181,15 +182,21 @@ export async function capturePlanningFiles(
 export function planningFiles(
   inputs: readonly PlanningInput[],
   change: string,
-  includeProgress = false,
+  {
+    includeProgress = false,
+    normalizeTaskLineEndings = false,
+  }: { includeProgress?: boolean; normalizeTaskLineEndings?: boolean } = {},
 ): readonly PlanningFile[] {
-  return inputs.map(({ path, bytes }) => ({
-    path,
-    digest:
-      !includeProgress && path === `changes/${change}/tasks.md`
-        ? digestTasks(bytes.toString("utf8"))
-        : digestBytes(bytes),
-  }));
+  return inputs.map(({ path, bytes }) => {
+    if (includeProgress || path !== `changes/${change}/tasks.md`) {
+      return { path, digest: digestBytes(bytes) };
+    }
+    const text = bytes.toString("utf8");
+    const digest = digestTasks(text);
+    return normalizeTaskLineEndings
+      ? { path, digest, gitDigest: digestTasks(text.replaceAll("\r\n", "\n")) }
+      : { path, digest };
+  });
 }
 
 export async function intakeFromCapturedPlanning(

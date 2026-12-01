@@ -153,8 +153,8 @@ export async function captureStartInputs(
   if (
     gitBase?.revision !== currentBase?.revision ||
     gitBase?.digest !== currentBase?.digest ||
-    digestRecord(planningFiles(planning, target.change, true)) !==
-      digestRecord(planningFiles(currentPlanning, target.change, true))
+    digestRecord(planningFiles(planning, target.change, { includeProgress: true })) !==
+      digestRecord(planningFiles(currentPlanning, target.change, { includeProgress: true }))
   ) {
     throw new Error(
       "Inputs changed while capturing the start manifest. Retry with current inputs.",
@@ -165,7 +165,13 @@ export async function captureStartInputs(
     manifest: makeManifest(
       target,
       gitBase,
-      planningFiles(planning, target.change),
+      planningFiles(planning, target.change, {
+        normalizeTaskLineEndings:
+          gitBase?.kind === BaseManifestKind.Git &&
+          gitBase.taskFile !== null &&
+          "normalizeLineEndings" in gitBase.taskFile &&
+          gitBase.taskFile.normalizeLineEndings,
+      }),
       intake,
       checkNames,
       riskPolicy,

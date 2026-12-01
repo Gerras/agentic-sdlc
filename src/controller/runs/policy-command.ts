@@ -1,8 +1,12 @@
-import { dirname } from "node:path";
-import { type RunRecord, RunStore } from "../../store/run-store.js";
+import type { RunRecord } from "../../store/run-store.js";
 import { observeCandidate } from "../policy/candidate-observation.js";
-import { type PolicyEvent, PolicyEventKind, readPolicyEvent } from "../policy/routing.js";
-import { assertOutsideProject, runDatabasePath, stateDirectory } from "./local-state.js";
+import {
+  type PolicyEvent,
+  PolicyEventKind,
+  type PolicyOperationDetails,
+  readPolicyEvent,
+} from "../policy/routing.js";
+import { openExistingRun } from "./local-state.js";
 import { publishReports } from "./reports.js";
 import { runPolicyStatus } from "./run-policy.js";
 import { runSummary } from "./run-view.js";
@@ -15,6 +19,7 @@ export type PolicyCommand =
       scope: readonly string[];
       action: string;
       candidate?: string;
+      details?: PolicyOperationDetails;
     }
   | Exclude<PolicyEvent, { kind: typeof PolicyEventKind.Observe }>;
 
@@ -41,6 +46,7 @@ async function proposedEvent(run: RunRecord, command: PolicyCommand) {
     action: command.action,
     scope,
     revision: observed?.revision ?? inputs.manifestDigest,
+    ...(command.details === undefined ? {} : { details: command.details }),
   });
 }
 
@@ -49,15 +55,8 @@ export async function inspectRunPolicy(
   configuredState?: string,
   command?: PolicyCommand,
 ) {
-  const directory = stateDirectory(configuredState);
-  const store = await RunStore.open(runDatabasePath(directory));
+  const { store, run } = await openExistingRun(runId, configuredState);
   try {
-    const run = await store.findRun(runId);
-    if (!run) {
-      throw new Error(`Unknown run ${runId}`);
-    }
-    assertOutsideProject(directory, run.project);
-    assertOutsideProject(dirname(store.databasePath), run.project);
     if (command !== undefined) {
       const event = await proposedEvent(run, command);
       // Validate the proposed transition against the history whose version we compare at commit.
