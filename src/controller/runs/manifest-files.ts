@@ -1,0 +1,103 @@
+import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
+import { type FileHandle, lstat, open, readlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { containedExisting, hasCode } from "../intake/paths.js";
+import type { TrackedInput, WorkingInput } from "./manifest-base.js";
+import { digestBytes } from "./manifest-digest.js";
+
+function matches(before: Stats, after: Stats): boolean {
+  return (
+    after.isFile() &&
+    before.dev === after.dev &&
+    before.ino === after.ino &&
+    before.size === after.size &&
+    before.mtimeMs === after.mtimeMs &&
+    before.ctimeMs === after.ctimeMs
+  );
+}
+
+export async function readStableFile<T>(
+  filename: string,
+  identity: Stats,
+  read: (file: FileHandle) => Promise<T>,
+): Promise<T> {
+  const file = await open(filename, "r");
+  try {
+    if (!matches(identity, await file.stat())) {
+      throw new Error(`Input changed before capture: ${filename}`);
+    }
+    const value = await read(file);
+    if (!matches(identity, await file.stat())) {
+      throw new Error(`Input changed during capture: ${filename}`);
+    }
+    return value;
+  } finally {
+    await file.close();
+  }
+}
+
+export function isCredentialPath(path: string): boolean {
+  return path
+    .split(/[\\/]/u)
+    .some((name) =>
+      /^(?:\.git|\.env(?:\..*)?|\.netrc|\.npmrc|\.pypirc|\.ssh|\.aws|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|credentials(?:\..*)?|[^/]+\.(?:key|pem|pfx|p12))$/iu.test(
+        name,
+      ),
+    );
+}
+
+export async function workingInput(
+  project: string,
+  { path, mode, object }: TrackedInput,
+  head: TrackedInput | undefined,
+): Promise<WorkingInput | undefined> {
+  const filename = join(project, path);
+  try {
+    const parent = dirname(filename);
+    if ((await containedExisting(project, parent)) !== parent) {
+      throw new Error(`Cannot pin tracked path through a linked directory: ${path}`);
+    }
+    const stat = await lstat(filename);
+    if (stat.isDirectory() && mode === "160000") {
+      // The parent repository pins the gitlink. Nested worktree contents are outside this base.
+      return head?.object === object
+        ? undefined
+        : { path, change: "present", mode, digest: digestBytes(object) };
+    }
+    if (stat.isSymbolicLink()) {
+      const bytes = await readlink(filename, { encoding: "buffer" });
+      const hash = createHash(object.length === 64 ? "sha256" : "sha1")
+        .update(`blob ${bytes.length}\0`)
+        .update(bytes)
+        .digest("hex");
+      return head?.mode === "120000" && head.object === hash
+        ? undefined
+        : { path, change: "present", mode: "120000", digest: digestBytes(bytes) };
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Cannot pin a non-file tracked input: ${path}`);
+    }
+    const fileMode = stat.mode & 0o100 ? "100755" : "100644";
+    const workingMode = process.platform === "win32" || mode === "120000" ? mode : fileMode;
+    const sha256 = createHash("sha256");
+    const gitBlob = createHash(object.length === 64 ? "sha256" : "sha1").update(
+      `blob ${stat.size}\0`,
+    );
+    await readStableFile(filename, stat, async (file) => {
+      for await (const bytes of file.createReadStream({ autoClose: false })) {
+        sha256.update(bytes);
+        gitBlob.update(bytes);
+      }
+    });
+    const unchanged = workingMode === head?.mode && gitBlob.digest("hex") === head.object;
+    return unchanged
+      ? undefined
+      : { path, change: "present", mode: workingMode, digest: `sha256:${sha256.digest("hex")}` };
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) {
+      return head === undefined ? undefined : { path, change: "deleted" };
+    }
+    throw error;
+  }
+}
