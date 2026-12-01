@@ -245,6 +245,23 @@ Record pending closure intent before the first shared write. Serialize competing
 
 Assess risk from declared intent **and** observed paths, contract changes and command grants. Reassess on each candidate diff and stop the affected task before broader access. An informational review records a decision for later inspection. A blocking approval binds the human decision to the action, candidate or policy revision. An escalation asks for a decision when available routes cannot establish correctness. Independent tasks can remain eligible while a specific task waits.
 
+At start, the deterministic controller seals the effective `riskPolicy` from the selected OpenSpec root's `harness.json` alongside the task inputs. A project can set its default risk and classify repository paths, task IDs and privileged actions. For example, this profile sends changes under `public-types/` through the high-risk route.
+
+```json
+{
+  "checks": ["unit"],
+  "riskPolicy": { "defaultRisk": "low", "paths": { "public-types": "high" } }
+}
+```
+
+Use `status --run <uuid>` to inspect eligible tasks, required stages, pending checks and the scope of each prospective grant. Use `observe --run <uuid> --task <id> --candidate <full-commit-id>` to reassess a task from an immutable Git diff against its captured base. A requested `--scope` can accompany that observation or describe a prospective edit before a commit exists. The controller includes the known candidate's changed paths when reassessing a scope request. An action can be an `edit`, `contract_change`, `privileged_command` or `external_effect`.
+
+An operator records an informational review or escalation with `decide --run <uuid> --task <id> --kind informational|escalate --reason <text>`. A blocking request displays its exact action, revision, scope and key. Approving it takes `--kind approve --request-key <key>` on the same run and task. Changing those inputs expires the approval, even if a later request returns to the original scope. The controller appends each decision against the observed event version in the run ledger, so two concurrent decisions cannot overwrite one another. The CLI and the run report reconstruct routing from the sealed policy and committed history.
+
+The prospective grant binds the full observed commit ID. Selecting a different commit requires reassessment even when the changed scope is identical. Later delivery gates bind their evidence to the sealed candidate manifest described above. If report publication fails after a decision commits, the CLI returns the durable routing state and its publication error. Running `status` regenerates the report after its destination is repaired.
+
+Task 1.3 records prospective authority. The stage dispatcher and execution broker consume it in later tasks. Runs started before policy capture retain their intake history, report and resume behavior. A fresh run pins the policy needed to issue task grants.
+
 Set configurable hard limits on elapsed time, attempts, replans and escalations. Start the fixture with one routine repair, one stronger-model diagnosis and one replan. Persist counters across resumes. Time-limit individual commands and cancel descendants. Use provider token counts when available and combine hard call/time limits with conservative reservations when accounting is delayed. Repeat of the same failure signature on the same candidate ends the routine retry path. A design defect returns to planning or architecture. Exhaustion yields a blocker with the relevant diff, findings and attempts. Expose current stage, pending checks, role route, usage, retries and decisions via a local CLI and the change report. Price estimates and subscription consumption are separate fields.
 
 Reserve call capacity in SQLite before enabling any live adapter, including route qualification. In one transaction check remaining capacity and reserve the maximum outbound inference submissions for a unique send ID under the run and attempt. Persist “may have been sent” before provider I/O. A trustworthy completion settles once. Proof of no send or an established smaller submission count can release the corresponding unused capacity. After an interrupted send, hold the unresolved reservation, expose it in status and reconcile from trustworthy transport or provider evidence if available. With one call left, an ambiguous result prevents another send after restart. A retry with capacity remaining requires a new reservation and a reconciled or isolated prior sender. Report observed usage separately from outstanding reservations.

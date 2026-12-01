@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createFixtureRoleAdapter } from "../src/adapters/fixture-role-adapter.js";
 import { canonicalStartRequest, captureStartInputs } from "../src/controller/runs/manifest.js";
+import { digestRecord } from "../src/controller/runs/manifest-digest.js";
 import { resumeRun as resumeWithAdapter } from "../src/controller/runs/resume-run.js";
 import { RunStore } from "../src/store/run-store.js";
 import { change, writeFixture } from "./fixtures/intake-cli.js";
@@ -19,7 +20,12 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
   seedExisting(fixture.specRoot, tasksDocument(undefined));
   const target = { project: fixture.project, specRoot: fixture.specRoot, change };
   const { fingerprint } = await canonicalStartRequest(target);
-  const { intake, manifest } = await captureStartInputs(target);
+  const { intake, manifest: captured } = await captureStartInputs(target);
+  // A pre-policy run has no sealed risk rules from which the controller can issue grants.
+  const { digest: _digest, policy, ...inputs } = captured;
+  const { riskPolicy: _risk, ...oldPolicy } = policy;
+  const legacy = { ...inputs, policy: oldPolicy };
+  const manifest = { ...legacy, digest: digestRecord(legacy) };
   const first = randomUUID();
   const latest = randomUUID();
   const ledgerId = randomUUID();
@@ -96,7 +102,10 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
 
   const replay = await startRun(fixture, "v1-0");
   assert.equal(replay.runId, first);
-  assert.partialDeepStrictEqual(replay.output, { manifestDigest: manifest.digest });
+  assert.partialDeepStrictEqual(replay.output, {
+    manifestDigest: manifest.digest,
+    policy: { policyPinned: false, eligibleTaskIds: [] },
+  });
   assert.deepEqual(runRows(fixture), before);
   assertSchemaVersion(2);
   const upgraded = await RunStore.open(databasePath);
