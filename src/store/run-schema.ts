@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+const initialSchema = new URL("./migrations/001-run-store.sql", import.meta.url);
 
 export function transaction<T>(database: DatabaseSync, operation: () => T): T {
   database.exec("BEGIN IMMEDIATE");
@@ -15,57 +18,38 @@ export function transaction<T>(database: DatabaseSync, operation: () => T): T {
   }
 }
 
+function schemaVersion(database: DatabaseSync): SQLOutputValue | undefined {
+  return database.prepare("PRAGMA user_version").get()?.user_version;
+}
+
+function existingLedger(database: DatabaseSync, version: SQLOutputValue | undefined): string {
+  if (version !== 1) {
+    throw new Error(`Unsupported run store schema version ${String(version)}`);
+  }
+
+  const id = database
+    .prepare("SELECT ledger_id FROM run_store WHERE singleton = 1")
+    .get()?.ledger_id;
+  if (typeof id !== "string") {
+    throw new Error("Run store has no ledger ID");
+  }
+  return id;
+}
+
 export function initializeRunSchema(database: DatabaseSync): string {
+  const version = schemaVersion(database);
+  if (version !== 0) {
+    return existingLedger(database, version);
+  }
+
   return transaction(database, () => {
-    const version = database.prepare("PRAGMA user_version").get()?.user_version;
-    if (version === 1) {
-      const id = database
-        .prepare("SELECT ledger_id FROM run_store WHERE singleton = 1")
-        .get()?.ledger_id;
-      if (typeof id !== "string") {
-        throw new Error("Run store has no ledger ID");
-      }
-      return id;
+    // Another process can finish initializing between the first read and our writer lock.
+    const lockedVersion = schemaVersion(database);
+    if (lockedVersion !== 0) {
+      return existingLedger(database, lockedVersion);
     }
-    if (version !== 0) {
-      throw new Error(`Unsupported run store schema version ${String(version)}`);
-    }
-    database.exec(`
-      CREATE TABLE run_store (
-        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-        ledger_id TEXT NOT NULL
-      ) STRICT;
 
-      CREATE TABLE runs (
-        start_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id TEXT NOT NULL UNIQUE,
-        request_key TEXT NOT NULL UNIQUE CHECK (length(request_key) > 0),
-        fingerprint TEXT NOT NULL CHECK (length(fingerprint) > 0),
-        project TEXT NOT NULL,
-        spec_root TEXT NOT NULL,
-        change_id TEXT NOT NULL,
-        intake_json TEXT NOT NULL CHECK (json_valid(intake_json)),
-        manifest_json TEXT NOT NULL CHECK (json_valid(manifest_json)),
-        generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
-        owner_id TEXT CHECK (length(owner_id) > 0),
-        owner_pid INTEGER CHECK (owner_pid > 0),
-        CHECK ((owner_id IS NULL) = (owner_pid IS NULL))
-      ) STRICT;
-
-      CREATE INDEX runs_by_change ON runs (spec_root, change_id, start_sequence DESC);
-
-      CREATE TABLE initial_intents (
-        run_id TEXT PRIMARY KEY REFERENCES runs (run_id),
-        invocation_id TEXT NOT NULL UNIQUE,
-        stage TEXT NOT NULL CHECK (length(stage) > 0),
-        status TEXT NOT NULL DEFAULT 'pending'
-          CHECK (status IN ('pending', 'succeeded', 'invalid_output', 'failed')),
-        result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json)),
-        CHECK ((status = 'pending') = (result_json IS NULL))
-      ) STRICT;
-
-      PRAGMA user_version = 1;
-    `);
+    database.exec(readFileSync(initialSchema, "utf8"));
     const id = randomUUID();
     database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
     return id;

@@ -177,6 +177,10 @@ An ownership check cannot stop a filesystem write that already began. Revoke A's
 
 #### Run store
 
+Use Prisma ORM 7 as the typed data-access layer over the local SQLite ledger. Map the Prisma models to the existing v1 tables and columns. The controller awaits `RunStore` methods. The store uses generated queries for request deduplication, history, lease acquisition and result acceptance. Store large SQLite integers without narrowing them to 32 bits. Keep the existing safe-integer checks at the JavaScript boundary.
+
+Keep database-enforced uniqueness, foreign keys, strict tables and check constraints. Open existing ledgers in place and preserve their ledger IDs. Use versioned SQL where SQLite-specific schema features require it. The separate start-admission file coordinates filesystem preparation through a native SQLite lock. Qualify write serialization on the selected Prisma adapter before dispatch and report publication. The cost of type checking queries and managing schema evolution is an extra dependency, generated-client build step and client startup work. Measure fresh-process and warm-operation latency on the same fixture and machine. [Prisma 7 SQLite connector](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/sqlite) · [Prisma release status](https://www.prisma.io/docs/orm/release-status)
+
 Use a small local SQLite store under the developer's application-data directory. Keep large logs and patches as files keyed by digest. Transactions, a single active writer per change, and uniqueness of attempt IDs are worth the dependency even for a sequential worker. A hand-edited status file would need its own solution for torn writes, repeated starts and two processes racing on resume. The store can rebuild human-readable projections. It can never reconstruct missing test evidence from checked boxes.
 
 | Record | Minimum contract |
