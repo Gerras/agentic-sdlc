@@ -80,21 +80,35 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
   }
   writeFixture(fixture.changeRoot, { "runs/.ledger": `${ledgerId}\n` });
   const before = runRows(fixture);
+  const assertSchemaVersion = (userVersion: number) => {
+    using database = new DatabaseSync(databasePath, { readOnly: true });
+    assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), {
+      user_version: userVersion,
+    });
+  };
   assert.partialDeepStrictEqual(before[0], {
     owner_id: oldLease.ownerId,
     owner_pid: oldLease.ownerPid,
     status: "pending",
   });
+  assert.equal(await RunStore.hasCommittedRun(databasePath, ledgerId, target), true);
+  assertSchemaVersion(1);
 
   const replay = await startRun(fixture, "v1-0");
   assert.equal(replay.runId, first);
   assert.partialDeepStrictEqual(replay.output, { manifestDigest: manifest.digest });
   assert.deepEqual(runRows(fixture), before);
+  assertSchemaVersion(2);
   const upgraded = await RunStore.open(databasePath);
   try {
     const pending = await upgraded.findRun(first);
     assert.ok(pending);
     assert.deepEqual(pending.lease, oldLease);
+    assert.equal(upgraded.ledgerId, ledgerId);
+    assert.deepEqual(
+      (await upgraded.listRuns(target)).map(({ policyEvents }) => policyEvents),
+      [[], []],
+    );
     const adapter = createFixtureRoleAdapter();
     let inspectedTakeover = false;
     const result = await resumeWithAdapter(first, fixture.stateDir, {

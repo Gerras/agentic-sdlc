@@ -65,6 +65,7 @@ export interface RunRecord extends ChangeIdentity {
   readonly manifestJson: string;
   readonly intent: RunIntent;
   readonly lease: RunLease | null;
+  readonly policyEvents: readonly string[];
 }
 
 export const StartOutcomeKind = {
@@ -88,7 +89,12 @@ export type AcquireOutcome =
   | { kind: typeof AcquireOutcomeKind.Busy; lease: RunLease }
   | { kind: typeof AcquireOutcomeKind.Finished };
 
-type RunRow = Prisma.RunGetPayload<{ include: { intent: true } }>;
+export const includeRunDetails = {
+  intent: true,
+  policyEvents: { orderBy: { version: "asc" }, select: { eventJson: true } },
+} as const satisfies Prisma.RunInclude;
+
+type RunRow = Prisma.RunGetPayload<{ include: typeof includeRunDetails }>;
 
 export function readRunInteger(value: bigint | null, column: string): number {
   const integer = Number(value);
@@ -129,6 +135,7 @@ export function readRun(row: RunRow): RunRecord {
     intakeJson,
     manifestJson,
     intent: readIntent(intent),
+    policyEvents: row.policyEvents.map(({ eventJson }) => eventJson),
     lease:
       ownerId === null
         ? null

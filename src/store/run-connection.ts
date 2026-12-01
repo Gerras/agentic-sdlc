@@ -7,7 +7,7 @@ import { connectRunDatabase, createRunDatabaseClient, openRunDatabase } from "./
 const transactionTimeoutMs = 30_000;
 const pending = new Map<string, Promise<void>>();
 
-export type RunQueries = Pick<Prisma.TransactionClient, "run" | "initialIntent">;
+export type RunQueries = Pick<Prisma.TransactionClient, "run" | "initialIntent" | "policyEvent">;
 
 export interface RunConnection {
   readonly ledgerId: string;

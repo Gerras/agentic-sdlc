@@ -10,7 +10,7 @@ datasource db {
   provider = "sqlite"
 }
 
-// The v1 SQLite migration defines the physical columns and checks. BigInt preserves
+// SQLite migrations define the physical columns and checks. BigInt preserves
 // SQLite's integer range for values that may exceed the Prisma Int range.
 model RunStore {
   singleton BigInt @id
@@ -33,6 +33,7 @@ model Run {
   ownerId       String?        @map("owner_id")
   ownerPid      BigInt?        @map("owner_pid")
   intent        InitialIntent?
+  policyEvents  PolicyEvent[]
 
   @@index([specRoot, changeId, startSequence(sort: Desc)], map: "runs_by_change")
   @@map("runs")
@@ -47,6 +48,16 @@ model InitialIntent {
   run          Run          @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
 
   @@map("initial_intents")
+}
+
+model PolicyEvent {
+  runId     String @map("run_id")
+  version   BigInt
+  eventJson String @map("event_json")
+  run       Run    @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, version])
+  @@map("policy_events")
 }
 
 enum IntentStatus {

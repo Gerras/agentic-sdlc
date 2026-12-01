@@ -3,16 +3,15 @@ import { readFileSync } from "node:fs";
 import type { Database } from "better-sqlite3";
 
 const initialSchema = new URL("./migrations/001-run-store.sql", import.meta.url);
+const policyEventMigration = new URL("./migrations/002-policy-events.sql", import.meta.url);
+const initialSchemaVersion = 1;
+const currentSchemaVersion = 2;
 
 function schemaVersion(database: Database): unknown {
   return database.pragma("user_version", { simple: true });
 }
 
-function existingLedger(database: Database, version: unknown): string {
-  if (version !== 1) {
-    throw new Error(`Unsupported run store schema version ${String(version)}`);
-  }
-
+function existingLedger(database: Database): string {
   const id = database
     .prepare<[], { ledger_id: unknown }>("SELECT ledger_id FROM run_store WHERE singleton = 1")
     .get()?.ledger_id;
@@ -23,22 +22,31 @@ function existingLedger(database: Database, version: unknown): string {
 }
 
 export function initializeRunSchema(database: Database): string {
-  const version = schemaVersion(database);
-  if (version !== 0) {
-    return existingLedger(database, version);
+  if (schemaVersion(database) === currentSchemaVersion) {
+    return existingLedger(database);
   }
 
   const initialize = database.transaction(() => {
-    // Another process can finish initializing between the first read and our writer lock.
+    // Another process can finish initializing or upgrading before we acquire the writer lock.
     const lockedVersion = schemaVersion(database);
-    if (lockedVersion !== 0) {
-      return existingLedger(database, lockedVersion);
+    switch (lockedVersion) {
+      case 0: {
+        database.exec(readFileSync(initialSchema, "utf8"));
+        const id = randomUUID();
+        database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
+        database.exec(readFileSync(policyEventMigration, "utf8"));
+        return id;
+      }
+      case initialSchemaVersion: {
+        const id = existingLedger(database);
+        database.exec(readFileSync(policyEventMigration, "utf8"));
+        return id;
+      }
+      case currentSchemaVersion:
+        return existingLedger(database);
+      default:
+        throw new Error(`Unsupported run store schema version ${String(lockedVersion)}`);
     }
-
-    database.exec(readFileSync(initialSchema, "utf8"));
-    const id = randomUUID();
-    database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
-    return id;
   });
   return initialize.immediate();
 }
