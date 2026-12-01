@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -91,7 +91,7 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
     owner_pid: oldLease.ownerPid,
     status: "pending",
   });
-  assert.equal(await RunStore.hasCommittedRun(databasePath, ledgerId, target), true);
+  assert.equal(await RunStore.hasCommittedRun(realpathSync(databasePath), ledgerId, target), true);
   assertSchemaVersion(1);
 
   const replay = await startRun(fixture, "v1-0");
