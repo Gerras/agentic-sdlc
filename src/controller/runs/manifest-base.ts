@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";
-import { promisify } from "node:util";
-import { bytesPerMebibyte } from "../bytes.js";
+import { isRunId } from "../../store/run-record.js";
 import { hasCode } from "../intake/paths.js";
+import { readGitText } from "./git-reader.js";
 import { digestRecord } from "./manifest-digest.js";
 import { isCredentialPath, type WorkingInput, workingInput } from "./manifest-files.js";
 import type { SelectedChange } from "./manifest-planning.js";
@@ -34,35 +33,6 @@ export type BaseManifest =
     })
   | (BaseIdentity & { readonly kind: typeof BaseManifestKind.PlanningFiles });
 
-const exec = promisify(execFile);
-const gitOutputLimitBytes = 64 * bytesPerMebibyte;
-const gitEnv: NodeJS.ProcessEnv = {
-  ...process.env,
-  GIT_OPTIONAL_LOCKS: "0",
-  GIT_NO_REPLACE_OBJECTS: "1",
-};
-for (const name of [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_NAMESPACE",
-]) {
-  delete gitEnv[name];
-}
-
-async function git(project: string, args: string[]): Promise<string> {
-  const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", ...args], {
-    cwd: project,
-    env: gitEnv,
-    maxBuffer: gitOutputLimitBytes,
-    windowsHide: true,
-  });
-  return stdout;
-}
-
 function trackedInputs(lines: string, format: RegExp): TrackedInput[] {
   const inputs: TrackedInput[] = [];
   for (const line of lines.split("\0")) {
@@ -78,24 +48,49 @@ function trackedInputs(lines: string, format: RegExp): TrackedInput[] {
   return inputs;
 }
 
-export async function gitBaseRevision(project: string): Promise<string | undefined> {
+export async function readGitTree(project: string, tree: string): Promise<TrackedInput[]> {
+  return trackedInputs(
+    await readGitText(project, ["ls-tree", "-rz", "--full-tree", tree, "--"]),
+    /^(\d+) \w+ ([a-f0-9]+)\t(.*)$/su,
+  );
+}
+
+export function isGeneratedReportPath(changePath: string): boolean {
+  if (changePath === "verification.md") {
+    return true;
+  }
+  const [directory, runId, filename, ...rest] = changePath.split("/");
+  return (
+    directory === "runs" &&
+    runId !== undefined &&
+    isRunId(runId) &&
+    filename === "verification.md" &&
+    rest.length === 0
+  );
+}
+
+export async function isGitProjectRoot(project: string): Promise<boolean> {
   let root: string;
   try {
-    root = (await git(project, ["rev-parse", "--show-toplevel"])).trimEnd();
+    root = (await readGitText(project, ["rev-parse", "--show-toplevel"])).trimEnd();
   } catch (error) {
     if (
       hasCode(error, "ENOENT") ||
       (error instanceof Error && error.message.includes("not a git repository"))
     ) {
-      return undefined;
+      return false;
     }
     throw error;
   }
-  if (relative(project, await realpath(root)) !== "") {
+  return relative(project, await realpath(root)) === "";
+}
+
+export async function gitBaseRevision(project: string): Promise<string | undefined> {
+  if (!(await isGitProjectRoot(project))) {
     return undefined;
   }
   // A recognized repository with no commits has no Git base to pin yet.
-  return git(project, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+  return readGitText(project, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
     .then((revision) => revision.trim())
     .catch((error: unknown) => {
       if (error instanceof Error && "code" in error && error.code === 1) {
@@ -114,23 +109,27 @@ export async function captureGitBase({
   if (revision === undefined) {
     return undefined;
   }
-  const [rawTree, rawHead, rawIndex, rawSymlinks] = await Promise.all([
-    git(project, ["rev-parse", `${revision}^{tree}`]),
-    git(project, ["ls-tree", "-rz", revision]),
-    git(project, ["ls-files", "--stage", "-z"]),
-    git(project, ["config", "--type=bool", "--default=true", "--get", "core.symlinks"]),
+  const [rawTree, head, rawIndex, rawSymlinks] = await Promise.all([
+    readGitText(project, ["rev-parse", `${revision}^{tree}`]),
+    readGitTree(project, revision),
+    readGitText(project, ["ls-files", "--stage", "-z"]),
+    readGitText(project, ["config", "--type=bool", "--default=true", "--get", "core.symlinks"]),
   ]);
   const changeRoot = relative(project, join(specRoot, "changes", change))
     .split(sep)
     .join("/");
-  const included = ({ path }: TrackedInput) =>
-    path !== `${changeRoot}/tasks.md` &&
-    path !== `${changeRoot}/runs/.ledger.lock` &&
-    !isCredentialPath(path) &&
-    !/(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(?:\.harness-start|runs\/\.ledger(?:\.lock)?|(?:runs\/[^/]+\/)?verification\.md)$/u.test(
-      path,
+  const included = ({ path }: TrackedInput) => {
+    if (path === `${changeRoot}/tasks.md` || isCredentialPath(path)) {
+      return false;
+    }
+    const changePath = /(?:^|\/)openspec\/changes\/(?:archive\/)?[^/]+\/(.+)$/su.exec(path)?.[1];
+    return (
+      changePath === undefined ||
+      (!isGeneratedReportPath(changePath) &&
+        !/^(?:\.harness-start|runs\/\.ledger(?:\.lock)?)$/u.test(changePath))
     );
-  const baseline = trackedInputs(rawHead, /^(\d+) \w+ ([a-f0-9]+)\t(.*)$/su).filter(included);
+  };
+  const baseline = head.filter(included);
   const staged = trackedInputs(rawIndex, /^(\d+) ([a-f0-9]+) 0\t(.*)$/su);
   const stagedPaths = new Set(staged.map(({ path }) => path));
   const stagedDirectories = new Set<string>();

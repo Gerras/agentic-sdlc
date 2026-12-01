@@ -6,12 +6,12 @@ import { containedExisting, hasCode } from "../intake/paths.js";
 import type { TrackedInput } from "./manifest-base.js";
 import { digestBytes } from "./manifest-digest.js";
 
-const TrackedChange = {
+export const TrackedChange = {
   Deleted: "deleted",
   Present: "present",
 } as const;
 
-const GitFileMode = {
+export const GitFileMode = {
   Regular: "100644",
   Executable: "100755",
   Symlink: "120000",
