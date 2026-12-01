@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout } from "node:timers/promises";
 import type { ChangeIdentity } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 import { withSqliteGate } from "./local-state.js";
@@ -87,12 +88,39 @@ function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): boole
   }
 }
 
-function writeClaim(folder: string, path: string, previous: string | undefined, contents: string) {
+async function replaceClaim(temporary: string, path: string, previous: string): Promise<void> {
+  const deadline = Date.now() + 1_000;
+  for (;;) {
+    try {
+      if (readClaim(path) !== previous) {
+        throw new Error("The report claim changed during replacement. Retry this command.");
+      }
+      renameSync(temporary, path);
+      return;
+    } catch (error) {
+      // A Windows reader without delete sharing can briefly block atomic replacement.
+      const sharingError =
+        process.platform === "win32" &&
+        (hasCode(error, "EPERM") || hasCode(error, "EACCES") || hasCode(error, "EBUSY"));
+      if (!sharingError || Date.now() >= deadline) {
+        throw error;
+      }
+      await setTimeout(25);
+    }
+  }
+}
+
+async function writeClaim(
+  folder: string,
+  path: string,
+  previous: string | undefined,
+  contents: string,
+): Promise<void> {
   const temp = join(folder, `.ledger-${randomUUID()}.tmp`);
   writeFileSync(temp, contents, { flag: "wx", mode: 0o600 });
   if (previous !== undefined) {
     try {
-      renameSync(temp, path);
+      await replaceClaim(temp, path, previous);
       return;
     } catch (error) {
       unlinkSync(temp);
@@ -106,12 +134,12 @@ function writeClaim(folder: string, path: string, previous: string | undefined, 
   }
 }
 
-export function claimLedger(
+export async function claimLedger(
   folder: string,
   change: ChangeIdentity,
   ledgerId: string,
   databasePath?: string,
-): void {
+): Promise<void> {
   const path = join(folder, ".ledger");
   const previous = readClaim(path);
   const permanent = `${ledgerId}\n`;
@@ -130,7 +158,7 @@ export function claimLedger(
   const contents =
     databasePath === undefined ? permanent : JSON.stringify({ version: 1, ledgerId, databasePath });
   if (contents !== previous) {
-    writeClaim(folder, path, previous, contents);
+    await writeClaim(folder, path, previous, contents);
   }
 }
 
