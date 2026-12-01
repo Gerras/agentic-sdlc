@@ -88,10 +88,13 @@ function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): boole
   }
 }
 
-async function replaceClaim(temporary: string, path: string): Promise<void> {
+async function replaceClaim(temporary: string, path: string, previous: string): Promise<void> {
   const deadline = Date.now() + 1_000;
   for (;;) {
     try {
+      if (readClaim(path) !== previous) {
+        throw new Error("The report claim changed during replacement. Retry this command.");
+      }
       renameSync(temporary, path);
       return;
     } catch (error) {
@@ -117,7 +120,7 @@ async function writeClaim(
   writeFileSync(temp, contents, { flag: "wx", mode: 0o600 });
   if (previous !== undefined) {
     try {
-      await replaceClaim(temp, path);
+      await replaceClaim(temp, path, previous);
       return;
     } catch (error) {
       unlinkSync(temp);
