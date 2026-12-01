@@ -107,7 +107,13 @@ export async function validateReadyChange(specRoot: string, change: string) {
   await openSpec(dirname(specRoot), ["validate", "--strict", "--type", "change"], change);
 }
 
-export async function createRequirement(specRoot: string, change: string, requirement: string) {
+export async function createRequirement(
+  specRoot: string,
+  change: string,
+  requirement: string,
+  creationReceipt?: string,
+  inspectPrepared?: (specRoot: string) => Promise<void>,
+) {
   await verifyRoot(await openSpec(dirname(specRoot), ["list"]), specRoot);
   const changes = join(specRoot, "changes");
   await mkdir(changes, { recursive: true });
@@ -115,6 +121,12 @@ export async function createRequirement(specRoot: string, change: string, requir
   const destination = join(changeRoot, change);
   try {
     await lstat(destination);
+    if (creationReceipt && (await containedExisting(changeRoot, destination)) === destination) {
+      const prior = await readOptionalText(destination, join(destination, ".harness-start"));
+      if (prior === creationReceipt) {
+        return;
+      }
+    }
     throw new Error(
       `Change '${change}' already exists; use start without --requirement to inspect it`,
     );
@@ -138,7 +150,14 @@ export async function createRequirement(specRoot: string, change: string, requir
       "spec-driven",
       `--description=${requirement}`,
     ]);
-    await rename(join(staging, "openspec", "changes", change), destination);
+    const prepared = join(staging, "openspec", "changes", change);
+    if (inspectPrepared) {
+      await inspectPrepared(join(staging, "openspec"));
+    }
+    if (creationReceipt) {
+      await writeFile(join(prepared, ".harness-start"), creationReceipt, { flag: "wx" });
+    }
+    await rename(prepared, destination);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
