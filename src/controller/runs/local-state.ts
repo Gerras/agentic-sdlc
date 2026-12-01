@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -35,7 +35,9 @@ function resolveDestination(path: string): string {
 }
 
 export function runDatabasePath(directory: string, project?: string): string {
-  const path = resolveDestination(join(directory, "runs.sqlite"));
+  const filename = join(directory, "runs.sqlite");
+  // An existing dangling link must fail before SQLite can create its missing destination.
+  const path = lstatSync(filename, { throwIfNoEntry: false }) ? realpathSync(filename) : filename;
   if (project !== undefined) {
     assertOutsideProject(dirname(path), project);
   }
