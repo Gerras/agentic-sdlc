@@ -3,9 +3,9 @@ import { realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { hasCode } from "../intake/paths.js";
-import type { IntakeRequest } from "../intake/start.js";
 import { digestRecord } from "./manifest-digest.js";
 import { isCredentialPath, workingInput } from "./manifest-files.js";
+import type { SelectedChange } from "./manifest-planning.js";
 
 type BaseIdentity = {
   readonly revision: string;
@@ -109,7 +109,7 @@ export async function captureGitBase({
   project,
   specRoot,
   change,
-}: Pick<IntakeRequest, "project" | "specRoot" | "change">): Promise<BaseManifest | undefined> {
+}: SelectedChange): Promise<BaseManifest | undefined> {
   const revision = await gitBaseRevision(project);
   if (revision === undefined) {
     return undefined;

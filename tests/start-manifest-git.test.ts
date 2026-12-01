@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { captureGitBase } from "../src/controller/runs/manifest-base.js";
+import { captureStartInputs } from "../src/controller/runs/manifest.js";
 import { change, createProject, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
 
@@ -52,22 +52,21 @@ test("pins the Git revision and scoped tracked work without copying local source
   git("add", "-f", `openspec/changes/${change}/runs/.ledger`);
   const before = git("status", "--porcelain");
   const target = { project, specRoot, change };
-  const first = await captureGitBase(target);
+  const first = await captureStartInputs(target);
   assert.equal(git("status", "--porcelain"), before);
-  assert.ok(first && first.kind === "git");
-  assert.equal(first.revision, head);
+  assert.equal(first.manifest.base.kind, "git");
+  assert.equal(first.manifest.base.revision, head);
   assert.deepEqual(
-    first.trackedChanges.map(({ path, change }) => [path, change]),
+    first.manifest.base.trackedChanges.map(({ path, change }) => [path, change]),
     [
       ["deleted.ts", "deleted"],
       ["staged.ts", "present"],
       ["tracked.ts", "present"],
     ],
   );
-  assert.doesNotMatch(JSON.stringify(first), /TOKEN=|export const version|unrelated\.ts/);
+  assert.doesNotMatch(JSON.stringify(first.manifest), /TOKEN=|export const version|unrelated\.ts/);
   writeFixture(project, { "tracked.ts": "export const version = 3;\n" });
-  const second = await captureGitBase(target);
-  assert.ok(second && second.kind === "git");
-  assert.equal(second.revision, head);
-  assert.notEqual(second.digest, first.digest);
+  const second = await captureStartInputs(target);
+  assert.equal(second.manifest.base.revision, head);
+  assert.notEqual(second.manifest.base.digest, first.manifest.base.digest);
 });
