@@ -161,7 +161,8 @@ export function assessRisk(
   action: PolicyAction,
 ): RiskLevel {
   const taskRisk = Object.hasOwn(policy.tasks, taskId) ? policy.tasks[taskId] : undefined;
-  let risk = taskRisk ?? policy.defaultRisk;
+  // A task ID is local to its change, so a shared rule can only raise the project default.
+  let risk = higherRisk(policy.defaultRisk, taskRisk ?? policy.defaultRisk);
   const paths = scope.map(riskPath);
 
   for (const [rule, classification] of Object.entries(policy.paths)) {
