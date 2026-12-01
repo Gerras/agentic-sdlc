@@ -7,6 +7,8 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { type TestContext, test } from "node:test";
 
 const biomeConfig = new URL("../../biome.json", import.meta.url);
+const contractRulePath = "scripts/contract-literals.grit";
+const contractRule = new URL(`../../${contractRulePath}`, import.meta.url);
 const biomeCli = createRequire(import.meta.url).resolve("@biomejs/biome/bin/biome");
 
 const asyncDecisions = `
@@ -28,8 +30,8 @@ export function decide(): string {
 `;
 
 const missingOutcome = `
-export function route(outcome: "accepted" | "blocked"): string {
-  switch (outcome) {
+export function route(decision: "accepted" | "blocked"): string {
+  switch (decision) {
     case "accepted":
       return "dispatch";
     default:
@@ -65,6 +67,9 @@ function checkProfile(context: TestContext, fixtures: readonly Fixture[]) {
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const config = join(root, "biome.json");
   copyFileSync(biomeConfig, config);
+  const plugin = join(root, contractRulePath);
+  mkdirSync(dirname(plugin), { recursive: true });
+  copyFileSync(contractRule, plugin);
 
   for (const fixture of fixtures) {
     const path = join(root, fixture.path);
@@ -143,5 +148,44 @@ test("worker stdout is reserved for protocol messages and the CLI can print", (c
       errors: ["lint/suspicious/noConsole"],
     },
     { path: "src/cli/output.ts", source: consoleOutput, errors: [] },
+  ]);
+});
+
+test("the production profile requires constants for harness contract literals", (context) => {
+  const wire = 'export const result = { kind: "succeeded" };';
+  const forbidden = {
+    object: wire,
+    handoff: 'export const invocation = { nodeId: "review" };',
+    quoted: 'export const item = { "status": "ready" };',
+    computed: 'export const item = { ["role"]: "reviewer" };',
+    conditional: 'export const item = { transition: result ? Outcome.Continue : "busy" };',
+    reversedComparison: 'export const pending = "pending" !== input["dispatchStatus"];',
+    comparison: "export const atIntake = input.initialStage === `observe-intake`;",
+    destructured: 'const { status } = input; export const pending = status === "pending";',
+    memberSwitch: 'switch (input?.kind) { case "failed": break; }',
+    destructuredSwitch: 'const { stage } = input; switch (stage) { case "finished": break; }',
+    memberType: 'export type Message = { readonly workflow: "delivery" | "release" };',
+    alias: 'export type RolloutStatus = "watching" | "rolled_back";',
+    assignment: 'input.stage = "ready";',
+    declaration: 'export const command = "start";',
+  };
+  const permitted = [
+    'const Outcome = { Pending: "pending", Ready: "ready" } as const;',
+    'export const message = { status: Outcome.Pending, description: "pending" };',
+    'export type Result = { status: typeof Outcome.Ready; description: "ready" };',
+    'export type Fields = Omit<Result, "status">;',
+    'export type DisplaySize = "small" | "large";',
+    'export const inputIsString = typeof input.status === "string";',
+    'export const indirect = input[status] === "pending";',
+    'switch (input.kind) { case Outcome.Ready: switch (text) { case "ready": break; } }',
+  ].join("\n");
+  checkProfile(context, [
+    ...Object.entries(forbidden).map(([name, source]) => ({
+      path: `src/controller/${name}.ts`,
+      source,
+      errors: ["plugin"],
+    })),
+    { path: "src/adapters/permitted.ts", source: permitted, errors: [] },
+    { path: "tests/fixtures/wire.ts", source: wire, errors: [] },
   ]);
 });

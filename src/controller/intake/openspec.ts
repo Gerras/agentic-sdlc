@@ -11,6 +11,21 @@ const cli = fileURLToPath(
   new URL("../bin/openspec.js", import.meta.resolve("@fission-ai/openspec")),
 );
 
+const stockSchema = "spec-driven";
+const nearestRootSource = "nearest";
+const packageSchemaSource = "package";
+
+const OpenSpecArtifactStatus = {
+  Done: "done",
+  Skipped: "skipped",
+} as const;
+
+export const OpenSpecArtifact = {
+  Proposal: "proposal",
+  Design: "design",
+  Specs: "specs",
+} as const;
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -50,7 +65,7 @@ async function verifyRoot(payload: Record<string, unknown>, specRoot: string) {
   const { root } = payload;
   if (
     !isRecord(root) ||
-    root.source !== "nearest" ||
+    root.source !== nearestRootSource ||
     typeof root.path !== "string" ||
     (await realpath(join(root.path, "openspec"))) !== specRoot
   ) {
@@ -59,10 +74,10 @@ async function verifyRoot(payload: Record<string, unknown>, specRoot: string) {
 }
 
 export async function requireStockSchema(specRoot: string) {
-  const schema = await openSpec(dirname(specRoot), ["schema", "which", "spec-driven"]);
-  if (schema.source !== "package") {
+  const schema = await openSpec(dirname(specRoot), ["schema", "which", stockSchema]);
+  if (schema.source !== packageSchemaSource) {
     throw new Error(
-      "Intake requires the stock spec-driven schema from the pinned OpenSpec package",
+      `Intake requires the stock ${stockSchema} schema from the pinned OpenSpec package`,
     );
   }
 }
@@ -70,8 +85,8 @@ export async function requireStockSchema(specRoot: string) {
 export async function incompleteArtifacts(specRoot: string, change: string): Promise<string[]> {
   const result = await openSpec(dirname(specRoot), ["status", `--change=${change}`]);
   await verifyRoot(result, specRoot);
-  if (result.schemaName !== "spec-driven") {
-    throw new Error(`Change '${change}' must use the stock spec-driven schema`);
+  if (result.schemaName !== stockSchema) {
+    throw new Error(`Change '${change}' must use the stock ${stockSchema} schema`);
   }
   if (!Array.isArray(result.artifacts)) {
     throw new Error("OpenSpec returned no artifact statuses");
@@ -85,12 +100,15 @@ export async function incompleteArtifacts(specRoot: string, change: string): Pro
     ) {
       throw new Error("Invalid OpenSpec artifact status");
     }
-    if (artifact.status === "skipped") {
+    if (artifact.status === OpenSpecArtifactStatus.Skipped) {
       continue;
     }
-    if (artifact.status !== "done") {
+    if (artifact.status !== OpenSpecArtifactStatus.Done) {
       incomplete.push(artifact.id);
-    } else if (artifact.id === "proposal" || artifact.id === "design") {
+    } else if (
+      artifact.id === OpenSpecArtifact.Proposal ||
+      artifact.id === OpenSpecArtifact.Design
+    ) {
       // Stock status checks file presence. These two artifacts have no downstream parser.
       const changeDir = join(specRoot, "changes", change);
       const content = await readOptionalText(changeDir, join(changeDir, `${artifact.id}.md`));
@@ -141,13 +159,13 @@ export async function createRequirement(
   const staging = await mkdtemp(join(changeRoot, ".intake-"));
   try {
     await mkdir(join(staging, "openspec"));
-    await writeFile(join(staging, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await writeFile(join(staging, "openspec", "config.yaml"), `schema: ${stockSchema}\n`);
     await openSpec(staging, [
       "new",
       "change",
       change,
       "--schema",
-      "spec-driven",
+      stockSchema,
       `--description=${requirement}`,
     ]);
     const prepared = join(staging, "openspec", "changes", change);

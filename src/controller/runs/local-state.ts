@@ -5,6 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import { hasCode } from "../intake/paths.js";
 
+export const runDatabaseFilename = "runs.sqlite";
+
 export function stateDirectory(configured?: string, project?: string) {
   const local =
     process.platform === "win32"

@@ -1,4 +1,4 @@
-import { parseMappings, type TaskMapping } from "./task-mapping.js";
+import { parseMappings, type TaskMapping, taskMappingFence } from "./task-mapping.js";
 
 type Checkbox = { description: string; done: boolean; line: number };
 type Fence = { marker: string; line: number; mappingLines?: string[] };
@@ -75,15 +75,16 @@ export function readTaskDocument(markdown: string): {
     }
     const invalidBacktickFence = marker?.startsWith("`") && info?.includes("`");
     if (marker !== undefined && !inComment && !invalidBacktickFence) {
-      if (info === "harness-tasks" && mappings !== undefined) {
+      const isTaskMapping = info === taskMappingFence;
+      if (isTaskMapping && mappings !== undefined) {
         throw new Error(
-          `Duplicate harness-tasks block at tasks.md line ${index + 1}. Keep one block.`,
+          `Duplicate ${taskMappingFence} block at tasks.md line ${index + 1}. Keep one block.`,
         );
       }
       fence = {
         marker,
         line: index + 1,
-        ...(info === "harness-tasks" ? { mappingLines: [] } : {}),
+        ...(isTaskMapping ? { mappingLines: [] } : {}),
       };
       lines[index] = "";
       continue;
@@ -91,7 +92,7 @@ export function readTaskDocument(markdown: string): {
     [lines[index], inComment] = maskCommentLine(line, inComment);
   }
   if (fence?.mappingLines !== undefined) {
-    throw new Error(`Unclosed harness-tasks block at tasks.md line ${fence.line}.`);
+    throw new Error(`Unclosed ${taskMappingFence} block at tasks.md line ${fence.line}.`);
   }
   // OpenSpec's parser counts fenced and commented checkboxes. Keep source line numbers.
   return {

@@ -1,6 +1,6 @@
 import { isCapabilitySegment } from "./paths.js";
 import { readTaskDocument } from "./task-document.js";
-import { mappingFields, stableTaskId, type TaskMapping } from "./task-mapping.js";
+import { mappingFields, stableTaskId, type TaskMapping, taskMappingFence } from "./task-mapping.js";
 
 export type IntakeTask = TaskMapping & {
   readonly id: string;
@@ -98,7 +98,7 @@ export function parseTaskPlan(markdown: string): TaskPlan {
     const missingFields = mappingFields.filter((field) => mapping?.[field] === undefined);
     if (missingFields.length > 0) {
       missingMappings.push(
-        `Task ${id} needs ${missingFields.join(", ")} in the harness-tasks block.`,
+        `Task ${id} needs ${missingFields.join(", ")} in the ${taskMappingFence} block.`,
       );
     }
     if (!description) {
@@ -120,7 +120,7 @@ export function parseTaskPlan(markdown: string): TaskPlan {
   for (const id of mappings.keys()) {
     if (!tasks.has(id)) {
       missingMappings.push(
-        `Add a matching [${id}] checkbox to tasks.md or remove its orphaned harness-tasks mapping.`,
+        `Add a matching [${id}] checkbox to tasks.md or remove its orphaned ${taskMappingFence} mapping.`,
       );
     }
   }

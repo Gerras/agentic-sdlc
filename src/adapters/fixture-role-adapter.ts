@@ -1,19 +1,27 @@
 import type { IntakeRoleAdapter } from "./intake-role.js";
+import { RoleOutcomeKind } from "./role-adapter.js";
 
-type FixtureBehavior = "success" | "invalid_output" | "interrupted";
+export const FixtureBehavior = {
+  Success: "success",
+  InvalidOutput: RoleOutcomeKind.InvalidOutput,
+  Interrupted: RoleOutcomeKind.Interrupted,
+} as const;
+type FixtureBehavior = (typeof FixtureBehavior)[keyof typeof FixtureBehavior];
 
-export function createFixtureRoleAdapter(behavior: FixtureBehavior = "success"): IntakeRoleAdapter {
+export function createFixtureRoleAdapter(
+  behavior: FixtureBehavior = FixtureBehavior.Success,
+): IntakeRoleAdapter {
   return {
     invoke({ scope: _scope, input, ...identity }, signal) {
-      if (signal.aborted || behavior === "interrupted") {
-        return Promise.resolve({ ...identity, kind: "interrupted" });
+      if (signal.aborted || behavior === FixtureBehavior.Interrupted) {
+        return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Interrupted });
       }
 
-      if (behavior === "invalid_output") {
-        return Promise.resolve({ ...identity, kind: "succeeded" });
+      if (behavior === FixtureBehavior.InvalidOutput) {
+        return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Succeeded });
       }
 
-      return Promise.resolve({ ...identity, kind: "succeeded", output: input });
+      return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Succeeded, output: input });
     },
   };
 }

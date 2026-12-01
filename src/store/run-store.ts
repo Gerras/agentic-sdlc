@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { IntentStatus } from "../generated/prisma/enums.js";
 import { openRunConnection, type RunConnection, type RunQueries } from "./run-connection.js";
 import {
+  type AcquireOutcome,
+  AcquireOutcomeKind,
   type ChangeIdentity,
   type IntentCompletion,
+  RequestConflictError,
   type RunLease,
   type RunOwner,
   type RunRecord,
   readRun,
   readRunInteger,
   type StartIdentity,
+  type StartOutcome,
+  StartOutcomeKind,
   type StartRecord,
   sameLease,
 } from "./run-record.js";
@@ -20,21 +26,10 @@ export type {
   StartIdentity,
   StartRecord,
 } from "./run-record.js";
-
-export class RequestConflictError extends Error {
-  constructor() {
-    super("Start request key is already bound to different inputs");
-    this.name = "RequestConflictError";
-  }
-}
-
-type StartOutcome = { kind: "created" | "replayed"; run: RunRecord };
-type AcquireOutcome =
-  | { kind: "acquired"; lease: RunLease }
-  | { kind: "busy"; lease: RunLease }
-  | { kind: "finished" };
+export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
 
 const includeIntent = { intent: true } as const;
+const initialInvocationSuffix = "initial";
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
@@ -104,7 +99,7 @@ export class RunStore {
     return this.database.write(async (db) => {
       const existing = await lookupStart(db, input);
       if (existing) {
-        return { kind: "replayed", run: existing };
+        return { kind: StartOutcomeKind.Replayed, run: existing };
       }
 
       const runId = await allocateRunId(db, generateUuid);
@@ -121,9 +116,13 @@ export class RunStore {
         },
       });
       const intent = await db.initialIntent.create({
-        data: { runId, invocationId: `${runId}:initial`, stage: input.initialStage },
+        data: {
+          runId,
+          invocationId: `${runId}:${initialInvocationSuffix}`,
+          stage: input.initialStage,
+        },
       });
-      return { kind: "created", run: readRun({ ...row, intent }) };
+      return { kind: StartOutcomeKind.Created, run: readRun({ ...row, intent }) };
     });
   }
 
@@ -155,11 +154,11 @@ export class RunStore {
         throw new Error(`Unknown run ${runId}`);
       }
       const run = readRun(row);
-      if (run.intent.status !== "pending") {
-        return { kind: "finished" };
+      if (run.intent.status !== IntentStatus.pending) {
+        return { kind: AcquireOutcomeKind.Finished };
       }
       if (run.lease && !sameLease(run.lease, replace)) {
-        return { kind: "busy", lease: run.lease };
+        return { kind: AcquireOutcomeKind.Busy, lease: run.lease };
       }
 
       const { generation } = await db.run.update({
@@ -172,7 +171,7 @@ export class RunStore {
         select: { generation: true },
       });
       return {
-        kind: "acquired",
+        kind: AcquireOutcomeKind.Acquired,
         lease: { ...owner, runId, generation: readRunInteger(generation, "generation") },
       };
     });
@@ -188,7 +187,7 @@ export class RunStore {
         return false;
       }
       const rows = await db.initialIntent.updateMany({
-        where: { runId: lease.runId, status: "pending" },
+        where: { runId: lease.runId, status: IntentStatus.pending },
         data: { status: completion.status, resultJson: completion.resultJson },
       });
       if (rows.count !== 1) {

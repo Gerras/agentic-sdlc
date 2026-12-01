@@ -3,8 +3,29 @@ import type { Stats } from "node:fs";
 import { type FileHandle, lstat, open, readlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { containedExisting, hasCode } from "../intake/paths.js";
-import type { TrackedInput, WorkingInput } from "./manifest-base.js";
+import type { TrackedInput } from "./manifest-base.js";
 import { digestBytes } from "./manifest-digest.js";
+
+const TrackedChange = {
+  Deleted: "deleted",
+  Present: "present",
+} as const;
+
+const GitFileMode = {
+  Regular: "100644",
+  Executable: "100755",
+  Symlink: "120000",
+  Gitlink: "160000",
+} as const;
+
+export type WorkingInput =
+  | { readonly path: string; readonly change: typeof TrackedChange.Deleted }
+  | {
+      readonly path: string;
+      readonly change: typeof TrackedChange.Present;
+      readonly mode: string;
+      readonly digest: string;
+    };
 
 function matches(before: Stats, after: Stats): boolean {
   return (
@@ -59,11 +80,11 @@ export async function workingInput(
       throw new Error(`Cannot pin tracked path through a linked directory: ${path}`);
     }
     const stat = await lstat(filename);
-    if (stat.isDirectory() && mode === "160000") {
+    if (stat.isDirectory() && mode === GitFileMode.Gitlink) {
       // The parent repository pins the gitlink. Nested worktree contents are outside this base.
       return head?.object === object
         ? undefined
-        : { path, change: "present", mode, digest: digestBytes(object) };
+        : { path, change: TrackedChange.Present, mode, digest: digestBytes(object) };
     }
     if (stat.isSymbolicLink()) {
       const bytes = await readlink(filename, { encoding: "buffer" });
@@ -71,15 +92,21 @@ export async function workingInput(
         .update(`blob ${bytes.length}\0`)
         .update(bytes)
         .digest("hex");
-      return head?.mode === "120000" && head.object === hash
+      return head?.mode === GitFileMode.Symlink && head.object === hash
         ? undefined
-        : { path, change: "present", mode: "120000", digest: digestBytes(bytes) };
+        : {
+            path,
+            change: TrackedChange.Present,
+            mode: GitFileMode.Symlink,
+            digest: digestBytes(bytes),
+          };
     }
     if (!stat.isFile()) {
       throw new Error(`Cannot pin a non-file tracked input: ${path}`);
     }
-    const fileMode = stat.mode & 0o100 ? "100755" : "100644";
-    const workingMode = process.platform === "win32" || mode === "120000" ? mode : fileMode;
+    const fileMode = stat.mode & 0o100 ? GitFileMode.Executable : GitFileMode.Regular;
+    const workingMode =
+      process.platform === "win32" || mode === GitFileMode.Symlink ? mode : fileMode;
     const sha256 = createHash("sha256");
     const gitBlob = createHash(object.length === 64 ? "sha256" : "sha1").update(
       `blob ${stat.size}\0`,
@@ -93,10 +120,15 @@ export async function workingInput(
     const unchanged = workingMode === head?.mode && gitBlob.digest("hex") === head.object;
     return unchanged
       ? undefined
-      : { path, change: "present", mode: workingMode, digest: `sha256:${sha256.digest("hex")}` };
+      : {
+          path,
+          change: TrackedChange.Present,
+          mode: workingMode,
+          digest: `sha256:${sha256.digest("hex")}`,
+        };
   } catch (error) {
     if (hasCode(error, "ENOENT")) {
-      return head === undefined ? undefined : { path, change: "deleted" };
+      return head === undefined ? undefined : { path, change: TrackedChange.Deleted };
     }
     throw error;
   }

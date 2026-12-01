@@ -1,12 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js";
-import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
-import { type RunRecord, RunStore } from "../../store/run-store.js";
+import {
+  type IntakeRoleAdapter,
+  intakeStage,
+  runIntakeRoleAdapter,
+} from "../../adapters/intake-role.js";
+import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
+import { AcquireOutcomeKind, type RunRecord, RunStore } from "../../store/run-store.js";
+import { IntakeStatus } from "../intake/intake-status.js";
 import { hasCode } from "../intake/paths.js";
-import { stateDirectory } from "./local-state.js";
+import { runDatabaseFilename, stateDirectory } from "./local-state.js";
 import { publishReports } from "./reports.js";
 import { manifestIdentity, runSummary, storedIntake } from "./run-view.js";
+
+const ResumeTransition = {
+  Committed: "committed",
+  Interrupted: RoleOutcomeKind.Interrupted,
+  Finished: AcquireOutcomeKind.Finished,
+  Busy: AcquireOutcomeKind.Busy,
+} as const;
+type ResumeTransition = (typeof ResumeTransition)[keyof typeof ResumeTransition];
 
 function ownerHasExited(pid: number) {
   try {
@@ -19,12 +33,12 @@ function ownerHasExited(pid: number) {
 }
 
 function fixtureInput(run: RunRecord) {
-  if (run.intent.stage !== "observe-intake") {
+  if (run.intent.stage !== intakeStage) {
     throw new Error(`No qualified fixture for stored stage '${run.intent.stage}'`);
   }
   const { status, initialTaskIds } = storedIntake(run);
   if (
-    (status !== "ready" && status !== "planning_required") ||
+    (status !== IntakeStatus.Ready && status !== IntakeStatus.PlanningRequired) ||
     !Array.isArray(initialTaskIds) ||
     !initialTaskIds.every((id): id is string => typeof id === "string")
   ) {
@@ -41,11 +55,11 @@ async function advanceFixture(
   run: RunRecord,
   adapter: IntakeRoleAdapter,
   signal?: AbortSignal,
-): Promise<"committed" | "interrupted" | "finished" | "busy"> {
+): Promise<ResumeTransition> {
   const owner = { ownerId: randomUUID(), ownerPid: process.pid };
   const abandoned = run.lease && ownerHasExited(run.lease.ownerPid) ? run.lease : undefined;
   const acquired = await store.acquire(run.runId, owner, abandoned);
-  if (acquired.kind !== "acquired") {
+  if (acquired.kind !== AcquireOutcomeKind.Acquired) {
     return acquired.kind;
   }
 
@@ -58,15 +72,15 @@ async function advanceFixture(
       attemptId: run.intent.invocationId,
     };
     const result = await runIntakeRoleAdapter(adapter, invocation, signal);
-    if (result.kind === "interrupted") {
+    if (result.kind === RoleOutcomeKind.Interrupted) {
       await store.release(lease);
-      return "interrupted";
+      return ResumeTransition.Interrupted;
     }
     const accepted = await store.complete(lease, {
       status: result.kind,
       resultJson: JSON.stringify(result),
     });
-    return accepted ? "committed" : "busy";
+    return accepted ? ResumeTransition.Committed : ResumeTransition.Busy;
   } catch (error) {
     await store.release(lease);
     throw error;
@@ -79,7 +93,7 @@ export async function resumeRun(
   adapter: IntakeRoleAdapter = createFixtureRoleAdapter(),
   signal?: AbortSignal,
 ) {
-  const store = await RunStore.open(join(stateDirectory(configuredState), "runs.sqlite"));
+  const store = await RunStore.open(join(stateDirectory(configuredState), runDatabaseFilename));
   try {
     const run = await store.findRun(runId);
     if (!run) {

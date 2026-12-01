@@ -1,4 +1,5 @@
 import type { InitialIntent, Prisma } from "../generated/prisma/client.js";
+import { IntentStatus } from "../generated/prisma/enums.js";
 
 export interface ChangeIdentity {
   readonly specRoot: string;
@@ -8,6 +9,13 @@ export interface ChangeIdentity {
 export interface StartIdentity {
   readonly requestKey: string;
   readonly fingerprint: string;
+}
+
+export class RequestConflictError extends Error {
+  constructor() {
+    super("Start request key is already bound to different inputs");
+    this.name = "RequestConflictError";
+  }
 }
 
 export interface StartRecord extends ChangeIdentity, StartIdentity {
@@ -37,14 +45,17 @@ export function sameLease(current: RunLease, expected: RunLease | undefined): bo
 }
 
 export interface IntentCompletion {
-  readonly status: "succeeded" | "invalid_output" | "failed";
+  readonly status: Exclude<IntentStatus, typeof IntentStatus.pending>;
   readonly resultJson: string;
 }
 
 export type RunIntent = {
   readonly invocationId: string;
   readonly stage: string;
-} & (IntentCompletion | { readonly status: "pending"; readonly resultJson: null });
+} & (
+  | IntentCompletion
+  | { readonly status: typeof IntentStatus.pending; readonly resultJson: null }
+);
 
 export interface RunRecord extends ChangeIdentity {
   readonly runId: string;
@@ -55,6 +66,27 @@ export interface RunRecord extends ChangeIdentity {
   readonly intent: RunIntent;
   readonly lease: RunLease | null;
 }
+
+export const StartOutcomeKind = {
+  Created: "created",
+  Replayed: "replayed",
+} as const;
+
+export type StartOutcome = {
+  kind: (typeof StartOutcomeKind)[keyof typeof StartOutcomeKind];
+  run: RunRecord;
+};
+
+export const AcquireOutcomeKind = {
+  Acquired: "acquired",
+  Busy: "busy",
+  Finished: "finished",
+} as const;
+
+export type AcquireOutcome =
+  | { kind: typeof AcquireOutcomeKind.Acquired; lease: RunLease }
+  | { kind: typeof AcquireOutcomeKind.Busy; lease: RunLease }
+  | { kind: typeof AcquireOutcomeKind.Finished };
 
 type RunRow = Prisma.RunGetPayload<{ include: { intent: true } }>;
 
@@ -68,11 +100,11 @@ export function readRunInteger(value: bigint | null, column: string): number {
 
 function readIntent({ invocationId, stage, status, resultJson }: InitialIntent): RunIntent {
   switch (status) {
-    case "pending":
+    case IntentStatus.pending:
       return { invocationId, stage, status, resultJson: null };
-    case "succeeded":
-    case "invalid_output":
-    case "failed":
+    case IntentStatus.succeeded:
+    case IntentStatus.invalid_output:
+    case IntentStatus.failed:
       if (resultJson === null) {
         throw new Error("Expected a result for a completed dispatch intent");
       }

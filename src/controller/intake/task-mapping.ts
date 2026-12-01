@@ -1,6 +1,9 @@
 export const mappingFields = ["dependsOn", "scenarios", "writeScope", "checks"] as const;
+export const taskMappingFence = "harness-tasks";
 
-export type TaskMapping = Partial<Record<(typeof mappingFields)[number], readonly string[]>>;
+type MappingField = (typeof mappingFields)[number];
+
+export type TaskMapping = Partial<Record<MappingField, readonly string[]>>;
 
 export const stableTaskId = /^[A-Za-z0-9]+(?:[_.-][A-Za-z0-9]+)*$/;
 
@@ -8,7 +11,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readMappingField(field: string, value: unknown, taskId: string): string[] {
+function readMappingField(field: MappingField, value: unknown, taskId: string): string[] {
   if (!Array.isArray(value)) {
     throw new Error(`Task ${taskId} ${field} must be an array of strings.`);
   }
@@ -64,7 +67,7 @@ function rejectDuplicateMappingKeys(source: string): void {
       }
       if (object.keys.has(key)) {
         const context =
-          object.parentKey === undefined ? "harness-tasks" : `Task ${object.parentKey}`;
+          object.parentKey === undefined ? taskMappingFence : `Task ${object.parentKey}`;
         throw new Error(`${context} has duplicate key ${JSON.stringify(key)}.`);
       }
       object.keys.add(key);
@@ -79,11 +82,11 @@ export function parseMappings(lines: string[], line: number): Map<string, TaskMa
   try {
     parsed = JSON.parse(source);
   } catch (error) {
-    throw new Error(`Invalid harness-tasks JSON at tasks.md line ${line}.`, { cause: error });
+    throw new Error(`Invalid ${taskMappingFence} JSON at tasks.md line ${line}.`, { cause: error });
   }
   if (!isRecord(parsed)) {
     throw new Error(
-      `The harness-tasks block at tasks.md line ${line} must be an object keyed by task ID.`,
+      `The ${taskMappingFence} block at tasks.md line ${line} must be an object keyed by task ID.`,
     );
   }
   rejectDuplicateMappingKeys(source);
@@ -92,7 +95,7 @@ export function parseMappings(lines: string[], line: number): Map<string, TaskMa
   for (const [id, raw] of Object.entries(parsed)) {
     if (!stableTaskId.test(id) || !isRecord(raw)) {
       throw new Error(
-        `Invalid harness-tasks mapping for task ${JSON.stringify(id)}. Use a stable task ID and an object.`,
+        `Invalid ${taskMappingFence} mapping for task ${JSON.stringify(id)}. Use a stable task ID and an object.`,
       );
     }
     for (const field of Object.keys(raw)) {

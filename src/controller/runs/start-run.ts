@@ -1,10 +1,12 @@
 import { join } from "node:path";
+import { intakeStage } from "../../adapters/intake-role.js";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
-import { admitStart, stateDirectory } from "./local-state.js";
+import { admitStart, runDatabaseFilename, stateDirectory } from "./local-state.js";
 import {
   canonicalStartRequest,
   captureStartInputs,
+  defaultWorkflow,
   prospectiveRevision,
   type StartRequest,
 } from "./manifest.js";
@@ -16,7 +18,7 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   if (existing) {
     return existing;
   }
-  if (request.workflow !== undefined && request.workflow !== "delivery") {
+  if (request.workflow !== undefined && request.workflow !== defaultWorkflow) {
     throw new Error(`Unknown workflow: ${request.workflow}`);
   }
 
@@ -45,7 +47,7 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
     change,
     intakeJson: JSON.stringify(intake),
     manifestJson: JSON.stringify(manifest),
-    initialStage: "observe-intake",
+    initialStage: intakeStage,
   });
   return run;
 }
@@ -57,7 +59,7 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const store = await RunStore.open(join(directory, "runs.sqlite"));
+  const store = await RunStore.open(join(directory, runDatabaseFilename));
   try {
     const run =
       (await store.lookupStart(identity)) ??

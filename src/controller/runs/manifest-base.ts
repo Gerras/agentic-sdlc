@@ -4,8 +4,10 @@ import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { hasCode } from "../intake/paths.js";
 import { digestRecord } from "./manifest-digest.js";
-import { isCredentialPath, workingInput } from "./manifest-files.js";
+import { isCredentialPath, type WorkingInput, workingInput } from "./manifest-files.js";
 import type { SelectedChange } from "./manifest-planning.js";
+
+export type { WorkingInput } from "./manifest-files.js";
 
 type BaseIdentity = {
   readonly revision: string;
@@ -18,22 +20,18 @@ export type TrackedInput = {
   readonly object: string;
 };
 
-export type WorkingInput =
-  | { readonly path: string; readonly change: "deleted" }
-  | {
-      readonly path: string;
-      readonly change: "present";
-      readonly mode: string;
-      readonly digest: string;
-    };
+export const BaseManifestKind = {
+  Git: "git",
+  PlanningFiles: "planning-files",
+} as const;
 
 export type BaseManifest =
   | (BaseIdentity & {
-      readonly kind: "git";
+      readonly kind: typeof BaseManifestKind.Git;
       readonly tree: string;
       readonly trackedChanges: readonly WorkingInput[];
     })
-  | (BaseIdentity & { readonly kind: "planning-files" });
+  | (BaseIdentity & { readonly kind: typeof BaseManifestKind.PlanningFiles });
 
 const exec = promisify(execFile);
 const gitEnv: NodeJS.ProcessEnv = {
@@ -145,7 +143,7 @@ export async function captureGitBase({
   }
 
   return {
-    kind: "git",
+    kind: BaseManifestKind.Git,
     revision,
     tree: rawTree.trim(),
     digest: digestRecord({ baseline, trackedChanges }),

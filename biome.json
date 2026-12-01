@@ -31,6 +31,7 @@
       }
     }
   },
+  "plugins": [{ "path": "./scripts/contract-literals.grit", "includes": ["src/**/*.ts"] }],
   "overrides": [
     {
       "includes": ["src/controller/**", "src/adapters/**"],

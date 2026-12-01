@@ -2,7 +2,7 @@ import { lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { isRecord, requireStockSchema } from "../intake/openspec.js";
-import { containedExisting, hasCode, isCapabilitySegment } from "../intake/paths.js";
+import { containedExisting, hasCode, isActiveChangeId } from "../intake/paths.js";
 import { type IntakeRequest, type IntakeResult, startIntake } from "../intake/start.js";
 import { parseTaskPlan } from "../intake/tasks.js";
 import { digestBytes, digestTasks } from "./manifest-digest.js";
@@ -90,7 +90,7 @@ export async function capturePlanningFiles(
   { specRoot, change }: SelectedChange,
   preparedRoot = specRoot,
 ): Promise<readonly PlanningInput[]> {
-  if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
+  if (!isActiveChangeId(change)) {
     throw new Error("Expected the name of an active OpenSpec change");
   }
   const changes = await containedExisting(preparedRoot, join(preparedRoot, "changes"));
