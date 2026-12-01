@@ -126,6 +126,16 @@ test("a provisional claim checks its recorded canonical ledger regardless of fil
   assert.equal(readFileSync(claimPath, "utf8"), originalClaim);
   assert.deepEqual(runRows(fixture.alternate), []);
 
+  const otherDatabase = join(fixture.alternate.stateDir, "runs.sqlite");
+  const incorrectClaim = JSON.stringify({ ...claim, databasePath: otherDatabase });
+  writeFileSync(claimPath, incorrectClaim);
+  await assert.rejects(
+    startRun(fixture.alternate, "alternate", fixture.request),
+    /Cannot reconcile/,
+  );
+  assert.equal(readFileSync(claimPath, "utf8"), incorrectClaim);
+  assert.deepEqual(runRows(fixture.alternate), []);
+
   // A canonical locator can resolve to a custom filename through an external database link.
   writeFileSync(claimPath, JSON.stringify({ ...claim, databasePath: renamed }));
   const recovered = await startRun(fixture.alternate, "alternate", fixture.request);

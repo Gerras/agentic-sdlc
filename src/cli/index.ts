@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
-import { resumeRun } from "../controller/runs/resume-run.js";
-import { startRun } from "../controller/runs/start-run.js";
 
 const usage = [
   "agentic-sdlc start --change <id> [--project <repo>] [--spec-root <openspec-dir>]",
@@ -34,6 +32,7 @@ async function main(argv: string[]) {
     }
     const abort = new AbortController();
     process.once("SIGINT", () => abort.abort());
+    const { resumeRun } = await import("../controller/runs/resume-run.js");
     const result = await resumeRun(values.run, values["state-dir"], undefined, abort.signal);
     console.log(JSON.stringify(result, null, 2));
     return;
@@ -66,6 +65,7 @@ async function main(argv: string[]) {
   if (values["request-key"] === undefined) {
     process.stderr.write(`Start request key: ${requestKey}\n`);
   }
+  const { startRun } = await import("../controller/runs/start-run.js");
   const result = await startRun(
     {
       project: values.project,

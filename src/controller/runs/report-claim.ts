@@ -11,9 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
-import type { ChangeIdentity } from "../../store/run-store.js";
+import { type ChangeIdentity, RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 import { withSqliteGate } from "./local-state.js";
 
@@ -64,22 +63,9 @@ function readProvisional(claim: string): ProvisionalClaim {
   throw new Error(foreignHistory);
 }
 
-function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): boolean {
-  const { databasePath, ledgerId } = claim;
+async function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): Promise<boolean> {
   try {
-    if (!lstatSync(databasePath).isFile() || realpathSync(databasePath) !== databasePath) {
-      throw new Error("The original ledger is no longer at its recorded location");
-    }
-    using database = new DatabaseSync(databasePath, { readOnly: true, timeout: 10_000 });
-    const owner = database.prepare("SELECT ledger_id FROM run_store WHERE singleton = 1").get();
-    if (owner?.ledger_id !== ledgerId) {
-      throw new Error("The original ledger identity changed");
-    }
-    return (
-      database
-        .prepare("SELECT 1 FROM runs WHERE spec_root = ? AND change_id = ?")
-        .get(change.specRoot, change.change) !== undefined
-    );
+    return await RunStore.hasCommittedRun(claim.databasePath, claim.ledgerId, change);
   } catch (error) {
     throw new Error("Cannot reconcile the report claim. Use its original state directory.", {
       cause: error,
@@ -150,7 +136,7 @@ export async function claimLedger(
     const provisional = readProvisional(previous.toString("utf8"));
     const mayReplace =
       provisional.ledgerId === ledgerId ||
-      (databasePath !== undefined && !hasCommittedRun(provisional, change));
+      (databasePath !== undefined && !(await hasCommittedRun(provisional, change)));
     if (!mayReplace) {
       throw new Error(foreignHistory);
     }

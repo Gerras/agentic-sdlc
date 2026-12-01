@@ -28,19 +28,18 @@ function fixtureInput(run: RunRecord) {
 async function advanceFixture(
   store: RunStore,
   runId: string,
-  databasePath: string,
   adapter: IntakeRoleAdapter,
   signal?: AbortSignal,
 ): Promise<"committed" | "interrupted" | "finished" | "busy"> {
-  using lock = lockRunWriter(databasePath, runId);
+  using lock = lockRunWriter(store.databasePath, runId);
   if (!lock) {
     return "busy";
   }
-  const run = store.findRun(runId);
+  const run = await store.findRun(runId);
   if (!run) {
     throw new Error(`Run disappeared during resume: ${runId}`);
   }
-  const acquired = store.acquire(runId, localRunOwner(), abandonedRunOwner(run.lease));
+  const acquired = await store.acquire(runId, localRunOwner(), abandonedRunOwner(run.lease));
   if (acquired.kind !== "acquired") {
     return acquired.kind;
   }
@@ -55,16 +54,16 @@ async function advanceFixture(
     };
     const result = await runIntakeRoleAdapter(adapter, invocation, signal);
     if (result.kind === "interrupted") {
-      store.release(lease);
+      await store.release(lease);
       return "interrupted";
     }
-    const accepted = store.complete(lease, {
+    const accepted = await store.complete(lease, {
       status: result.kind,
       resultJson: JSON.stringify(result),
     });
     return accepted ? "committed" : "busy";
   } catch (error) {
-    store.release(lease);
+    await store.release(lease);
     throw error;
   }
 }
@@ -76,26 +75,25 @@ export async function resumeRun(
   signal?: AbortSignal,
 ) {
   const directory = stateDirectory(configuredState);
-  const databasePath = runDatabasePath(directory);
-  const store = new RunStore(databasePath);
+  const store = await RunStore.open(runDatabasePath(directory));
   try {
-    const run = store.findRun(runId);
+    const run = await store.findRun(runId);
     if (!run) {
       throw new Error(`Unknown run ${runId}`);
     }
     assertOutsideProject(directory, run.project);
-    assertOutsideProject(dirname(databasePath), run.project);
+    assertOutsideProject(dirname(store.databasePath), run.project);
     const transition =
       run.intent.status === "pending"
-        ? await advanceFixture(store, runId, databasePath, adapter, signal)
+        ? await advanceFixture(store, runId, adapter, signal)
         : "finished";
-    const current = store.findRun(runId);
+    const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);
     }
     await publishReports(store, current);
     return { ...runSummary(current), transition };
   } finally {
-    store.close();
+    await store.close();
   }
 }

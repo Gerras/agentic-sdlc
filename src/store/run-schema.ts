@@ -1,34 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { Database } from "better-sqlite3";
 
 const initialSchema = new URL("./migrations/001-run-store.sql", import.meta.url);
 
-export function transaction<T>(database: DatabaseSync, operation: () => T): T {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const result = operation();
-    database.exec("COMMIT");
-    return result;
-  } catch (error) {
-    if (database.isTransaction) {
-      database.exec("ROLLBACK");
-    }
-    throw error;
-  }
+function schemaVersion(database: Database): unknown {
+  return database.pragma("user_version", { simple: true });
 }
 
-function schemaVersion(database: DatabaseSync): SQLOutputValue | undefined {
-  return database.prepare("PRAGMA user_version").get()?.user_version;
-}
-
-function existingLedger(database: DatabaseSync, version: SQLOutputValue | undefined): string {
+function existingLedger(database: Database, version: unknown): string {
   if (version !== 1) {
     throw new Error(`Unsupported run store schema version ${String(version)}`);
   }
 
   const id = database
-    .prepare("SELECT ledger_id FROM run_store WHERE singleton = 1")
+    .prepare<[], { ledger_id: unknown }>("SELECT ledger_id FROM run_store WHERE singleton = 1")
     .get()?.ledger_id;
   if (typeof id !== "string") {
     throw new Error("Run store has no ledger ID");
@@ -36,13 +22,13 @@ function existingLedger(database: DatabaseSync, version: SQLOutputValue | undefi
   return id;
 }
 
-export function initializeRunSchema(database: DatabaseSync): string {
+export function initializeRunSchema(database: Database): string {
   const version = schemaVersion(database);
   if (version !== 0) {
     return existingLedger(database, version);
   }
 
-  return transaction(database, () => {
+  const initialize = database.transaction(() => {
     // Another process can finish initializing between the first read and our writer lock.
     const lockedVersion = schemaVersion(database);
     if (lockedVersion !== 0) {
@@ -54,4 +40,5 @@ export function initializeRunSchema(database: DatabaseSync): string {
     database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
     return id;
   });
+  return initialize.immediate();
 }

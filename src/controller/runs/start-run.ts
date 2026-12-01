@@ -1,6 +1,12 @@
+import { dirname } from "node:path";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
-import { admitStart, runDatabasePath, stateDirectory } from "./local-state.js";
+import {
+  admitStart,
+  assertOutsideProject,
+  runDatabasePath,
+  stateDirectory,
+} from "./local-state.js";
 import {
   canonicalStartRequest,
   captureStartInputs,
@@ -10,13 +16,8 @@ import {
 import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary, storedIntake } from "./run-view.js";
 
-async function prepareRun(
-  store: RunStore,
-  request: StartRequest,
-  identity: StartIdentity,
-  databasePath: string,
-) {
-  const existing = store.lookupStart(identity);
+async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
+  const existing = await store.lookupStart(identity);
   if (existing) {
     return existing;
   }
@@ -41,21 +42,18 @@ async function prepareRun(
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
-  return withReportAdmission(
-    store,
-    request,
-    databasePath,
-    () =>
-      store.start({
-        ...identity,
-        project,
-        specRoot,
-        change,
-        intakeJson: JSON.stringify(intake),
-        manifestJson: JSON.stringify(manifest),
-        initialStage: "observe-intake",
-      }).run,
-  );
+  return withReportAdmission(store, request, store.databasePath, async () => {
+    const { run } = await store.start({
+      ...identity,
+      project,
+      specRoot,
+      change,
+      intakeJson: JSON.stringify(intake),
+      manifestJson: JSON.stringify(manifest),
+      initialStage: "observe-intake",
+    });
+    return run;
+  });
 }
 
 export async function startRun(input: StartRequest, requestKey: string, configuredState?: string) {
@@ -65,12 +63,13 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const databasePath = runDatabasePath(directory, request.project);
-  const store = new RunStore(databasePath);
+  const store = await RunStore.open(runDatabasePath(directory, request.project));
   try {
+    const ledgerDirectory = dirname(store.databasePath);
+    assertOutsideProject(ledgerDirectory, request.project);
     const run =
-      store.lookupStart(identity) ??
-      (await admitStart(directory, () => prepareRun(store, request, identity, databasePath)));
+      (await store.lookupStart(identity)) ??
+      (await admitStart(ledgerDirectory, () => prepareRun(store, request, identity)));
     try {
       await publishReports(store, run);
     } catch (error) {
@@ -82,6 +81,6 @@ export async function startRun(input: StartRequest, requestKey: string, configur
     }
     return { ...storedIntake(run), ...runSummary(run), requestKey };
   } finally {
-    store.close();
+    await store.close();
   }
 }
