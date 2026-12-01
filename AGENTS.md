@@ -13,3 +13,15 @@ These conventions apply to this repository. When the harness runs against anothe
 - Enable TypeScript `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. Receive external JSON as `unknown` and validate it at the boundary. Use discriminated unions for stage outcomes and handle each case exhaustively. Give a local justification for a type assertion or lint suppression when the tool cannot express an invariant.
 - Apply SOLID at the boundaries that vary. The controller decides whether a run advances. Adapters call providers, the store persists transitions, and the check runner observes executions. Give callers only the operations they need. A deterministic adapter and a live adapter must honor the same contract, including failure and cancellation. Prefer plain functions and composition inside each component. Introduce an interface when a caller needs that boundary.
 - Once bootstrapped, run `node --run check` on Node 24 before declaring a harness code task complete. It checks formatting and lint with Biome, types with `tsc --noEmit`, and compiled tests with `node --test`. Use `node --run format` for intentional formatting edits. Record the checks and scenario results on the owning OpenSpec change.
+
+### Blocking Biome rules
+
+Start with Biome's recommended preset. Set the following rules to `error` in their specified scopes.
+
+| Scope | Rules | Convention |
+| --- | --- | --- |
+| Maintained TypeScript source and tests | `suspicious/noExplicitAny` | Accept untrusted inputs as `unknown` and validate them before use. |
+| Controller and adapter code | `nursery/noFloatingPromises`, `nursery/noMisusedPromises` | Await required writes and permission decisions. Return a promise when the caller owns completion. A bare `void persist()` can pass lint and still lose a checkpoint. |
+| Code that routes stage outcomes | `nursery/useExhaustiveSwitchCases` with `requireExplicitCase: true` | Give each declared outcome an explicit case, including when the switch has a `default` branch. |
+| Worker protocol code | `suspicious/noConsole` | Use the protocol writer for messages and the designated logger for diagnostics. The user-facing CLI can print normally. |
+| Harness-owned tests | `suspicious/noFocusedTests`, `suspicious/noSkippedTests` | Run the full intended test set. Scope any skip exception to the fixture that demonstrates skipped-test detection and document why it is intentional. |
