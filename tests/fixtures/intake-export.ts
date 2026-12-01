@@ -121,7 +121,9 @@ export const taskTwo = {
 
 export function tasksDocument(mappings: unknown, firstChecked = true) {
   const tasks = `## Export tasks\n\n- [${firstChecked ? "x" : " "}] 1.1 Format numeric values\n- [ ] 1.2 Export the complete row\n`;
-  if (mappings === undefined) return tasks;
+  if (mappings === undefined) {
+    return tasks;
+  }
   return `${tasks}\n\`\`\`harness-tasks\n${JSON.stringify(mappings, null, 2)}\n\`\`\`\n`;
 }
 

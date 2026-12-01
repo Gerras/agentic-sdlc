@@ -21,14 +21,18 @@ async function openSpec(
   ...items: string[]
 ): Promise<Record<string, unknown>> {
   const argv = [cli, ...args, "--json"];
-  if (items.length) argv.push("--", ...items);
+  if (items.length > 0) {
+    argv.push("--", ...items);
+  }
   const { stdout } = await exec(process.execPath, argv, {
     cwd,
     env: { ...process.env, OPENSPEC_TELEMETRY: "0" },
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   }).catch((error: unknown) => {
-    if (!isRecord(error) || typeof error.code !== "number") throw error;
+    if (!isRecord(error) || typeof error.code !== "number") {
+      throw error;
+    }
     const detail = [error.stdout, error.stderr]
       .filter((line): line is string => typeof line === "string" && Boolean(line.trim()))
       .join("\n")
@@ -36,7 +40,9 @@ async function openSpec(
     throw new Error(`OpenSpec ${args[0]} failed (${error.code}): ${detail}`);
   });
   const payload: unknown = JSON.parse(stdout);
-  if (!isRecord(payload)) throw new Error("OpenSpec returned an invalid result");
+  if (!isRecord(payload)) {
+    throw new Error("OpenSpec returned an invalid result");
+  }
   return payload;
 }
 
@@ -67,7 +73,9 @@ export async function incompleteArtifacts(specRoot: string, change: string): Pro
   if (result.schemaName !== "spec-driven") {
     throw new Error(`Change '${change}' must use the stock spec-driven schema`);
   }
-  if (!Array.isArray(result.artifacts)) throw new Error("OpenSpec returned no artifact statuses");
+  if (!Array.isArray(result.artifacts)) {
+    throw new Error("OpenSpec returned no artifact statuses");
+  }
   const incomplete: string[] = [];
   for (const artifact of result.artifacts) {
     if (
@@ -77,14 +85,18 @@ export async function incompleteArtifacts(specRoot: string, change: string): Pro
     ) {
       throw new Error("Invalid OpenSpec artifact status");
     }
-    if (artifact.status === "skipped") continue;
+    if (artifact.status === "skipped") {
+      continue;
+    }
     if (artifact.status !== "done") {
       incomplete.push(artifact.id);
     } else if (artifact.id === "proposal" || artifact.id === "design") {
       // Stock status checks file presence. These two artifacts have no downstream parser.
       const changeDir = join(specRoot, "changes", change);
       const content = await readOptionalText(changeDir, join(changeDir, `${artifact.id}.md`));
-      if (!content?.trim()) incomplete.push(artifact.id);
+      if (!content?.trim()) {
+        incomplete.push(artifact.id);
+      }
     }
   }
   return incomplete;
@@ -107,7 +119,9 @@ export async function createRequirement(specRoot: string, change: string, requir
       `Change '${change}' already exists; use start without --requirement to inspect it`,
     );
   } catch (error) {
-    if (!hasCode(error, "ENOENT")) throw error;
+    if (!hasCode(error, "ENOENT")) {
+      throw error;
+    }
   }
 
   // Prepare a complete stock change on the same filesystem, then publish it in one rename.

@@ -49,7 +49,9 @@ export type IntakeResult = IntakeContext &
 
 async function namedChecks(specRoot: string): Promise<Set<string>> {
   const text = await readOptionalText(specRoot, join(specRoot, "harness.json"));
-  if (text === undefined) return new Set();
+  if (text === undefined) {
+    return new Set();
+  }
   let profile: unknown;
   try {
     profile = JSON.parse(text);
@@ -83,6 +85,7 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
   ) {
     throw new Error("A new OpenSpec change ID must be kebab-case and at most 200 characters");
   }
+
   const project = await realpath(request.project);
   const specRoot = await containedExisting(project, resolve(project, request.specRoot));
   if (basename(specRoot) !== "openspec" || !(await stat(specRoot)).isDirectory()) {
@@ -90,12 +93,15 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
   }
   await requireStockSchema(specRoot);
   const checks = await namedChecks(specRoot);
-  if (requirement !== undefined) await createRequirement(specRoot, change, requirement);
+  if (requirement !== undefined) {
+    await createRequirement(specRoot, change, requirement);
+  }
   const changes = await containedExisting(specRoot, join(specRoot, "changes"));
   const changeDir = await containedExisting(changes, join(changes, change));
   if (changeDir !== join(changes, change) || !(await stat(changeDir)).isDirectory()) {
     throw new Error(`Expected an active change directory for '${change}'`);
   }
+
   const incomplete = await incompleteArtifacts(specRoot, change);
   const planning = incomplete.map((id) => `Complete the OpenSpec ${id} artifact`);
   const markdown = await readOptionalText(changeDir, join(changeDir, "tasks.md"));
@@ -103,19 +109,24 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
   const scenarios = await resolveScenarios(specRoot, change, plan.referencedCapabilities);
   const scenarioIds = incomplete.includes("specs")
     ? undefined
-    : new Set(scenarios.map((s) => s.id));
+    : new Set(scenarios.map((scenario) => scenario.id));
   const { tasks, missingMappings } = bindTasks(plan, scenarioIds, checks);
   planning.push(...missingMappings);
-  if (!scenarios.length) planning.push("Identify the applicable OpenSpec scenarios");
+  if (scenarios.length === 0) {
+    planning.push("Identify the applicable OpenSpec scenarios");
+  }
+
   const context = { project, specRoot, change, scenarios };
   if (planning.length > 0) {
     return { ...context, status: "planning_required", tasks, planning, initialTaskIds: [] };
   }
+
   if (!tasks.every(hasCompleteMapping)) {
     throw new Error("Cannot mark intake ready with incomplete task mappings");
   }
   await validateReadyChange(specRoot, change);
   validateScenarioSteps(scenarios, tasks);
+
   return {
     ...context,
     status: "ready",

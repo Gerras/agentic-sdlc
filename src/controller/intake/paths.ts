@@ -25,7 +25,9 @@ export async function readOptionalText(root: string, path: string): Promise<stri
   try {
     return await readFile(await containedExisting(root, path), "utf8");
   } catch (error) {
-    if (hasCode(error, "ENOENT")) return undefined;
+    if (hasCode(error, "ENOENT")) {
+      return undefined;
+    }
     throw error;
   }
 }

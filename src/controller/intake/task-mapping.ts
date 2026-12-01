@@ -59,7 +59,9 @@ function rejectDuplicateMappingKeys(source: string): void {
     } else if (quoted !== undefined && colon !== undefined) {
       const key: unknown = JSON.parse(quoted);
       const object = objects.at(-1);
-      if (typeof key !== "string" || object === undefined) continue;
+      if (typeof key !== "string" || object === undefined) {
+        continue;
+      }
       if (object.keys.has(key)) {
         const context =
           object.parentKey === undefined ? "harness-tasks" : `Task ${object.parentKey}`;
@@ -104,7 +106,9 @@ export function parseMappings(lines: string[], line: number): Map<string, TaskMa
         mapping[field] = readMappingField(field, raw[field], id);
       }
     }
-    for (const scope of mapping.writeScope ?? []) validateScope(scope, id);
+    for (const scope of mapping.writeScope ?? []) {
+      validateScope(scope, id);
+    }
     mappings.set(id, mapping);
   }
   return mappings;

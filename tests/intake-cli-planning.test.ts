@@ -168,7 +168,9 @@ for (const { name, first, second, diagnostics } of [
     const result = start(project);
 
     assert.notEqual(result.status, 0);
-    for (const diagnostic of diagnostics) assert.match(result.stderr, diagnostic);
+    for (const diagnostic of diagnostics) {
+      assert.match(result.stderr, diagnostic);
+    }
     assert.deepEqual(snapshot(project), before);
   });
 }

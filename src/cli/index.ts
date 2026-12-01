@@ -11,7 +11,9 @@ async function main(argv: string[]) {
     return;
   }
   const [command, ...args] = argv;
-  if (command !== "start") throw new Error(usage);
+  if (command !== "start") {
+    throw new Error(usage);
+  }
   const { values } = parseArgs({
     args,
     options: {
@@ -26,7 +28,9 @@ async function main(argv: string[]) {
     console.log(usage);
     return;
   }
-  if (!values.change) throw new Error(usage);
+  if (!values.change) {
+    throw new Error(usage);
+  }
   const result = await startIntake({
     project: values.project,
     specRoot: values["spec-root"],

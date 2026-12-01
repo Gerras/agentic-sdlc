@@ -22,6 +22,30 @@ export type TaskPlan = {
 
 const numberedTaskId = /^\d+(?:\.\d+)+$/;
 
+function readTaskId(
+  label: string | undefined,
+  mappings: ReadonlyMap<string, TaskMapping>,
+): string | undefined {
+  if (label === undefined) {
+    return undefined;
+  }
+
+  const isBracketed = label.startsWith("[") && label.endsWith("]");
+  const id = isBracketed ? label.slice(1, -1) : label;
+  if (!stableTaskId.test(id)) {
+    return undefined;
+  }
+  if (isBracketed || numberedTaskId.test(id)) {
+    return id;
+  }
+
+  // A bare word is a task ID only when the author supplied its mapping.
+  if (mappings.has(id) && !/^\d+$/.test(id)) {
+    return id;
+  }
+  return undefined;
+}
+
 function isEncodedHeading(heading: string): boolean {
   try {
     return heading.length > 0 && encodeURIComponent(decodeURIComponent(heading)) === heading;
@@ -53,26 +77,22 @@ export function parseTaskPlan(markdown: string): TaskPlan {
   const missingMappings: string[] = [];
   const referencedCapabilities = new Set<string>();
 
-  if (checkboxes.length === 0) missingMappings.push("Add a labeled task checkbox to tasks.md.");
+  if (checkboxes.length === 0) {
+    missingMappings.push("Add a labeled task checkbox to tasks.md.");
+  }
+
   for (const checkbox of checkboxes) {
     const [, label, description] = /^(\S+)(?:\s+(.*))?$/.exec(checkbox.description) ?? [];
-    const bracketed =
-      label?.startsWith("[") && label.endsWith("]") ? label.slice(1, -1) : undefined;
-    const id = bracketed ?? label;
-    if (
-      id === undefined ||
-      !stableTaskId.test(id) ||
-      (bracketed === undefined &&
-        !numberedTaskId.test(id) &&
-        (!mappings.has(id) || /^\d+$/.test(id)))
-    ) {
+    const id = readTaskId(label, mappings);
+    if (id === undefined) {
       missingMappings.push(
         `Give the checkbox at tasks.md line ${checkbox.line} a stable ID, such as [export-zero].`,
       );
       continue;
     }
-    if (tasks.has(id))
+    if (tasks.has(id)) {
       throw new Error(`Duplicate task ID ${id} at tasks.md line ${checkbox.line}.`);
+    }
 
     const mapping = mappings.get(id);
     const missingFields = mappingFields.filter((field) => mapping?.[field] === undefined);
@@ -81,17 +101,22 @@ export function parseTaskPlan(markdown: string): TaskPlan {
         `Task ${id} needs ${missingFields.join(", ")} in the harness-tasks block.`,
       );
     }
-    if (!description)
+    if (!description) {
       missingMappings.push(`Add a description for task ${id} at tasks.md line ${checkbox.line}.`);
-    if (mapping?.scenarios?.length === 0)
+    }
+    if (mapping?.scenarios?.length === 0) {
       missingMappings.push(`Task ${id} needs at least one scenario in scenarios.`);
-    if (mapping?.checks?.length === 0)
+    }
+    if (mapping?.checks?.length === 0) {
       missingMappings.push(`Task ${id} needs at least one named check in checks.`);
+    }
+
     for (const scenario of mapping?.scenarios ?? []) {
       referencedCapabilities.add(scenarioCapability(scenario, id));
     }
     tasks.set(id, { id, description: description ?? "", checked: checkbox.done, ...mapping });
   }
+
   for (const id of mappings.keys()) {
     if (!tasks.has(id)) {
       missingMappings.push(
@@ -108,7 +133,9 @@ function validatePrerequisites(tasks: readonly IntakeTask[]): void {
   const visited = new Set<string>();
 
   function visit(task: IntakeTask): void {
-    if (visited.has(task.id)) return;
+    if (visited.has(task.id)) {
+      return;
+    }
     visiting.add(task.id);
     for (const prerequisite of task.dependsOn ?? []) {
       const dependency = byId.get(prerequisite);
@@ -128,7 +155,9 @@ function validatePrerequisites(tasks: readonly IntakeTask[]): void {
     visited.add(task.id);
   }
 
-  for (const task of tasks) visit(task);
+  for (const task of tasks) {
+    visit(task);
+  }
 }
 
 export function bindTasks(

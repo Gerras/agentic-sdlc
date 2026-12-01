@@ -10,12 +10,16 @@ const pinnedOpenSpecTasks: { parseLocatedTaskLines(markdown: string): Checkbox[]
 );
 
 function commentStart(line: string, offset: number): number {
-  if (line.indexOf("<!--", offset) === -1) return -1;
+  if (line.indexOf("<!--", offset) === -1) {
+    return -1;
+  }
   // Skip escaped delimiters and code spans with matching backtick runs.
   const tokens = /\\[\\`<]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<!--/g;
   tokens.lastIndex = offset;
   for (const { 0: token, index } of line.matchAll(tokens)) {
-    if (token === "<!--") return index;
+    if (token === "<!--") {
+      return index;
+    }
   }
   return -1;
 }
@@ -27,7 +31,9 @@ function maskCommentLine(line: string, inComment: boolean): [visible: string, in
   while (offset < line.length) {
     if (inComment) {
       const end = line.indexOf("-->", offset);
-      if (end === -1) break;
+      if (end === -1) {
+        break;
+      }
       offset = end + 3;
       inComment = false;
     } else {
@@ -58,15 +64,17 @@ export function readTaskDocument(markdown: string): {
     if (fence !== undefined) {
       lines[index] = "";
       if (marker?.startsWith(fence.marker) && info === "") {
-        if (fence.mappingLines !== undefined)
+        if (fence.mappingLines !== undefined) {
           mappings = parseMappings(fence.mappingLines, fence.line);
+        }
         fence = undefined;
       } else {
         fence.mappingLines?.push(line);
       }
       continue;
     }
-    if (!inComment && marker !== undefined && !(marker.startsWith("`") && info?.includes("`"))) {
+    const invalidBacktickFence = marker?.startsWith("`") && info?.includes("`");
+    if (marker !== undefined && !inComment && !invalidBacktickFence) {
       if (info === "harness-tasks" && mappings !== undefined) {
         throw new Error(
           `Duplicate harness-tasks block at tasks.md line ${index + 1}. Keep one block.`,
