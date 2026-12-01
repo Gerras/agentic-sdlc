@@ -34,12 +34,22 @@ async function optionalPath(root: string, path: string): Promise<string | undefi
 async function optionalFile(
   root: string,
   path: string,
-  boundary = root,
-  includeBytes = true,
+  {
+    boundary = root,
+    includeBytes = true,
+    canonicalSpec = false,
+  }: {
+    boundary?: string;
+    includeBytes?: boolean;
+    canonicalSpec?: boolean;
+  } = {},
 ): Promise<PlanningInput[]> {
   try {
-    const actual = await containedExisting(boundary, join(root, path));
-    if (isCredentialPath(relative(root, actual))) {
+    const candidate = join(root, path);
+    const actual = await containedExisting(boundary, candidate);
+    // A canonical spec is an authored artifact even in a credential-named capability.
+    // Linked files still have their physical target checked against protected paths.
+    if ((!canonicalSpec || actual !== candidate) && isCredentialPath(relative(root, actual))) {
       throw new Error(`OpenSpec input points into a credential path: ${path}`);
     }
     const identity = await lstat(actual);
@@ -60,14 +70,19 @@ async function optionalFile(
 }
 
 async function deltaInputs(root: string, boundary: string, path: string): Promise<PlanningInput[]> {
-  const directory = await optionalPath(boundary, join(root, path));
+  const candidate = join(root, path);
+  const directory = await optionalPath(boundary, candidate);
   if (directory === undefined) {
     return [];
   }
 
+  if (directory !== candidate) {
+    throw new Error(`Cannot freeze a linked OpenSpec directory: ${path}`);
+  }
+
   const inputs: PlanningInput[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.name.startsWith(".") || isCredentialPath(entry.name)) {
+    if (entry.name.startsWith(".")) {
       continue;
     }
     const entryPath = `${path}/${entry.name}`;
@@ -77,10 +92,24 @@ async function deltaInputs(root: string, boundary: string, path: string): Promis
       if (entry.isSymbolicLink()) {
         const target = await optionalPath(boundary, join(root, entryPath));
         if (target === undefined || !(await stat(target)).isFile()) {
-          continue;
+          throw new Error(
+            `Cannot freeze an OpenSpec link to a missing or non-file target: ${entryPath}`,
+          );
         }
       }
-      inputs.push(...(await optionalFile(root, entryPath, boundary, /\.md$/iu.test(entry.name))));
+      const canonicalSpec = entry.name === "spec.md" && directory !== boundary;
+      const includeBytes = /\.md$/iu.test(entry.name);
+      if (!canonicalSpec && isCredentialPath(relative(boundary, join(root, entryPath)))) {
+        if (includeBytes) {
+          throw new Error(`Cannot freeze protected OpenSpec Markdown input: ${entryPath}`);
+        }
+        // Strict skip_specs validation counts the entry but does not need its contents.
+        inputs.push({ path: entryPath, bytes: Buffer.alloc(0) });
+        continue;
+      }
+      inputs.push(
+        ...(await optionalFile(root, entryPath, { boundary, includeBytes, canonicalSpec })),
+      );
     }
   }
   return inputs;
@@ -112,7 +141,7 @@ export async function capturePlanningFiles(
   const changeDocs = (
     await Promise.all(
       [".openspec.yaml", "README.md", "proposal.md", "design.md", "tasks.md"].map((name) =>
-        optionalFile(preparedRoot, `${prefix}/${name}`, changeDir),
+        optionalFile(preparedRoot, `${prefix}/${name}`, { boundary: changeDir }),
       ),
     )
   ).flat();
@@ -136,7 +165,10 @@ export async function capturePlanningFiles(
       : (
           await Promise.all(
             [...capabilities].map((capability) =>
-              optionalFile(specRoot, `specs/${capability}/spec.md`, baselineRoot),
+              optionalFile(specRoot, `specs/${capability}/spec.md`, {
+                boundary: baselineRoot,
+                canonicalSpec: true,
+              }),
             ),
           )
         ).flat();
