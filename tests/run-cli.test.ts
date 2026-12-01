@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { change, stockSchema, writeFixture } from "./fixtures/intake-cli.js";
@@ -153,6 +153,16 @@ test("start and resume reject a ledger moved into the project even through a lin
     mkdirSync(fileAlias);
     symlinkSync(join(inside, "runs.sqlite"), join(fileAlias, "runs.sqlite"));
     invalidPaths.push(fileAlias);
+
+    const danglingAlias = join(dirname(fixture.project), "dangling database");
+    const missing = join(fixture.project, "missing ledger.sqlite");
+    mkdirSync(danglingAlias);
+    symlinkSync(missing, join(danglingAlias, "runs.sqlite"));
+    const invalid = { ...fixture, stateDir: danglingAlias };
+    const missingLedger = /ENOENT.*runs\.sqlite/i;
+    await assert.rejects(startRun(invalid, "inside-project", request), missingLedger);
+    await assert.rejects(resumeRun(invalid, started.runId), missingLedger);
+    assert.equal(existsSync(missing), false);
   }
   for (const stateDir of invalidPaths) {
     const originalFiles = readdirSync(stateDir);
