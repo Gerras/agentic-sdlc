@@ -7,6 +7,10 @@ import { hasCode } from "../intake/paths.js";
 
 export const runDatabaseFilename = "runs.sqlite";
 
+const startAdmissionSqliteBusyTimeoutMs = 0;
+const startAdmissionWaitLimitMs = 60_000;
+const startAdmissionPollIntervalMs = 50;
+
 export function stateDirectory(configured?: string, project?: string) {
   const local =
     process.platform === "win32"
@@ -47,9 +51,12 @@ function assertOutsideProject(directory: string, project: string) {
 // A separate SQLite writer lock serializes that preparation across CLI processes.
 // The OS releases it on exit. Existing run reads and dispatches use the run database.
 export async function admitStart<T>(directory: string, prepare: () => Promise<T>): Promise<T> {
-  const gate = new DatabaseSync(join(directory, "start-admission.sqlite"), { timeout: 0 });
+  // Poll asynchronously so the SQLite busy handler does not block the event loop.
+  const gate = new DatabaseSync(join(directory, "start-admission.sqlite"), {
+    timeout: startAdmissionSqliteBusyTimeoutMs,
+  });
   try {
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + startAdmissionWaitLimitMs;
     for (;;) {
       try {
         gate.exec("BEGIN IMMEDIATE");
@@ -63,7 +70,7 @@ export async function admitStart<T>(directory: string, prepare: () => Promise<T>
             cause: error,
           });
         }
-        await setTimeout(50);
+        await setTimeout(startAdmissionPollIntervalMs);
       }
     }
     return await prepare();

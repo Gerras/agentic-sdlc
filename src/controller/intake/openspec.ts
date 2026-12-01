@@ -3,9 +3,11 @@ import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { bytesPerMebibyte } from "../bytes.js";
 import { containedExisting, hasCode, readOptionalText } from "./paths.js";
 
 const exec = promisify(execFile);
+const openSpecOutputLimitBytes = 16 * bytesPerMebibyte;
 // OpenSpec exports its library entry point from dist/ and its CLI from bin/.
 const cli = fileURLToPath(
   new URL("../bin/openspec.js", import.meta.resolve("@fission-ai/openspec")),
@@ -42,7 +44,7 @@ async function openSpec(
   const { stdout } = await exec(process.execPath, argv, {
     cwd,
     env: { ...process.env, OPENSPEC_TELEMETRY: "0" },
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: openSpecOutputLimitBytes,
     windowsHide: true,
   }).catch((error: unknown) => {
     if (!isRecord(error) || typeof error.code !== "number") {

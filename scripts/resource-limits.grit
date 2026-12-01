@@ -1,0 +1,83 @@
+// Scope the rule to option names for buffers, timeouts, and retry budgets.
+pattern resource_limit_name() {
+  or {
+    r"^[\"'`]?(?:maxBuffer|timeout|highWaterMark|maxAttempts|maxRetries|retries)[\"'`]?$",
+    r"^[\"'`]?max(?:[A-Z][A-Za-z0-9]*)?Bytes[\"'`]?$",
+    r"^[\"'`]?(?:[a-z][A-Za-z0-9]*)?(?:[Ll]imit|[Bb]udget|[Bb]uffer|[Hh]ighWaterMark)Bytes[\"'`]?$",
+    r"^[\"'`]?(?:[a-z][A-Za-z0-9]*)?(?:[Tt]imeout|[Dd]elay|[Ii]nterval|[Bb]ackoff)Ms[\"'`]?$"
+  }
+}
+
+pattern static_resource_limit_key() {
+  or {
+    JsStringLiteralExpression(),
+    JsTemplateExpression(tag=., elements=[JsTemplateChunkElement()])
+  } as $key where { $key <: resource_limit_name() }
+}
+
+pattern resource_limit_key() {
+  or {
+    JsLiteralMemberName() as $name where { $name <: resource_limit_name() },
+    JsComputedMemberName(expression=static_resource_limit_key())
+  }
+}
+
+pattern resource_limit_assignment() {
+  or {
+    JsIdentifierAssignment() as $name where { $name <: resource_limit_name() },
+    JsStaticMemberAssignment(member=resource_limit_name()),
+    JsComputedMemberAssignment(member=static_resource_limit_key()),
+    JsParenthesizedAssignment(assignment=resource_limit_assignment())
+  }
+}
+
+pattern inline_arithmetic() {
+  or {
+    `$left + $right`,
+    `$left - $right`,
+    `$left * $right`,
+    `$left / $right`,
+    `$left % $right`,
+    `$left ** $right`,
+    `$left & $right`,
+    `$left ^ $right`,
+    `$left | $right`,
+    `$left << $right`,
+    `$left >> $right`,
+    `$left >>> $right`
+  }
+}
+
+// Inspect the supplied value and fallback branches. Named declarations, lookups,
+// call arguments, and dynamically computed keys are outside this syntax check.
+pattern report_inline_limit() {
+  or {
+    or {
+      JsNumberLiteralExpression(),
+      JsBigintLiteralExpression(),
+      inline_arithmetic()
+    } as $value where {
+      register_diagnostic(span=$value, message="Use a named value for this resource limit.")
+    },
+    or {
+      `-$argument`,
+      `+$argument`,
+      `~$argument`
+    } where { $argument <: report_inline_limit() },
+    JsParenthesizedExpression(expression=report_inline_limit()),
+    TsAsExpression(expression=report_inline_limit()),
+    TsSatisfiesExpression(expression=report_inline_limit()),
+    TsNonNullAssertionExpression(expression=report_inline_limit()),
+    TsTypeAssertionExpression(expression=report_inline_limit()),
+    any {
+      JsConditionalExpression(consequent=report_inline_limit()),
+      JsConditionalExpression(alternate=report_inline_limit())
+    },
+    JsLogicalExpression(right=report_inline_limit())
+  }
+}
+
+or {
+  JsPropertyObjectMember(name=resource_limit_key(), value=report_inline_limit()),
+  JsAssignmentExpression(left=resource_limit_assignment(), right=report_inline_limit())
+}

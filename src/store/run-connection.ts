@@ -4,7 +4,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { openRunDatabase } from "./run-database.js";
 
 // SQLite can wait up to ten seconds at either end of a write transaction.
-const transactionTimeout = 30_000;
+const transactionTimeoutMs = 30_000;
 const pending = new Map<string, Promise<void>>();
 
 export type RunQueries = Pick<Prisma.TransactionClient, "run" | "initialIntent">;
@@ -55,7 +55,7 @@ export async function openRunConnection(path: string): Promise<RunConnection> {
   // Keep multi-query Prisma relation reads on one SQLite snapshot.
   const transaction = <T>(operation: (db: Prisma.TransactionClient) => Promise<T>) =>
     queueDatabaseOperation(key, () =>
-      client.$transaction(operation, { timeout: transactionTimeout }),
+      client.$transaction(operation, { timeout: transactionTimeoutMs }),
     );
 
   return {

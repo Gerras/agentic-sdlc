@@ -30,6 +30,7 @@ export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./ru
 
 const includeIntent = { intent: true } as const;
 const initialInvocationSuffix = "initial";
+const maxRunIdAllocationAttempts = 16;
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
@@ -41,7 +42,7 @@ async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIde
 }
 
 async function allocateRunId(db: RunQueries, generateUuid: () => string) {
-  for (let attempt = 0; attempt < 16; attempt++) {
+  for (let attempt = 0; attempt < maxRunIdAllocationAttempts; attempt++) {
     const runId = generateUuid();
     if (!uuidV4.test(runId)) {
       throw new Error("Run ID generator must return a lowercase UUIDv4");

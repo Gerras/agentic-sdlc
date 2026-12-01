@@ -19,6 +19,8 @@ import {
   type ReadyIntakeTask,
 } from "./tasks.js";
 
+const newChangeIdMaxCharacters = 200;
+
 export interface IntakeRequest {
   project: string;
   specRoot: string;
@@ -87,9 +89,11 @@ export async function prepareIntake(
   }
   if (
     requirement !== undefined &&
-    (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(change) || change.length > 200)
+    (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(change) || change.length > newChangeIdMaxCharacters)
   ) {
-    throw new Error("A new OpenSpec change ID must be kebab-case and at most 200 characters");
+    throw new Error(
+      `A new OpenSpec change ID must be kebab-case and at most ${newChangeIdMaxCharacters} characters`,
+    );
   }
 
   const project = await realpath(request.project);

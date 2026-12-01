@@ -31,7 +31,10 @@
       }
     }
   },
-  "plugins": [{ "path": "./scripts/contract-literals.grit", "includes": ["src/**/*.ts"] }],
+  "plugins": [
+    { "path": "./scripts/contract-literals.grit", "includes": ["src/**/*.ts"] },
+    { "path": "./scripts/resource-limits.grit", "includes": ["src/**/*.ts"] }
+  ],
   "overrides": [
     {
       "includes": ["src/controller/**", "src/adapters/**"],
