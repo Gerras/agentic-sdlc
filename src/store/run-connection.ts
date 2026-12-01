@@ -61,7 +61,7 @@ export function readOnlyRunConnection<T>(
     if (!lstatSync(path).isFile() || realpathSync(path) !== path) {
       throw new Error("The original ledger is no longer at its recorded location");
     }
-    // A foreign claim can only inspect an existing ledger. It cannot initialize or repair it.
+    // An inspection can only read an existing ledger. It cannot initialize or upgrade it.
     const client = createRunDatabaseClient(path, true);
     try {
       return await client.$transaction(operation, { timeout: transactionTimeoutMs });
@@ -71,12 +71,36 @@ export function readOnlyRunConnection<T>(
   });
 }
 
-export async function openRunConnection(path: string): Promise<RunConnection> {
-  const canonicalPath = canonicalRunDatabasePath(path);
+export function readRunLocation(path: string, runId: string) {
+  return readOnlyRunConnection(path, async (db) => {
+    // Select only v1 columns so a run can be located before any migration.
+    const run = await db.run.findUnique({ where: { runId }, select: { project: true } });
+    if (!run) {
+      throw new Error(`Unknown run ${runId}`);
+    }
+    const ledger = await db.runStore.findUnique({
+      where: { singleton: 1n },
+      select: { ledgerId: true },
+    });
+    if (!ledger) {
+      throw new Error("Run store has no ledger ID");
+    }
+    return { project: run.project, ledgerId: ledger.ledgerId };
+  });
+}
+
+export async function openRunConnection(
+  path: string,
+  expectedLedgerId?: string,
+): Promise<RunConnection> {
+  const canonicalPath = expectedLedgerId === undefined ? canonicalRunDatabasePath(path) : path;
   const key = databaseQueueKey(canonicalPath);
-  const { client: initialClient, ledgerId } = await queueDatabaseOperation(key, () =>
-    openRunDatabase(canonicalPath),
-  );
+  const { client: initialClient, ledgerId } = await queueDatabaseOperation(key, () => {
+    if (expectedLedgerId !== undefined && realpathSync(path) !== path) {
+      throw new Error("Run store ledger location changed before opening");
+    }
+    return openRunDatabase(canonicalPath, expectedLedgerId);
+  });
   let client: typeof initialClient | undefined = initialClient;
   let closed = false;
 

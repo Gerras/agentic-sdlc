@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import type { ChangeIdentity, RunRecord, RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
+import { policyReport } from "./policy-report.js";
 import { claimLedger, retryReportReplacement, withReportGate } from "./report-claim.js";
 
 const runsDirectory = "runs";
@@ -126,6 +127,7 @@ export function publishReports(store: RunStore, run: RunRecord): Promise<void> {
               `Start sequence: ${entry.startSequence}`,
               `Initial fixture dispatch: ${entry.intent.status}`,
               "Delivery verification is pending.",
+              policyReport(entry),
             ].join("\n\n"),
           );
           links.push(`[${entry.runId}](${runsDirectory}/${entry.runId}/${reportFilename})`);

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
+import { RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 
 export const runDatabaseFilename = "runs.sqlite";
@@ -11,12 +12,16 @@ const gateBusyTimeoutMs = 0;
 const gateWaitLimitMs = 60_000;
 const gatePollIntervalMs = 50;
 
-export function stateDirectory(configured?: string, project?: string) {
+function locateStateDirectory(configured?: string) {
   const local =
     process.platform === "win32"
       ? process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
       : process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
-  const directory = resolveDestination(resolve(configured ?? join(local, "agentic-sdlc", "state")));
+  return resolveDestination(resolve(configured ?? join(local, "agentic-sdlc", "state")));
+}
+
+export function stateDirectory(configured?: string, project?: string) {
+  const directory = locateStateDirectory(configured);
   if (project) {
     assertOutsideProject(directory, project);
   }
@@ -54,6 +59,32 @@ export function assertOutsideProject(directory: string, project: string) {
   const path = relative(resolveDestination(resolve(project)), directory);
   if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path)) {
     throw new Error("Select a harness state directory outside the target project");
+  }
+}
+
+export async function openExistingRun(runId: string, configured?: string) {
+  const directory = locateStateDirectory(configured);
+  const databasePath = runDatabasePath(directory);
+  if (!lstatSync(databasePath, { throwIfNoEntry: false })) {
+    throw new Error(`Unknown run ${runId}`);
+  }
+  const { project, ledgerId } = await RunStore.readRunLocation(databasePath, runId);
+  if (realpathSync(directory) !== directory) {
+    throw new Error("Harness state directory changed before opening");
+  }
+  assertOutsideProject(directory, project);
+  assertOutsideProject(dirname(databasePath), project);
+
+  const store = await RunStore.open(databasePath, ledgerId);
+  try {
+    const run = await store.findRun(runId);
+    if (run?.project !== project) {
+      throw new Error(`Run ${runId} changed before opening`);
+    }
+    return { store, run };
+  } catch (error) {
+    await store.close();
+    throw error;
   }
 }
 

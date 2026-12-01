@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
+import { PolicyCli, policyCommand, policyUsage } from "./policy.js";
 
 const Command = { Start: "start", Resume: "resume" } as const;
 const helpOption = { type: "boolean", short: "h" } as const;
@@ -13,12 +14,25 @@ const usage = [
   `agentic-sdlc ${Command.Start} --change <id> [--project <repo>] [--spec-root <openspec-dir>]`,
   "  [--requirement <text>] [--request-key <key>] [--revision <base>] [--workflow delivery] [--state-dir <dir>]",
   `agentic-sdlc ${Command.Resume} --run <uuid> [--state-dir <dir>]`,
+  ...policyUsage,
 ].join("\n");
 
 async function main(argv: string[]) {
   const [command, ...args] = argv;
   if (command !== undefined && args.length === 0 && helpFlags.has(command)) {
     console.log(usage);
+    return;
+  }
+  if (
+    command === PolicyCli.Status ||
+    command === PolicyCli.Observe ||
+    command === PolicyCli.Decide
+  ) {
+    if (args.length === 1 && args[0] !== undefined && helpFlags.has(args[0])) {
+      console.log(usage);
+      return;
+    }
+    console.log(JSON.stringify(await policyCommand(command, args), null, 2));
     return;
   }
   if (command === Command.Resume) {
