@@ -8,10 +8,15 @@ import {
   prospectiveRevision,
   type StartRequest,
 } from "./manifest.js";
-import { checkReportDestination, publishReports, reportPath } from "./reports.js";
+import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary, storedIntake } from "./run-view.js";
 
-async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
+async function prepareRun(
+  store: RunStore,
+  request: StartRequest,
+  identity: StartIdentity,
+  databasePath: string,
+) {
   const existing = await store.lookupStart(identity);
   if (existing) {
     return existing;
@@ -37,17 +42,18 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
-  await checkReportDestination(store, request);
-  const { run } = await store.start({
-    ...identity,
-    project,
-    specRoot,
-    change,
-    intakeJson: JSON.stringify(intake),
-    manifestJson: JSON.stringify(manifest),
-    initialStage: "observe-intake",
+  return withReportAdmission(store, request, databasePath, async () => {
+    const { run } = await store.start({
+      ...identity,
+      project,
+      specRoot,
+      change,
+      intakeJson: JSON.stringify(intake),
+      manifestJson: JSON.stringify(manifest),
+      initialStage: "observe-intake",
+    });
+    return run;
   });
-  return run;
 }
 
 export async function startRun(input: StartRequest, requestKey: string, configuredState?: string) {
@@ -57,11 +63,12 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const store = await RunStore.open(join(directory, "runs.sqlite"));
+  const databasePath = join(directory, "runs.sqlite");
+  const store = await RunStore.open(databasePath);
   try {
     const run =
       (await store.lookupStart(identity)) ??
-      (await admitStart(directory, () => prepareRun(store, request, identity)));
+      (await admitStart(directory, () => prepareRun(store, request, identity, databasePath)));
     try {
       await publishReports(store, run);
     } catch (error) {

@@ -57,6 +57,7 @@ export function snapshotAfterStart(project: string, output: object) {
     run,
     runs,
     join(runs, ".ledger"),
+    join(runs, ".ledger.lock"),
     join(dirname(runs), "verification.md"),
   ]);
   return snapshot(project).filter((entry) => !generated.has(entry.path));
