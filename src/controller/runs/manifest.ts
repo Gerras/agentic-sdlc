@@ -7,6 +7,8 @@ import type { EffectiveScenario } from "../intake/scenarios.js";
 import type { IntakeRequest, IntakeResult } from "../intake/start.js";
 import type { IntakeTask } from "../intake/tasks.js";
 import type { RiskPolicy } from "../policy/routing.js";
+import { deliveryWorkflow } from "../workflow/delivery.js";
+import { type PinnedWorkflow, validateWorkflow } from "../workflow/validate.js";
 import {
   type BaseManifest,
   BaseManifestKind,
@@ -23,12 +25,9 @@ import {
 } from "./manifest-planning.js";
 
 export type StartRequest = IntakeRequest & { revision?: string; workflow?: string };
-
-export const defaultWorkflow = "delivery";
+export { deliveryWorkflowId as defaultWorkflow } from "../workflow/delivery.js";
 
 const startPolicy = Object.freeze({
-  workflow: defaultWorkflow,
-  workflowVersion: 1,
   mode: "deterministic",
   providerCalls: 0,
 } as const);
@@ -51,7 +50,12 @@ export type StartInputManifest = {
   readonly scenarios: readonly EffectiveScenario[];
   readonly tasks: readonly Omit<IntakeTask, "checked">[];
   readonly checkNames: readonly string[];
-  readonly policy: typeof startPolicy & { readonly riskPolicy: RiskPolicy };
+  readonly workflow: PinnedWorkflow;
+  readonly policy: typeof startPolicy & {
+    readonly workflow: string;
+    readonly workflowVersion: number;
+    readonly riskPolicy: RiskPolicy;
+  };
   readonly toolchain: IntakeToolchain;
 };
 
@@ -101,6 +105,7 @@ function makeManifest(
   checkNames: readonly string[],
   riskPolicy: RiskPolicy,
   toolchain: IntakeToolchain,
+  workflow: PinnedWorkflow,
 ): StartInputManifest {
   const planningDigest = digestRecord(files);
   const base = gitBase ?? {
@@ -118,7 +123,13 @@ function makeManifest(
     scenarios: intake.scenarios,
     tasks: intake.tasks.map(({ checked: _progress, ...task }) => task),
     checkNames,
-    policy: { ...startPolicy, riskPolicy },
+    workflow,
+    policy: {
+      ...startPolicy,
+      workflow: workflow.graph.id,
+      workflowVersion: workflow.graph.version,
+      riskPolicy,
+    },
     toolchain,
   } as const;
   return { ...inputs, digest: digestRecord(inputs) };
@@ -138,6 +149,7 @@ export async function prospectiveRevision(
 
 export async function captureStartInputs(
   request: SelectedChange,
+  workflow = validateWorkflow(deliveryWorkflow),
 ): Promise<{ intake: IntakeResult; manifest: StartInputManifest }> {
   const target = { project: request.project, specRoot: request.specRoot, change: request.change };
   const [gitBase, planning, toolchain] = await Promise.all([
@@ -176,6 +188,7 @@ export async function captureStartInputs(
       checkNames,
       riskPolicy,
       toolchain,
+      workflow,
     ),
   };
 }
