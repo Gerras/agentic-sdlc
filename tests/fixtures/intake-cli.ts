@@ -7,9 +7,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { TestContext } from "node:test";
@@ -21,7 +21,8 @@ export const stockSchema = "schema: spec-driven\n";
 
 export function createProject(context: TestContext) {
   const fixture = mkdtempSync(join(tmpdir(), "agentic-sdlc-intake-"));
-  context.after(() => rmSync(fixture, { recursive: true, force: true }));
+  // An early intake rejection can briefly leave Git holding the project cwd on Windows.
+  context.after(() => rm(fixture, { recursive: true, force: true, maxRetries: 5 }));
   const project = join(fixture, "project with spaces");
   mkdirSync(project);
   return realpathSync(project);
@@ -47,10 +48,41 @@ export function snapshot(root: string) {
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
-export function startCommand(project: string, args: string[], selectedChange = change) {
+export function snapshotAfterStart(project: string, output: object) {
+  assert.ok("reportPath" in output && typeof output.reportPath === "string");
+  const report = relative(project, output.reportPath);
+  const run = dirname(report);
+  const runs = dirname(run);
+  const generated = new Set([
+    report,
+    run,
+    runs,
+    join(runs, ".ledger"),
+    join(runs, ".ledger.lock"),
+    join(dirname(runs), "verification.md"),
+  ]);
+  return snapshot(project).filter((entry) => !generated.has(entry.path));
+}
+
+export function startCommand(
+  project: string,
+  args: string[],
+  selectedChange = change,
+  stateDir = join(dirname(project), "harness state"),
+) {
   return [
     process.execPath,
-    [cli, "start", "--project", project, "--change", selectedChange, ...args],
+    [
+      cli,
+      "start",
+      "--project",
+      project,
+      "--change",
+      selectedChange,
+      "--state-dir",
+      stateDir,
+      ...args,
+    ],
     { cwd: dirname(project), encoding: "utf8", timeout: 30_000 },
   ] as const;
 }

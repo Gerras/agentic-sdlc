@@ -1,0 +1,110 @@
+import type { InitialIntent, Prisma } from "../generated/prisma/client.js";
+
+export interface ChangeIdentity {
+  readonly specRoot: string;
+  readonly change: string;
+}
+
+export interface StartIdentity {
+  readonly requestKey: string;
+  readonly fingerprint: string;
+}
+
+export interface StartRecord extends ChangeIdentity, StartIdentity {
+  readonly project: string;
+  readonly intakeJson: string;
+  readonly manifestJson: string;
+  readonly initialStage: string;
+}
+
+export interface RunOwner {
+  readonly ownerId: string;
+  readonly ownerPid: number;
+}
+
+export interface RunLease extends RunOwner {
+  readonly runId: string;
+  readonly generation: number;
+}
+
+export function sameLease(current: RunLease, expected: RunLease | undefined): boolean {
+  return (
+    current.runId === expected?.runId &&
+    current.ownerId === expected.ownerId &&
+    current.ownerPid === expected.ownerPid &&
+    current.generation === expected.generation
+  );
+}
+
+export interface IntentCompletion {
+  readonly status: "succeeded" | "invalid_output" | "failed";
+  readonly resultJson: string;
+}
+
+export type RunIntent = {
+  readonly invocationId: string;
+  readonly stage: string;
+} & (IntentCompletion | { readonly status: "pending"; readonly resultJson: null });
+
+export interface RunRecord extends ChangeIdentity {
+  readonly runId: string;
+  readonly startSequence: number;
+  readonly project: string;
+  readonly intakeJson: string;
+  readonly manifestJson: string;
+  readonly intent: RunIntent;
+  readonly lease: RunLease | null;
+}
+
+type RunRow = Prisma.RunGetPayload<{ include: { intent: true } }>;
+
+export function readRunInteger(value: bigint | null, column: string): number {
+  const integer = Number(value);
+  if (value === null || !Number.isSafeInteger(integer)) {
+    throw new Error(`Expected a safe integer in run store column ${column}`);
+  }
+  return integer;
+}
+
+function readIntent({ invocationId, stage, status, resultJson }: InitialIntent): RunIntent {
+  switch (status) {
+    case "pending":
+      return { invocationId, stage, status, resultJson: null };
+    case "succeeded":
+    case "invalid_output":
+    case "failed":
+      if (resultJson === null) {
+        throw new Error("Expected a result for a completed dispatch intent");
+      }
+      return { invocationId, stage, status, resultJson };
+    default:
+      throw new Error(`Unknown stored dispatch intent status: ${status satisfies never}`);
+  }
+}
+
+export function readRun(row: RunRow): RunRecord {
+  const { runId, project, specRoot, changeId, intakeJson, manifestJson, intent, ownerId } = row;
+  if (intent === null) {
+    throw new Error(`No initial dispatch intent for run ${runId}`);
+  }
+
+  return {
+    runId,
+    startSequence: readRunInteger(row.startSequence, "start_sequence"),
+    project,
+    specRoot,
+    change: changeId,
+    intakeJson,
+    manifestJson,
+    intent: readIntent(intent),
+    lease:
+      ownerId === null
+        ? null
+        : {
+            runId,
+            ownerId,
+            ownerPid: readRunInteger(row.ownerPid, "owner_pid"),
+            generation: readRunInteger(row.generation, "generation"),
+          },
+  };
+}

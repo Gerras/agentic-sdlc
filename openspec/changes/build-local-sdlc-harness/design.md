@@ -72,7 +72,7 @@ node --run start -- --project ../shop --change fix-export
 node --run start -- --project ../shop --spec-root backend/openspec --change add-export --requirement "Preserve zero when exporting a stored quantity."
 ```
 
-`--spec-root` defaults to `openspec` and resolves relative to the selected project. An absolute path can select a root inside that project. Existing-change intake preserves the project files. A new change is prepared in a temporary directory with OpenSpec 2.2.0 and published as a complete directory. Starting again with the same change ID and a new requirement reports a conflict.
+`--spec-root` defaults to `openspec` and resolves relative to the selected project. An absolute path can select a root inside that project. Existing-change intake preserves authored files. A new change is prepared with OpenSpec 2.2.0 and published as a complete directory. Its `.harness-start` receipt identifies the original creation inputs so a repeated request can use the existing change. A different requirement for that change ID reports a conflict.
 
 Keep task descriptions and stable IDs in the ordinary OpenSpec checkboxes. Add one fenced `harness-tasks` JSON block in the change's `tasks.md` to bind those IDs to the inputs the controller needs. This example binds the checkbox `- [ ] 1.1 Preserve zero` to a scenario and a named check.
 
@@ -91,7 +91,22 @@ Declare the project's available check names in `<spec-root>/harness.json`, for e
 
 The JSON result names the selected project, root and change. `planning_required` lists missing artifacts or mappings and offers zero tasks for dispatch. A required proposal or design containing only whitespace counts as missing. Intake ignores task checkboxes and mappings inside HTML comments. Task references must identify a declared `#### Scenario:` under its owning requirement. A bad reference or dependency cycle fails with the task ID.
 
-Before returning `ready`, intake runs the pinned OpenSpec change validator in strict mode. A mapped scenario needs a WHEN or GIVEN trigger and a THEN outcome, including when its text comes from the baseline. The `ready` result gives the scheduler complete task mappings and lists unchecked tasks with no prerequisites in `initialTaskIds`. A checked box alone cannot release a dependent task. This command covers intake in task 1.1. Durable run IDs, reports and initial dispatch belong to task 1.2.
+Before returning `ready`, intake runs the pinned OpenSpec change validator in strict mode. A mapped scenario needs a WHEN or GIVEN trigger and a THEN outcome, including when its text comes from the baseline. The `ready` result gives the scheduler complete task mappings and lists unchecked tasks with no prerequisites in `initialTaskIds`. A checked box alone cannot release a dependent task.
+
+#### Start and resume a deterministic run
+
+After `node --run build`, a caller can keep a request key before submission, replay the same command after a lost reply, and resume by the returned UUID. Each deliberate new start uses a fresh key. When the caller omits the key, the CLI generates one and prints it to standard error before submitting the request.
+
+```sh
+node dist/cli/index.js start --project ../shop --change fix-export --request-key export-attempt-1
+node dist/cli/index.js resume --run <returned-uuid>
+```
+
+`start` returns the intake, UUID, report path, base revision, manifest digest and pending invocation ID. `resume` runs the deterministic intake fixture against that saved input. Its success records what the fixture observed. Delivery acceptance still requires the candidate and independent verification gates. An interrupted fixture remains pending. The local controller holds an OS-released SQLite lock for each run from ownership acquisition through dispatch and result commit. When a new controller acquires that lock, it can replace a previous owner that used the same protocol even if its PID now belongs to another process. A legacy owner without a lock can be replaced only when its PID is gone. The persisted generation still fences late results.
+
+The default state directory is under the user's local application data on Windows or XDG state directory on Linux. Pass the same `--state-dir <directory>` outside the target project to both commands when selecting another location. Both commands check the canonical state directory and database against the target project and reject dangling database links. Resume uses the stored project before acquiring ownership or dispatching. SQLite stores the run and its initial dispatch in one transaction. A separate local SQLite writer lock serializes fresh-start preparation across processes. A matching committed request can replay immediately. The change's `runs/.ledger` binds its reports to the original local store, including during index recovery. Initial publication uses a hard link within the change directory to create a complete file exclusively. Subsequent report updates use an atomic rename on that filesystem.
+
+The initial manifest pins the selected planning files, effective scenarios and tasks, named checks, fixture policy and intake toolchain. Its digest covers the exact intake snapshot, including the task IDs offered to the fixture. The base digest excludes generated reports and task progress. For a project rooted at a Git worktree with a commit, the manifest records HEAD and the tracked working-tree changes in scope by digest. For a project without that base, `baseRevision` identifies the selected planning files. Future worker materialization must verify source bytes against the pinned base before using them. Supply `--revision` to require a particular base revision and `--workflow delivery` to select the built-in workflow explicitly.
 
 ### Stage contracts and handoffs
 
@@ -162,6 +177,14 @@ An ownership check cannot stop a filesystem write that already began. Revoke A's
 
 #### Run store
 
+Use Prisma ORM 7 as the typed data-access layer over the local SQLite ledger. Map the Prisma models to the existing v1 tables and columns. The controller awaits `RunStore` methods. The store uses generated queries for request deduplication, history, lease acquisition and result acceptance. Store large SQLite integers without narrowing them to 32 bits. Keep the existing safe-integer checks at the JavaScript boundary.
+
+Keep database-enforced uniqueness, foreign keys, strict tables and check constraints. Open existing ledgers in place and preserve their ledger IDs. Use versioned SQL where SQLite-specific schema features require it. The separate start-admission file coordinates filesystem preparation through a native SQLite lock. Qualify write serialization on the selected Prisma adapter before dispatch and report publication. The cost of type checking queries and managing schema evolution is an extra dependency, generated-client build step and client startup work. Measure fresh-process and warm-operation latency on the same fixture and machine. [Prisma 7 SQLite connector](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/sqlite) · [Prisma release status](https://www.prisma.io/docs/orm/release-status)
+
+The pinned adapter opens deferred transactions. At the start of a write transaction, update the ledger singleton to its existing value and verify one matching row. This acquires SQLite's writer lock before reading the lease, allocating a run or publishing reports. Read related runs and intents in the same transaction so both come from one snapshot. Within one Node process, queue operations by canonical database path because a native busy wait would otherwise block the event loop that holds the other connection's transaction.
+
+Use the adapter's pinned `better-sqlite3` driver for ledger bootstrap as well. Both connections then share the library's POSIX file-lock bookkeeping. Exercise lock contention from a separate process to match concurrent CLI invocations. [SQLite file-locking guidance](https://sqlite.org/howtocorrupt.html#multiple_copies_of_sqlite_linked_into_the_same_application)
+
 Use a small local SQLite store under the developer's application-data directory. Keep large logs and patches as files keyed by digest. Transactions, a single active writer per change, and uniqueness of attempt IDs are worth the dependency even for a sequential worker. A hand-edited status file would need its own solution for torn writes, repeated starts and two processes racing on resume. The store can rebuild human-readable projections. It can never reconstruct missing test evidence from checked boxes.
 
 | Record | Minimum contract |
@@ -181,7 +204,9 @@ In one SQLite transaction insert the unique request key, fingerprint, new lowerc
 
 Inside the owning OpenSpec change, `runs/<runId>/verification.md` is the stable report for that run. Initialize it with the UUID and starting status, then update it from that run's committed records. The change's top-level `verification.md` is an index with a **Latest run** link and a history of relative report links, ordered by committed start sequence. A paused, failed or in-progress run is also eligible to be latest. Finishing or resuming an older run preserves that ordering. Relative links continue to work when the whole change is archived.
 
-Publish the run report before publishing its index entry. Under the change's writer lease, render the index from current committed state and atomically replace each generated file. After interruption, regenerate any missing report before rebuilding the index. Keep both reports and the index outside the candidate fingerprint.
+Serialize first-start report claims and report publication with a per-change SQLite lock that the OS releases when a process exits. A provisional claim identifies the original ledger until the first start commits. Under that lock, another state directory may replace a provisional claim only after a read-only check of the matching ledger proves it has no committed run for this change. The Prisma store reads the ledger ID and run existence from one snapshot at the recorded canonical path. That connection cannot create or update the ledger. Preserve a committed claim or a claim whose original ledger cannot be verified. Publication atomically replaces the provisional claim with a ledger ID. Retry transient Windows sharing errors briefly while retaining the per-change lock. Recheck the previous claim bytes before each attempt and preserve a changed or missing marker. Keep the provisional locator and lock out of reports, candidate fingerprints and portable evidence.
+
+Publish the run report before publishing its index entry. Under the change's writer lease and a database write transaction, read the committed run history and atomically replace each generated file. On a transient Windows sharing error, release the transaction before waiting and read fresh history in the next attempt. Check the previously observed report owner and contents before replacing a file. After interruption, regenerate any missing report before rebuilding the index. Keep both reports and the index outside the candidate fingerprint.
 
 As soon as the first shareable attachment is published, trace a private synthetic diagnostic marker through the shareable report, linked attachments and available export surfaces. Include a public control in the attachment so an empty export fails. Repeat across all attachments, logs and session exports in the unpacked portable bundle at release qualification. The report identifies omissions, and missing required evidence keeps its recorded gate disposition.
 
