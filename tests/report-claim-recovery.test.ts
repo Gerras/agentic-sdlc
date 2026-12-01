@@ -9,6 +9,7 @@ import { seedExisting, tasksDocument } from "./fixtures/intake-export.js";
 import { createRunFixture, runRows, startRun } from "./fixtures/run-cli.js";
 
 const foreignHistory = /another (?:run )?history|another history or author/i;
+const request = ["--requirement", "Preserve blank cells and stored zero values."];
 
 function startWithFault(
   context: TestContext,
@@ -17,11 +18,11 @@ function startWithFault(
     | "stop-before-commit"
     | "stop-after-commit"
     | "retry-promotion"
-    | "foreign-during-promotion",
+    | "foreign-during-promotion"
+    | "retry-report",
+  original = createRunFixture(context),
 ) {
-  const original = createRunFixture(context);
   const alternate = { ...original, stateDir: join(dirname(original.stateDir), "alternate state") };
-  const request = ["--requirement", "Preserve blank cells and stored zero values."];
   writeFixture(original.specRoot, { "config.yaml": stockSchema });
   const [, [cli, ...args], { cwd, timeout }] = startCommand(
     original.project,
@@ -112,7 +113,7 @@ test("report claim promotion tolerates transient Windows sharing failures", asyn
   const [code] = await fixture.closed;
   const errors = fixture.error();
   assert.equal(code, 0, errors);
-  const injected = [...errors.matchAll(/Injected Windows report claim sharing failure/g)];
+  const injected = [...errors.matchAll(/Injected Windows sharing failure replacing \.ledger/g)];
   assert.equal(injected.length, process.platform === "win32" ? 2 : 0);
   const claim = readFileSync(join(fixture.original.changeRoot, "runs", ".ledger"), "utf8");
   assert.match(claim, /^[\da-f-]{36}\n$/);
@@ -137,6 +138,27 @@ test("claim promotion preserves a foreign marker that appears during a Windows r
   assertUnpublished(fixture.original);
   const marker = readFileSync(join(fixture.original.changeRoot, "runs", ".ledger"), "utf8");
   assert.equal(marker, "3e289c58-73c9-4fe3-a59e-59d95d7855aa\n");
+});
+
+test("verification index replacement tolerates transient Windows sharing failures", async (t) => {
+  const original = createRunFixture(t);
+  writeFixture(original.specRoot, { "config.yaml": stockSchema });
+  const first = await startRun(original, "first", request);
+  const fixture = startWithFault(t, "retry-report", original);
+  const [code] = await fixture.closed;
+  const errors = fixture.error();
+  assert.equal(code, 0, errors);
+  const injected = [
+    ...errors.matchAll(/Injected Windows sharing failure replacing verification\.md/g),
+  ];
+  assert.equal(injected.length, process.platform === "win32" ? 2 : 0);
+
+  const [, latest] = runRows(original);
+  assert.ok(typeof latest?.run_id === "string");
+  const index = readFileSync(join(original.changeRoot, "verification.md"), "utf8");
+  assert.ok(index.includes(`**Latest run** [${latest.run_id}]`));
+  assert.ok(index.includes(`[${first.runId}](runs/${first.runId}/verification.md)`));
+  assert.ok(existsSync(first.reportPath));
 });
 
 test("different ledgers racing to start the same change commit only one run", async (t) => {
