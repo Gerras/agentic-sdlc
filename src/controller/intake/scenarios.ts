@@ -1,6 +1,12 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { containedExisting, hasCode, isCapabilitySegment, readOptionalText } from "./paths.js";
+import {
+  containedExisting,
+  hasCode,
+  isActiveChangeId,
+  isCapabilitySegment,
+  readOptionalText,
+} from "./paths.js";
 
 export type EffectiveScenario = {
   id: string;
@@ -155,7 +161,7 @@ export async function resolveScenarios(
   change: string,
   additionalCapabilities: ReadonlySet<string> = new Set(),
 ): Promise<EffectiveScenario[]> {
-  if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
+  if (!isActiveChangeId(change)) {
     throw new Error(`Invalid active OpenSpec change '${change}'`);
   }
   const root = await containedExisting(specRoot, specRoot);

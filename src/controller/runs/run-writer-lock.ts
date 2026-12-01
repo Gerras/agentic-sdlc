@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { RunLease } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 
+const writerLockBusyTimeoutMs = 0;
 // An owner with this prefix keeps its per-run lock open through dispatch and completion.
 const lockOwnerPrefix = "sqlite-writer:";
 
@@ -12,7 +13,9 @@ export function localRunOwner() {
 
 export function lockRunWriter(databasePath: string, runId: string): DatabaseSync | undefined {
   const digest = createHash("sha256").update(runId).digest("hex");
-  const lock = new DatabaseSync(`${databasePath}.${digest}.writer-lock`, { timeout: 0 });
+  const lock = new DatabaseSync(`${databasePath}.${digest}.writer-lock`, {
+    timeout: writerLockBusyTimeoutMs,
+  });
   try {
     lock.exec("BEGIN IMMEDIATE");
     return lock;

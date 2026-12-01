@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { createFixtureRoleAdapter } from "../src/adapters/fixture-role-adapter.js";
+import { createFixtureRoleAdapter, FixtureBehavior } from "../src/adapters/fixture-role-adapter.js";
 import { resumeRun } from "../src/controller/runs/resume-run.js";
 import { stockSchema, writeFixture } from "./fixtures/intake-cli.js";
 import { createRunFixture, resumeRun as resumeCli, runRows, startRun } from "./fixtures/run-cli.js";
@@ -62,14 +62,14 @@ test("an interrupted fixture remains pending and a malformed reply ends that int
   const interrupted = await resumeRun(
     started.runId,
     fixture.stateDir,
-    createFixtureRoleAdapter("interrupted"),
+    createFixtureRoleAdapter(FixtureBehavior.Interrupted),
   );
   assert.equal(interrupted.dispatchStatus, "pending");
   assert.equal(interrupted.transition, "interrupted");
   const invalid = await resumeRun(
     started.runId,
     fixture.stateDir,
-    createFixtureRoleAdapter("invalid_output"),
+    createFixtureRoleAdapter(FixtureBehavior.InvalidOutput),
   );
   assert.equal(invalid.transition, "committed");
   assert.equal(invalid.dispatchStatus, "invalid_output");

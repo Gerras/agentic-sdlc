@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFixtureRoleAdapter } from "../src/adapters/fixture-role-adapter.js";
+import { createFixtureRoleAdapter, FixtureBehavior } from "../src/adapters/fixture-role-adapter.js";
 import {
   type IntakeObservation,
   type IntakeRoleInvocation,
@@ -53,11 +53,11 @@ test("fixture reports observed intake without treating readiness as feature veri
 
 test("fixture's malformed result and interrupted result stay distinct", async () => {
   assert.deepEqual(
-    await runIntakeRoleAdapter(createFixtureRoleAdapter("invalid_output"), invocation),
+    await runIntakeRoleAdapter(createFixtureRoleAdapter(FixtureBehavior.InvalidOutput), invocation),
     { kind: "invalid_output" },
   );
   assert.deepEqual(
-    await runIntakeRoleAdapter(createFixtureRoleAdapter("interrupted"), invocation),
+    await runIntakeRoleAdapter(createFixtureRoleAdapter(FixtureBehavior.Interrupted), invocation),
     { kind: "interrupted" },
   );
 });

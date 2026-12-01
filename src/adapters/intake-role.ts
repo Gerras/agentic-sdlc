@@ -1,14 +1,19 @@
+import type { IntakeStatus } from "../controller/intake/intake-status.js";
 import {
   hasRoleFields,
   isRoleRecord,
   type RoleAdapter,
   type RoleAttemptIdentity,
   type RoleContract,
+  RoleOutcomeKind,
   runRoleAdapter,
 } from "./role-adapter.js";
 
+export const intakeStage = "observe-intake";
+const intakeObserverRole = "intake-observer";
+
 export type IntakeObservation = Readonly<{
-  status: "planning_required" | "ready";
+  status: IntakeStatus;
   initialTaskIds: readonly string[];
 }>;
 
@@ -50,13 +55,15 @@ export async function runIntakeRoleAdapter(
     adapter,
     {
       ...identity,
-      stage: "observe-intake",
-      role: "intake-observer",
+      stage: intakeStage,
+      role: intakeObserverRole,
       scope: { allowedTools: [], writePaths: [] },
       input: intake,
     },
     intakeContract,
     signal,
   );
-  return result.kind === "succeeded" ? { kind: result.kind, observation: result.output } : result;
+  return result.kind === RoleOutcomeKind.Succeeded
+    ? { kind: result.kind, observation: result.output }
+    : result;
 }

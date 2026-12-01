@@ -2,10 +2,13 @@ import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { bytesPerMebibyte } from "../bytes.js";
 import { hasCode } from "../intake/paths.js";
 import { digestRecord } from "./manifest-digest.js";
-import { isCredentialPath, workingInput } from "./manifest-files.js";
+import { isCredentialPath, type WorkingInput, workingInput } from "./manifest-files.js";
 import type { SelectedChange } from "./manifest-planning.js";
+
+export type { WorkingInput } from "./manifest-files.js";
 
 type BaseIdentity = {
   readonly revision: string;
@@ -18,24 +21,21 @@ export type TrackedInput = {
   readonly object: string;
 };
 
-export type WorkingInput =
-  | { readonly path: string; readonly change: "deleted" }
-  | {
-      readonly path: string;
-      readonly change: "present";
-      readonly mode: string;
-      readonly digest: string;
-    };
+export const BaseManifestKind = {
+  Git: "git",
+  PlanningFiles: "planning-files",
+} as const;
 
 export type BaseManifest =
   | (BaseIdentity & {
-      readonly kind: "git";
+      readonly kind: typeof BaseManifestKind.Git;
       readonly tree: string;
       readonly trackedChanges: readonly WorkingInput[];
     })
-  | (BaseIdentity & { readonly kind: "planning-files" });
+  | (BaseIdentity & { readonly kind: typeof BaseManifestKind.PlanningFiles });
 
 const exec = promisify(execFile);
+const gitOutputLimitBytes = 64 * bytesPerMebibyte;
 const gitEnv: NodeJS.ProcessEnv = {
   ...process.env,
   GIT_OPTIONAL_LOCKS: "0",
@@ -57,7 +57,7 @@ async function git(project: string, args: string[]): Promise<string> {
   const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", ...args], {
     cwd: project,
     env: gitEnv,
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: gitOutputLimitBytes,
     windowsHide: true,
   });
   return stdout;
@@ -161,7 +161,7 @@ export async function captureGitBase({
   }
 
   return {
-    kind: "git",
+    kind: BaseManifestKind.Git,
     revision,
     tree: rawTree.trim(),
     digest: digestRecord({ baseline, trackedChanges }),

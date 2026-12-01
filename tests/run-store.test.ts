@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { RequestConflictError, RunStore, type StartRecord } from "../src/store/run-store.js";
+import {
+  AcquireOutcomeKind,
+  RequestConflictError,
+  RunStore,
+  StartOutcomeKind,
+  type StartRecord,
+} from "../src/store/run-store.js";
 
 const input: StartRecord = {
   requestKey: "retained-key",
@@ -153,9 +159,9 @@ test("releasing an interrupted fixture preserves the initial intent under the sa
 test("concurrent clients through directory aliases agree on the start and writer", async (t) => {
   const { left, right } = await openStores(t, { useAlias: true });
   const starts = await Promise.all([left.start(input), right.start(input)]);
-  const created = starts.find(({ kind }) => kind === "created");
+  const created = starts.find(({ kind }) => kind === StartOutcomeKind.Created);
   assert.ok(created);
-  assert.deepEqual(starts.find(({ kind }) => kind === "replayed")?.run, created.run);
+  assert.deepEqual(starts.find(({ kind }) => kind === StartOutcomeKind.Replayed)?.run, created.run);
   assert.deepEqual(await left.listRuns(input), [created.run]);
 
   const { runId } = created.run;
@@ -163,8 +169,11 @@ test("concurrent clients through directory aliases agree on the start and writer
     left.acquire(runId, { ownerId: "alice", ownerPid: 123 }),
     right.acquire(runId, { ownerId: "bob", ownerPid: 456 }),
   ]);
-  const acquired = claims.find((claim) => claim.kind === "acquired");
+  const acquired = claims.find((claim) => claim.kind === AcquireOutcomeKind.Acquired);
   assert.ok(acquired);
-  assert.deepEqual(claims.find((claim) => claim.kind === "busy")?.lease, acquired.lease);
+  assert.deepEqual(
+    claims.find((claim) => claim.kind === AcquireOutcomeKind.Busy)?.lease,
+    acquired.lease,
+  );
   assert.equal(acquired.lease.generation, 1);
 });

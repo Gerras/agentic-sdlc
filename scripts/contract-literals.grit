@@ -1,0 +1,93 @@
+// Scope the rule to named contract slots. Canonical catalogs can use descriptive member names.
+pattern contract_name() {
+  r"^[\"']?(?:action|behavior|command|dispatchStatus|initialStage|kind|nodeId|outcome|role(?:Id)?|stage(?:Id)?|status|transition|workflow(?:Id)?)[\"']?$"
+}
+
+// Match standalone aliases such as RolloutStatus by their PascalCase suffix.
+pattern contract_type_name() {
+  r"^(?:[A-Z][A-Za-z0-9]*)?(?:Action|Behavior|Command|Kind|Outcome|Role|Stage|Status|Transition|Workflow)(?:Id)?$"
+}
+
+pattern contract_binding() { JsIdentifierBinding() as $name where { $name <: contract_name() } }
+
+pattern contract_key() {
+  or {
+    JsLiteralMemberName() as $name where { $name <: contract_name() },
+    JsComputedMemberName(expression=contract_string_key())
+  }
+}
+
+pattern contract_string_key() {
+  JsStringLiteralExpression() as $key where { $key <: contract_name() }
+}
+
+pattern contract_reference() {
+  or {
+    JsIdentifierExpression(name=contract_name()),
+    JsStaticMemberExpression(member=contract_name()),
+    JsComputedMemberExpression(member=contract_string_key()),
+    JsParenthesizedExpression(expression=contract_reference())
+  }
+}
+
+pattern contract_assignment() {
+  or {
+    JsIdentifierAssignment() as $name where { $name <: contract_name() },
+    JsStaticMemberAssignment(member=contract_name()),
+    JsComputedMemberAssignment(member=contract_string_key()),
+    JsParenthesizedAssignment(assignment=contract_assignment())
+  }
+}
+
+pattern report_value() {
+  or {
+    or {
+      JsStringLiteralExpression(),
+      JsTemplateExpression(tag=., elements=[]),
+      JsTemplateExpression(tag=., elements=[JsTemplateChunkElement()])
+    } as $value where {
+      register_diagnostic(span=$value, message="Use a harness contract constant.")
+    },
+    any {
+      JsConditionalExpression(consequent=report_value()),
+      JsConditionalExpression(alternate=report_value())
+    },
+    any {
+      JsLogicalExpression(left=report_value()),
+      JsLogicalExpression(right=report_value())
+    },
+    JsParenthesizedExpression(expression=report_value()),
+    TsAsExpression(expression=report_value()),
+    TsSatisfiesExpression(expression=report_value())
+  }
+}
+
+pattern report_type() {
+  or {
+    TsStringLiteralType() as $type where {
+      register_diagnostic(span=$type, message="Derive the type from a harness contract constant.")
+    },
+    TsUnionType(types=some report_type()),
+    TsParenthesizedType(ty=report_type())
+  }
+}
+
+or {
+  JsPropertyObjectMember(name=contract_key(), value=report_value()),
+  JsAssignmentExpression(left=contract_assignment(), right=report_value()),
+  JsVariableDeclarator(id=contract_binding(), initializer=JsInitializerClause(expression=report_value())),
+  or {
+    `$left === $right`,
+    `$left !== $right`,
+    `$left == $right`,
+    `$left != $right`
+  } where {
+    or {
+      and { $left <: contract_reference(), $right <: report_value() },
+      and { $right <: contract_reference(), $left <: report_value() }
+    }
+  },
+  JsSwitchStatement(discriminant=contract_reference(), cases=some JsCaseClause(test=report_value())),
+  TsPropertySignatureTypeMember(name=contract_key(), type_annotation=TsTypeAnnotation(ty=report_type())),
+  TsTypeAliasDeclaration(binding_identifier=contract_type_name(), ty=report_type())
+}

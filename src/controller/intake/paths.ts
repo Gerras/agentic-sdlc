@@ -1,6 +1,8 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 
+const archiveDirectory = "archive";
+
 export function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
@@ -9,6 +11,10 @@ export function isCapabilitySegment(value: string): boolean {
   return (
     value.length > 0 && !value.startsWith(".") && !/[\\/:]/u.test(value) && !value.includes("\0")
   );
+}
+
+export function isActiveChangeId(value: string): boolean {
+  return isCapabilitySegment(value) && value.toLowerCase() !== archiveDirectory;
 }
 
 /** Both inputs are absolute. The root is the canonical directory selected for this operation. */

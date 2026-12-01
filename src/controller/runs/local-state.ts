@@ -5,6 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import { hasCode } from "../intake/paths.js";
 
+export const runDatabaseFilename = "runs.sqlite";
+
+const gateBusyTimeoutMs = 0;
+const gateWaitLimitMs = 60_000;
+const gatePollIntervalMs = 50;
+
 export function stateDirectory(configured?: string, project?: string) {
   const local =
     process.platform === "win32"
@@ -35,7 +41,7 @@ function resolveDestination(path: string): string {
 }
 
 export function runDatabasePath(directory: string, project?: string): string {
-  const filename = join(directory, "runs.sqlite");
+  const filename = join(directory, runDatabaseFilename);
   // An existing dangling link must fail before SQLite can create its missing destination.
   const path = lstatSync(filename, { throwIfNoEntry: false }) ? realpathSync(filename) : filename;
   if (project !== undefined) {
@@ -67,9 +73,9 @@ export async function withSqliteGate<T>(
   busyMessage: string,
   prepare: () => T | Promise<T>,
 ): Promise<T> {
-  const gate = new DatabaseSync(path, { timeout: 0 });
+  const gate = new DatabaseSync(path, { timeout: gateBusyTimeoutMs });
   try {
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + gateWaitLimitMs;
     for (;;) {
       try {
         gate.exec("BEGIN IMMEDIATE");
@@ -83,7 +89,7 @@ export async function withSqliteGate<T>(
             cause: error,
           });
         }
-        await setTimeout(50);
+        await setTimeout(gatePollIntervalMs);
       }
     }
     return await prepare();

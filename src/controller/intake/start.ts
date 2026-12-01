@@ -1,13 +1,15 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { IntakeStatus } from "./intake-status.js";
 import {
   createRequirement,
   incompleteArtifacts,
   isRecord,
+  OpenSpecArtifact,
   requireStockSchema,
   validateReadyChange,
 } from "./openspec.js";
-import { containedExisting, isCapabilitySegment, readOptionalText } from "./paths.js";
+import { containedExisting, isActiveChangeId, readOptionalText } from "./paths.js";
 import { type EffectiveScenario, resolveScenarios, validateScenarioSteps } from "./scenarios.js";
 import {
   bindTasks,
@@ -16,6 +18,8 @@ import {
   parseTaskPlan,
   type ReadyIntakeTask,
 } from "./tasks.js";
+
+const newChangeIdMaxCharacters = 200;
 
 export interface IntakeRequest {
   project: string;
@@ -34,13 +38,13 @@ type IntakeContext = {
 export type IntakeResult = IntakeContext &
   (
     | {
-        readonly status: "ready";
+        readonly status: typeof IntakeStatus.Ready;
         readonly tasks: readonly ReadyIntakeTask[];
         readonly planning: readonly [];
         readonly initialTaskIds: readonly string[];
       }
     | {
-        readonly status: "planning_required";
+        readonly status: typeof IntakeStatus.PlanningRequired;
         readonly tasks: readonly IntakeTask[];
         readonly planning: readonly string[];
         readonly initialTaskIds: readonly [];
@@ -77,7 +81,7 @@ export async function prepareIntake(
   inspectPrepared?: (specRoot: string) => Promise<void>,
 ) {
   const { change, requirement } = request;
-  if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
+  if (!isActiveChangeId(change)) {
     throw new Error("Expected the name of an active OpenSpec change");
   }
   if (requirement !== undefined && !requirement.trim()) {
@@ -85,9 +89,11 @@ export async function prepareIntake(
   }
   if (
     requirement !== undefined &&
-    (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(change) || change.length > 200)
+    (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(change) || change.length > newChangeIdMaxCharacters)
   ) {
-    throw new Error("A new OpenSpec change ID must be kebab-case and at most 200 characters");
+    throw new Error(
+      `A new OpenSpec change ID must be kebab-case and at most ${newChangeIdMaxCharacters} characters`,
+    );
   }
 
   const project = await realpath(request.project);
@@ -116,7 +122,7 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
   const markdown = await readOptionalText(changeDir, join(changeDir, "tasks.md"));
   const plan = parseTaskPlan(markdown ?? "");
   const scenarios = await resolveScenarios(specRoot, change, plan.referencedCapabilities);
-  const scenarioIds = incomplete.includes("specs")
+  const scenarioIds = incomplete.includes(OpenSpecArtifact.Specs)
     ? undefined
     : new Set(scenarios.map((scenario) => scenario.id));
   const { tasks, missingMappings } = bindTasks(plan, scenarioIds, checks);
@@ -127,7 +133,13 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
 
   const context = { project, specRoot, change, scenarios };
   if (planning.length > 0) {
-    return { ...context, status: "planning_required", tasks, planning, initialTaskIds: [] };
+    return {
+      ...context,
+      status: IntakeStatus.PlanningRequired,
+      tasks,
+      planning,
+      initialTaskIds: [],
+    };
   }
 
   if (!tasks.every(hasCompleteMapping)) {
@@ -138,7 +150,7 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
 
   return {
     ...context,
-    status: "ready",
+    status: IntakeStatus.Ready,
     tasks,
     planning: [],
     initialTaskIds: tasks

@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { intakeStage } from "../../adapters/intake-role.js";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
 import {
@@ -10,6 +11,7 @@ import {
 import {
   canonicalStartRequest,
   captureStartInputs,
+  defaultWorkflow,
   prospectiveRevision,
   type StartRequest,
 } from "./manifest.js";
@@ -21,7 +23,7 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   if (existing) {
     return existing;
   }
-  if (request.workflow !== undefined && request.workflow !== "delivery") {
+  if (request.workflow !== undefined && request.workflow !== defaultWorkflow) {
     throw new Error(`Unknown workflow: ${request.workflow}`);
   }
 
@@ -50,7 +52,7 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
       change,
       intakeJson: JSON.stringify(intake),
       manifestJson: JSON.stringify(manifest),
-      initialStage: "observe-intake",
+      initialStage: intakeStage,
     });
     return run;
   });

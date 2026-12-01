@@ -6,7 +6,12 @@ import { containedExisting } from "../intake/paths.js";
 import type { EffectiveScenario } from "../intake/scenarios.js";
 import type { IntakeRequest, IntakeResult } from "../intake/start.js";
 import type { IntakeTask } from "../intake/tasks.js";
-import { type BaseManifest, captureGitBase, gitBaseRevision } from "./manifest-base.js";
+import {
+  type BaseManifest,
+  BaseManifestKind,
+  captureGitBase,
+  gitBaseRevision,
+} from "./manifest-base.js";
 import { digestRecord } from "./manifest-digest.js";
 import {
   capturePlanningFiles,
@@ -18,8 +23,10 @@ import {
 
 export type StartRequest = IntakeRequest & { revision?: string; workflow?: string };
 
+export const defaultWorkflow = "delivery";
+
 const startPolicy = Object.freeze({
-  workflow: "delivery",
+  workflow: defaultWorkflow,
   workflowVersion: 1,
   mode: "deterministic",
   providerCalls: 0,
@@ -95,7 +102,7 @@ function makeManifest(
 ): StartInputManifest {
   const planningDigest = digestRecord(files);
   const base = gitBase ?? {
-    kind: "planning-files",
+    kind: BaseManifestKind.PlanningFiles,
     revision: planningDigest,
     digest: planningDigest,
   };

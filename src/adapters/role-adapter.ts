@@ -24,11 +24,18 @@ export interface RoleContract<Input, Output> {
   readOutput(value: unknown, input: Input): Output | undefined;
 }
 
+export const RoleOutcomeKind = {
+  Succeeded: "succeeded",
+  InvalidOutput: "invalid_output",
+  Interrupted: "interrupted",
+  Failed: "failed",
+} as const;
+
 type RoleOutcome<Output> =
-  | { kind: "succeeded"; output: Output }
-  | { kind: "invalid_output" }
-  | { kind: "interrupted" }
-  | { kind: "failed" };
+  | { kind: typeof RoleOutcomeKind.Succeeded; output: Output }
+  | { kind: typeof RoleOutcomeKind.InvalidOutput }
+  | { kind: typeof RoleOutcomeKind.Interrupted }
+  | { kind: typeof RoleOutcomeKind.Failed };
 
 export function isRoleRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -59,21 +66,24 @@ function validateOutcome<Input, Output>(
     !isRoleRecord(value) ||
     !identityFields.every((field) => value[field] === invocation[field])
   ) {
-    return { kind: "invalid_output" };
+    return { kind: RoleOutcomeKind.InvalidOutput };
   }
 
-  if (value.kind === "interrupted" && hasRoleFields(value, outcomeFields)) {
-    return { kind: "interrupted" };
+  if (value.kind === RoleOutcomeKind.Interrupted && hasRoleFields(value, outcomeFields)) {
+    return { kind: RoleOutcomeKind.Interrupted };
   }
 
-  if (value.kind === "succeeded" && hasRoleFields(value, [...outcomeFields, "output"])) {
+  if (
+    value.kind === RoleOutcomeKind.Succeeded &&
+    hasRoleFields(value, [...outcomeFields, "output"])
+  ) {
     const output = contract.readOutput(value.output, invocation.input);
     if (output !== undefined) {
-      return { kind: "succeeded", output };
+      return { kind: RoleOutcomeKind.Succeeded, output };
     }
   }
 
-  return { kind: "invalid_output" };
+  return { kind: RoleOutcomeKind.InvalidOutput };
 }
 
 export async function runRoleAdapter<Input, Output>(
@@ -83,7 +93,7 @@ export async function runRoleAdapter<Input, Output>(
   signal: AbortSignal = new AbortController().signal,
 ): Promise<RoleOutcome<Output>> {
   if (signal.aborted) {
-    return { kind: "interrupted" };
+    return { kind: RoleOutcomeKind.Interrupted };
   }
 
   // Retain controller-owned input and accept only the reply on this invocation's call.
@@ -107,11 +117,13 @@ export async function runRoleAdapter<Input, Output>(
   try {
     response = await Promise.race([adapter.invoke(request, signal), cancellation.promise]);
   } catch {
-    return signal.aborted ? { kind: "interrupted" } : { kind: "failed" };
+    return signal.aborted
+      ? { kind: RoleOutcomeKind.Interrupted }
+      : { kind: RoleOutcomeKind.Failed };
   }
 
   if (signal.aborted) {
-    return { kind: "interrupted" };
+    return { kind: RoleOutcomeKind.Interrupted };
   }
 
   return validateOutcome(response, request, contract);

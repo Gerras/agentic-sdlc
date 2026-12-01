@@ -4,7 +4,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { connectRunDatabase, createRunDatabaseClient, openRunDatabase } from "./run-database.js";
 
 // SQLite can wait up to ten seconds at either end of a write transaction.
-const transactionTimeout = 30_000;
+const transactionTimeoutMs = 30_000;
 const pending = new Map<string, Promise<void>>();
 
 export type RunQueries = Pick<Prisma.TransactionClient, "run" | "initialIntent">;
@@ -64,7 +64,7 @@ export function readOnlyRunConnection<T>(
     // A foreign claim can only inspect an existing ledger. It cannot initialize or repair it.
     const client = createRunDatabaseClient(path, true);
     try {
-      return await client.$transaction(operation, { timeout: transactionTimeout });
+      return await client.$transaction(operation, { timeout: transactionTimeoutMs });
     } finally {
       await client.$disconnect();
     }
@@ -99,7 +99,7 @@ export async function openRunConnection(path: string): Promise<RunConnection> {
 
       try {
         // Keep multi-query Prisma relation reads on one SQLite snapshot.
-        return await client.$transaction(operation, { timeout: transactionTimeout });
+        return await client.$transaction(operation, { timeout: transactionTimeoutMs });
       } catch (error) {
         // A busy COMMIT can leave SQLite's transaction open even after Prisma releases its
         // adapter mutex. Close the native connection before the next queued operation can run.

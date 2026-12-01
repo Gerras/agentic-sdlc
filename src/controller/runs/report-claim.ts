@@ -16,6 +16,8 @@ import { type ChangeIdentity, RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 import { withSqliteGate } from "./local-state.js";
 
+const replacementRetryLimitMs = 1_000;
+const replacementRetryIntervalMs = 25;
 const reportLedgerLock = ".ledger.lock";
 const foreignHistory =
   "This change belongs to another run history. Use its original state directory.";
@@ -74,7 +76,7 @@ async function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity):
 }
 
 export async function retryReportReplacement<T>(replace: () => T | Promise<T>): Promise<T> {
-  const deadline = Date.now() + 1_000;
+  const deadline = Date.now() + replacementRetryLimitMs;
   for (;;) {
     try {
       return await replace();
@@ -86,7 +88,7 @@ export async function retryReportReplacement<T>(replace: () => T | Promise<T>): 
       if (!sharingError || Date.now() >= deadline) {
         throw error;
       }
-      await setTimeout(25);
+      await setTimeout(replacementRetryIntervalMs);
     }
   }
 }
