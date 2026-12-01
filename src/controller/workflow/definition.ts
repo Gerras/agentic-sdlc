@@ -1,0 +1,71 @@
+import type { StagePorts, StageRef } from "./registry.js";
+
+export const BindingSourceKind = {
+  RunInput: "run_input",
+  EntryInput: "entry_input",
+  InvocationInput: "invocation_input",
+  ResultOutput: "result_output",
+} as const;
+
+export type BindingSourceKind = (typeof BindingSourceKind)[keyof typeof BindingSourceKind];
+export type BindingSource = { readonly kind: BindingSourceKind; readonly port: string };
+
+export type PortBinding = { readonly port: string; readonly source: BindingSource };
+
+export const WorkflowRouteKind = { Stage: "stage", Terminal: "terminal" } as const;
+export const WorkflowTerminalStatus = {
+  Delivered: "delivered",
+  Blocked: "blocked",
+  Escalated: "escalated",
+} as const;
+
+export type WorkflowTerminalStatus =
+  (typeof WorkflowTerminalStatus)[keyof typeof WorkflowTerminalStatus];
+
+export type TerminalRoute = {
+  readonly kind: typeof WorkflowRouteKind.Terminal;
+  readonly status: WorkflowTerminalStatus;
+};
+
+export type StageRoute = {
+  readonly kind: typeof WorkflowRouteKind.Stage;
+  readonly to: string;
+  readonly bindings: readonly PortBinding[];
+  readonly limit?: { readonly maxTraversals: number; readonly exhausted: TerminalRoute };
+};
+
+export type WorkflowNode = {
+  readonly id: string;
+  readonly stage: StageRef;
+  readonly bindings?: readonly PortBinding[];
+};
+
+export type WorkflowEntry = {
+  readonly id: string;
+  readonly to: string;
+  readonly inputs: StagePorts;
+  readonly bindings: readonly PortBinding[];
+};
+
+export type WorkflowTransition = {
+  readonly from: string;
+  readonly outcome: string;
+  readonly route: StageRoute | TerminalRoute;
+};
+
+export type WorkflowDefinition = StageRef & {
+  readonly runInputs: StagePorts;
+  readonly nodes: readonly WorkflowNode[];
+  readonly entries: readonly WorkflowEntry[];
+  readonly transitions: readonly WorkflowTransition[];
+};
+
+export function freezeWorkflowData<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) {
+      freezeWorkflowData(child);
+    }
+  }
+  return value;
+}
