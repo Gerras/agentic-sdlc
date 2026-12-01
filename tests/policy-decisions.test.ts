@@ -91,6 +91,12 @@ test("a privileged or external grant binds the exact operation and destination",
       { ...details, destination: "prod/export" },
     ]) {
       const changed = readPolicyEvent({ ...generic, details: updated });
+      const otherRequest = requestFor([generic, changed]);
+      assert.notEqual(otherRequest, request.key);
+      assert.throws(
+        () => projectPolicy(context, [generic, changed], approve),
+        /current request key/,
+      );
       const after = [...history, changed];
       assert.equal(taskStatus("export", after).prospectiveGrant, undefined);
       assert.notEqual(requestFor(after), request.key);

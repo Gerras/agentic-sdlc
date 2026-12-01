@@ -151,7 +151,9 @@ export async function workingInput(
     const index = staged.get(path);
     const indexPermissions =
       isRegularGitMode(index?.mode) &&
-      (!tracksFileMode || (preserveSelectedTask && mode !== head?.mode));
+      (process.platform === "win32" ||
+        !tracksFileMode ||
+        (preserveSelectedTask && mode !== head?.mode));
     const workingMode = emulatedLink || indexPermissions ? mode : fileMode;
     const sha256 = createHash("sha256");
     const gitBlob = createHash(object.length === 64 ? "sha256" : "sha1").update(

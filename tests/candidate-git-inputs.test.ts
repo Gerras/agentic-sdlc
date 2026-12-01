@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { bytesPerMebibyte } from "../src/controller/bytes.js";
 import { isRecord } from "../src/controller/intake/openspec.js";
 import { observeCandidate } from "../src/controller/policy/candidate-observation.js";
+import { readGitTree } from "../src/controller/runs/manifest-base.js";
 import { digestBytes, digestRecord } from "../src/controller/runs/manifest-digest.js";
 import { fixture, record } from "./fixtures/git-candidate.js";
 import { change, writeFixture } from "./fixtures/intake-cli.js";
@@ -122,7 +123,12 @@ test("observes an existing manifest that predates explicit selected task modes",
   const run = await record(project);
   const manifest: unknown = JSON.parse(run.manifestJson);
   assert.ok(isRecord(manifest) && isRecord(manifest.base));
+  assert.ok(typeof manifest.base.tree === "string");
+  const baseline = (await readGitTree(project, manifest.base.tree)).filter(
+    ({ path }) => path !== tasks,
+  );
   delete manifest.base.taskFile;
+  manifest.base.digest = digestRecord({ baseline, trackedChanges: manifest.base.trackedChanges });
   const { digest: _oldDigest, ...payload } = manifest;
   const older = {
     ...run,
