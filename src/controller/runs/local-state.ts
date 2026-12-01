@@ -44,8 +44,20 @@ function assertOutsideProject(directory: string, project: string) {
 // New-change intake publishes a directory before the run transaction can commit.
 // A separate SQLite writer lock serializes that preparation across CLI processes.
 // The OS releases it on exit. Existing run reads and dispatches use the run database.
-export async function admitStart<T>(directory: string, prepare: () => Promise<T>): Promise<T> {
-  const gate = new DatabaseSync(join(directory, "start-admission.sqlite"), { timeout: 0 });
+export function admitStart<T>(directory: string, prepare: () => Promise<T>): Promise<T> {
+  return withSqliteGate(
+    join(directory, "start-admission.sqlite"),
+    "Another start is still preparing inputs. Replay this request key.",
+    prepare,
+  );
+}
+
+export async function withSqliteGate<T>(
+  path: string,
+  busyMessage: string,
+  prepare: () => T | Promise<T>,
+): Promise<T> {
+  const gate = new DatabaseSync(path, { timeout: 0 });
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
@@ -57,7 +69,7 @@ export async function admitStart<T>(directory: string, prepare: () => Promise<T>
           throw error;
         }
         if (Date.now() >= deadline) {
-          throw new Error("Another start is still preparing inputs. Replay this request key.", {
+          throw new Error(busyMessage, {
             cause: error,
           });
         }
