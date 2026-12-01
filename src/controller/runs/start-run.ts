@@ -12,7 +12,7 @@ import { checkReportDestination, publishReports, reportPath } from "./reports.js
 import { runSummary, storedIntake } from "./run-view.js";
 
 async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
-  const existing = store.lookupStart(identity);
+  const existing = await store.lookupStart(identity);
   if (existing) {
     return existing;
   }
@@ -37,8 +37,8 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
-  checkReportDestination(store, request);
-  return store.start({
+  await checkReportDestination(store, request);
+  const { run } = await store.start({
     ...identity,
     project,
     specRoot,
@@ -46,7 +46,8 @@ async function prepareRun(store: RunStore, request: StartRequest, identity: Star
     intakeJson: JSON.stringify(intake),
     manifestJson: JSON.stringify(manifest),
     initialStage: "observe-intake",
-  }).run;
+  });
+  return run;
 }
 
 export async function startRun(input: StartRequest, requestKey: string, configuredState?: string) {
@@ -56,13 +57,13 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const store = new RunStore(join(directory, "runs.sqlite"));
+  const store = await RunStore.open(join(directory, "runs.sqlite"));
   try {
     const run =
-      store.lookupStart(identity) ??
+      (await store.lookupStart(identity)) ??
       (await admitStart(directory, () => prepareRun(store, request, identity)));
     try {
-      publishReports(store, run);
+      await publishReports(store, run);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -72,6 +73,6 @@ export async function startRun(input: StartRequest, requestKey: string, configur
     }
     return { ...storedIntake(run), ...runSummary(run), requestKey };
   } finally {
-    store.close();
+    await store.close();
   }
 }

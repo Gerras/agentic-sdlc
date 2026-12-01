@@ -58,9 +58,9 @@ function currentReport(folder: string, owner?: string) {
   }
 }
 
-export function checkReportDestination(store: RunStore, change: ChangeIdentity) {
+export async function checkReportDestination(store: RunStore, change: ChangeIdentity) {
   const folder = directory(join(change.specRoot, "changes", change.change));
-  const first = store.listRuns(change).at(-1);
+  const first = (await store.listRuns(change)).at(-1);
   currentReport(folder, first?.runId);
   bindLedger(directory(join(folder, "runs"), true), store.ledgerId);
 }
@@ -121,7 +121,7 @@ function publish(folder: string, owner: string, body: string) {
 }
 
 export function publishReports(store: RunStore, run: RunRecord) {
-  store.withChangeRuns(run, (history) => {
+  return store.withChangeRuns(run, (history) => {
     const root = directory(join(run.specRoot, "changes", run.change));
     const runs = directory(join(root, "runs"), true);
     bindLedger(runs, store.ledgerId);

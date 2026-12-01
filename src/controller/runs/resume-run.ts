@@ -44,7 +44,7 @@ async function advanceFixture(
 ): Promise<"committed" | "interrupted" | "finished" | "busy"> {
   const owner = { ownerId: randomUUID(), ownerPid: process.pid };
   const abandoned = run.lease && ownerHasExited(run.lease.ownerPid) ? run.lease : undefined;
-  const acquired = store.acquire(run.runId, owner, abandoned);
+  const acquired = await store.acquire(run.runId, owner, abandoned);
   if (acquired.kind !== "acquired") {
     return acquired.kind;
   }
@@ -59,16 +59,16 @@ async function advanceFixture(
     };
     const result = await runIntakeRoleAdapter(adapter, invocation, signal);
     if (result.kind === "interrupted") {
-      store.release(lease);
+      await store.release(lease);
       return "interrupted";
     }
-    const accepted = store.complete(lease, {
+    const accepted = await store.complete(lease, {
       status: result.kind,
       resultJson: JSON.stringify(result),
     });
     return accepted ? "committed" : "busy";
   } catch (error) {
-    store.release(lease);
+    await store.release(lease);
     throw error;
   }
 }
@@ -79,20 +79,20 @@ export async function resumeRun(
   adapter: IntakeRoleAdapter = createFixtureRoleAdapter(),
   signal?: AbortSignal,
 ) {
-  const store = new RunStore(join(stateDirectory(configuredState), "runs.sqlite"));
+  const store = await RunStore.open(join(stateDirectory(configuredState), "runs.sqlite"));
   try {
-    const run = store.findRun(runId);
+    const run = await store.findRun(runId);
     if (!run) {
       throw new Error(`Unknown run ${runId}`);
     }
     const transition = await advanceFixture(store, run, adapter, signal);
-    const current = store.findRun(runId);
+    const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);
     }
-    publishReports(store, current);
+    await publishReports(store, current);
     return { ...runSummary(current), transition };
   } finally {
-    store.close();
+    await store.close();
   }
 }

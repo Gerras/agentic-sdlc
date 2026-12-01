@@ -4,7 +4,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 const initialSchema = new URL("./migrations/001-run-store.sql", import.meta.url);
 
-export function transaction<T>(database: DatabaseSync, operation: () => T): T {
+function transaction<T>(database: DatabaseSync, operation: () => T): T {
   database.exec("BEGIN IMMEDIATE");
   try {
     const result = operation();

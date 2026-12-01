@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { openRunConnection, type RunConnection, type RunQueries } from "./run-connection.js";
 import {
   type ChangeIdentity,
   type IntentCompletion,
@@ -7,10 +7,11 @@ import {
   type RunOwner,
   type RunRecord,
   readRun,
+  readRunInteger,
   type StartIdentity,
   type StartRecord,
+  sameLease,
 } from "./run-record.js";
-import { initializeRunSchema, transaction } from "./run-schema.js";
 
 export type {
   ChangeIdentity,
@@ -28,168 +29,169 @@ export class RequestConflictError extends Error {
 }
 
 type StartOutcome = { kind: "created" | "replayed"; run: RunRecord };
-type AcquireOutcome = { kind: "acquired" | "busy"; lease: RunLease } | { kind: "finished" };
+type AcquireOutcome =
+  | { kind: "acquired"; lease: RunLease }
+  | { kind: "busy"; lease: RunLease }
+  | { kind: "finished" };
 
-const selectRun = "SELECT runs.*, initial_intents.* FROM runs JOIN initial_intents USING (run_id)";
-const leaseWhere = "run_id = ? AND owner_id = ? AND owner_pid = ? AND generation = ?";
+const includeIntent = { intent: true } as const;
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
-function sameLease(current: RunLease, expected: RunLease | undefined): boolean {
-  return (
-    current.runId === expected?.runId &&
-    current.ownerId === expected.ownerId &&
-    current.ownerPid === expected.ownerPid &&
-    current.generation === expected.generation
-  );
+async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
+  const row = await db.run.findUnique({ where: { requestKey }, include: includeIntent });
+  if (row && row.fingerprint !== fingerprint) {
+    throw new RequestConflictError();
+  }
+  return row ? readRun(row) : undefined;
+}
+
+async function allocateRunId(db: RunQueries, generateUuid: () => string) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const runId = generateUuid();
+    if (!uuidV4.test(runId)) {
+      throw new Error("Run ID generator must return a lowercase UUIDv4");
+    }
+    const collision = await db.run.findUnique({ where: { runId }, select: { runId: true } });
+    if (!collision) {
+      return runId;
+    }
+  }
+  throw new Error("Unable to allocate a unique run UUID");
+}
+
+async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
+  const rows = await db.run.findMany({
+    where: { specRoot, changeId: change },
+    orderBy: { startSequence: "desc" },
+    include: includeIntent,
+  });
+  return rows.map(readRun);
+}
+
+async function release(db: RunQueries, lease: RunLease): Promise<boolean> {
+  const rows = await db.run.updateMany({
+    where: {
+      runId: lease.runId,
+      ownerId: lease.ownerId,
+      ownerPid: BigInt(lease.ownerPid),
+      generation: BigInt(lease.generation),
+    },
+    data: { ownerId: null, ownerPid: null },
+  });
+  return rows.count === 1;
 }
 
 export class RunStore {
-  readonly ledgerId: string;
-  private readonly database: DatabaseSync;
+  private constructor(private readonly database: RunConnection) {}
 
-  constructor(databasePath: string) {
-    this.database = new DatabaseSync(databasePath, { timeout: 10_000 });
-    try {
-      this.database.exec("PRAGMA synchronous = FULL");
-      this.ledgerId = initializeRunSchema(this.database);
-    } catch (error) {
-      this.database.close();
-      throw error;
-    }
+  static async open(databasePath: string): Promise<RunStore> {
+    return new RunStore(await openRunConnection(databasePath));
   }
 
-  close(): void {
-    this.database.close();
+  get ledgerId(): string {
+    return this.database.ledgerId;
   }
 
-  lookupStart({ requestKey, fingerprint }: StartIdentity): RunRecord | undefined {
-    const row = this.database.prepare(`${selectRun} WHERE request_key = ?`).get(requestKey);
-    if (row && row.fingerprint !== fingerprint) {
-      throw new RequestConflictError();
-    }
-    return row && readRun(row);
+  close(): Promise<void> {
+    return this.database.close();
   }
 
-  start(input: StartRecord, generateUuid: () => string = randomUUID): StartOutcome {
-    return transaction(this.database, () => {
-      const existing = this.lookupStart(input);
+  lookupStart(identity: StartIdentity): Promise<RunRecord | undefined> {
+    return this.database.read((db) => lookupStart(db, identity));
+  }
+
+  start(input: StartRecord, generateUuid: () => string = randomUUID): Promise<StartOutcome> {
+    return this.database.write(async (db) => {
+      const existing = await lookupStart(db, input);
       if (existing) {
         return { kind: "replayed", run: existing };
       }
 
-      const runId = this.allocateRunId(generateUuid);
-      this.database
-        .prepare(`
-        INSERT INTO runs (run_id, request_key, fingerprint, project, spec_root, change_id,
-          intake_json, manifest_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-        .run(
+      const runId = await allocateRunId(db, generateUuid);
+      const row = await db.run.create({
+        data: {
           runId,
-          input.requestKey,
-          input.fingerprint,
-          input.project,
-          input.specRoot,
-          input.change,
-          input.intakeJson,
-          input.manifestJson,
-        );
-      this.database
-        .prepare(`
-        INSERT INTO initial_intents (run_id, invocation_id, stage) VALUES (?, ?, ?)
-      `)
-        .run(runId, `${runId}:initial`, input.initialStage);
-      return { kind: "created", run: this.requireRun(runId) };
+          requestKey: input.requestKey,
+          fingerprint: input.fingerprint,
+          project: input.project,
+          specRoot: input.specRoot,
+          changeId: input.change,
+          intakeJson: input.intakeJson,
+          manifestJson: input.manifestJson,
+        },
+      });
+      const intent = await db.initialIntent.create({
+        data: { runId, invocationId: `${runId}:initial`, stage: input.initialStage },
+      });
+      return { kind: "created", run: readRun({ ...row, intent }) };
     });
   }
 
-  private allocateRunId(generateUuid: () => string): string {
-    const collision = this.database.prepare("SELECT 1 FROM runs WHERE run_id = ?");
-    for (let attempt = 0; attempt < 16; attempt++) {
-      const runId = generateUuid();
-      if (!uuidV4.test(runId)) {
-        throw new Error("Run ID generator must return a lowercase UUIDv4");
-      }
-      if (!collision.get(runId)) {
-        return runId;
-      }
-    }
-    throw new Error("Unable to allocate a unique run UUID");
+  findRun(runId: string): Promise<RunRecord | undefined> {
+    return this.database.read(async (db) => {
+      const row = await db.run.findUnique({ where: { runId }, include: includeIntent });
+      return row ? readRun(row) : undefined;
+    });
   }
 
-  findRun(runId: string): RunRecord | undefined {
-    const row = this.database.prepare(`${selectRun} WHERE run_id = ?`).get(runId);
-    return row && readRun(row);
+  listRuns(change: ChangeIdentity): Promise<RunRecord[]> {
+    return this.database.read((db) => listRuns(db, change));
   }
 
-  private requireRun(runId: string): RunRecord {
-    const run = this.findRun(runId);
-    if (!run) {
-      throw new Error(`Unknown run ${runId}`);
-    }
-    return run;
-  }
-
-  listRuns({ specRoot, change }: ChangeIdentity): RunRecord[] {
-    return this.database
-      .prepare(`
-      ${selectRun} WHERE spec_root = ? AND change_id = ? ORDER BY start_sequence DESC
-    `)
-      .all(specRoot, change)
-      .map(readRun);
-  }
-
-  withChangeRuns(change: ChangeIdentity, publish: (runs: readonly RunRecord[]) => undefined): void {
-    transaction(this.database, () => {
-      publish(this.listRuns(change));
+  withChangeRuns(
+    change: ChangeIdentity,
+    publish: (runs: readonly RunRecord[]) => undefined,
+  ): Promise<void> {
+    return this.database.write(async (db) => {
+      publish(await listRuns(db, change));
     });
   }
 
   // A caller must reconcile the old owner before presenting its observed lease for replacement.
-  acquire(runId: string, owner: RunOwner, replace?: RunLease): AcquireOutcome {
-    return transaction(this.database, () => {
-      const run = this.requireRun(runId);
+  acquire(runId: string, owner: RunOwner, replace?: RunLease): Promise<AcquireOutcome> {
+    return this.database.write(async (db) => {
+      const row = await db.run.findUnique({ where: { runId }, include: includeIntent });
+      if (!row) {
+        throw new Error(`Unknown run ${runId}`);
+      }
+      const run = readRun(row);
       if (run.intent.status !== "pending") {
         return { kind: "finished" };
       }
       if (run.lease && !sameLease(run.lease, replace)) {
         return { kind: "busy", lease: run.lease };
       }
-      const row = this.database
-        .prepare(`
-        UPDATE runs SET owner_id = ?, owner_pid = ?, generation = generation + 1
-        WHERE run_id = ? RETURNING generation
-      `)
-        .get(owner.ownerId, owner.ownerPid, runId);
-      const generation = row?.generation;
-      if (typeof generation !== "number" || !Number.isSafeInteger(generation)) {
-        throw new Error(`Failed to allocate a writer generation for run ${runId}`);
-      }
-      return { kind: "acquired", lease: { ...owner, runId, generation } };
+
+      const { generation } = await db.run.update({
+        where: { runId },
+        data: {
+          ownerId: owner.ownerId,
+          ownerPid: BigInt(owner.ownerPid),
+          generation: { increment: 1n },
+        },
+        select: { generation: true },
+      });
+      return {
+        kind: "acquired",
+        lease: { ...owner, runId, generation: readRunInteger(generation, "generation") },
+      };
     });
   }
 
-  release(lease: RunLease): boolean {
-    return (
-      this.database
-        .prepare(`
-      UPDATE runs SET owner_id = NULL, owner_pid = NULL WHERE ${leaseWhere}
-    `)
-        .run(lease.runId, lease.ownerId, lease.ownerPid, lease.generation).changes === 1
-    );
+  release(lease: RunLease): Promise<boolean> {
+    return this.database.write((db) => release(db, lease));
   }
 
-  complete(lease: RunLease, completion: IntentCompletion): boolean {
-    return transaction(this.database, () => {
-      if (!this.release(lease)) {
+  complete(lease: RunLease, completion: IntentCompletion): Promise<boolean> {
+    return this.database.write(async (db) => {
+      if (!(await release(db, lease))) {
         return false;
       }
-      const result = this.database
-        .prepare(`
-        UPDATE initial_intents SET status = ?, result_json = ?
-        WHERE run_id = ? AND status = 'pending'
-      `)
-        .run(completion.status, completion.resultJson, lease.runId);
-      if (result.changes !== 1) {
+      const rows = await db.initialIntent.updateMany({
+        where: { runId: lease.runId, status: "pending" },
+        data: { status: completion.status, resultJson: completion.resultJson },
+      });
+      if (rows.count !== 1) {
         throw new Error(`No pending dispatch intent for writer of run ${lease.runId}`);
       }
       return true;

@@ -1,4 +1,4 @@
-import type { SQLOutputValue } from "node:sqlite";
+import type { InitialIntent, Prisma } from "../generated/prisma/client.js";
 
 export interface ChangeIdentity {
   readonly specRoot: string;
@@ -27,6 +27,15 @@ export interface RunLease extends RunOwner {
   readonly generation: number;
 }
 
+export function sameLease(current: RunLease, expected: RunLease | undefined): boolean {
+  return (
+    current.runId === expected?.runId &&
+    current.ownerId === expected.ownerId &&
+    current.ownerPid === expected.ownerPid &&
+    current.generation === expected.generation
+  );
+}
+
 export interface IntentCompletion {
   readonly status: "succeeded" | "invalid_output" | "failed";
   readonly resultJson: string;
@@ -47,59 +56,55 @@ export interface RunRecord extends ChangeIdentity {
   readonly lease: RunLease | null;
 }
 
-type Row = Record<string, SQLOutputValue>;
+type RunRow = Prisma.RunGetPayload<{ include: { intent: true } }>;
 
-function text(row: Row, column: string): string {
-  const value = row[column];
-  if (typeof value !== "string") {
-    throw new Error(`Expected text in run store column ${column}`);
-  }
-  return value;
-}
-
-function integer(row: Row, column: string): number {
-  const value = row[column];
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+export function readRunInteger(value: bigint | null, column: string): number {
+  const integer = Number(value);
+  if (value === null || !Number.isSafeInteger(integer)) {
     throw new Error(`Expected a safe integer in run store column ${column}`);
   }
-  return value;
+  return integer;
 }
 
-function readIntent(row: Row): RunIntent {
-  const invocationId = text(row, "invocation_id");
-  const stage = text(row, "stage");
-  const status = row.status;
+function readIntent({ invocationId, stage, status, resultJson }: InitialIntent): RunIntent {
   switch (status) {
     case "pending":
       return { invocationId, stage, status, resultJson: null };
     case "succeeded":
     case "invalid_output":
     case "failed":
-      return { invocationId, stage, status, resultJson: text(row, "result_json") };
+      if (resultJson === null) {
+        throw new Error("Expected a result for a completed dispatch intent");
+      }
+      return { invocationId, stage, status, resultJson };
     default:
-      throw new Error("Unknown stored dispatch intent status");
+      throw new Error(`Unknown stored dispatch intent status: ${status satisfies never}`);
   }
 }
 
-export function readRun(row: Row): RunRecord {
-  const runId = text(row, "run_id");
+export function readRun(row: RunRow): RunRecord {
+  const { runId, project, specRoot, changeId, intakeJson, manifestJson, intent, ownerId } = row;
+  if (intent === null) {
+    throw new Error(`No initial dispatch intent for run ${runId}`);
+  }
+
   return {
     runId,
-    startSequence: integer(row, "start_sequence"),
-    project: text(row, "project"),
-    specRoot: text(row, "spec_root"),
-    change: text(row, "change_id"),
-    intakeJson: text(row, "intake_json"),
-    manifestJson: text(row, "manifest_json"),
-    intent: readIntent(row),
+    startSequence: readRunInteger(row.startSequence, "start_sequence"),
+    project,
+    specRoot,
+    change: changeId,
+    intakeJson,
+    manifestJson,
+    intent: readIntent(intent),
     lease:
-      row.owner_id === null
+      ownerId === null
         ? null
         : {
             runId,
-            ownerId: text(row, "owner_id"),
-            ownerPid: integer(row, "owner_pid"),
-            generation: integer(row, "generation"),
+            ownerId,
+            ownerPid: readRunInteger(row.ownerPid, "owner_pid"),
+            generation: readRunInteger(row.generation, "generation"),
           },
   };
 }
