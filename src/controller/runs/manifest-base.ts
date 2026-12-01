@@ -134,6 +134,9 @@ export async function captureGitBase({
     .split(sep)
     .join("/");
   const taskPath = `${changeRoot}/tasks.md`;
+  if (isCredentialPath(taskPath)) {
+    throw new Error("Cannot pin a selected task file in a credential path");
+  }
   const included = ({ path }: TrackedInput) => {
     if (path === taskPath || isCredentialPath(path)) {
       return false;
