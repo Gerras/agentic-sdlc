@@ -15,11 +15,15 @@ These conventions apply to this repository. When the harness runs against anothe
 - Apply SOLID at the boundaries that vary. The controller decides whether a run advances. Adapters call providers, the store persists transitions, and the check runner observes executions. Give callers only the operations they need. A deterministic adapter and a live adapter must honor the same contract, including failure and cancellation. Prefer plain functions and composition inside each component. Introduce an interface when a caller needs that boundary.
 - Once bootstrapped, run `node --run check` on Node 24 before declaring a harness code task complete. It checks formatting and lint with Biome, types with `tsc --noEmit`, and compiled tests with `node --test`. Use `node --run format` for intentional formatting edits. Record the checks and scenario results on the owning OpenSpec change.
 
-### Commit and pull request titles
+### Creating commits and naming pull requests
+
+Create a Git commit when you finish a coherent change and its applicable checks pass. Review the staged diff first and include only the files or hunks that belong to that change.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every new commit subject and pull request title. Use `type(scope): description` with an optional scope. The allowed types are `feat`, `fix`, `perf`, `build`, `ci`, `docs`, `refactor`, `test`, `chore`, `style`, and `revert`.
 
-Use `type(scope)!: description` for a breaking title and explain the incompatibility with a `BREAKING CHANGE:` footer in the commit or pull request body. Squash-merge into `main` and use the pull request title as the squash commit subject.
+Choose the type by its effect on users. A backward-compatible bug fix (`fix`) signals a patch release. A backward-compatible feature (`feat`) signals a minor release. A breaking change of any type signals a major release. Use `type(scope)!: description` for a breaking title and explain the incompatibility with a `BREAKING CHANGE:` footer in the commit or pull request body.
+
+Squash-merge into `main` using the pull request title as the squash commit subject. Choose that title for the combined change so its release signal survives the merge.
 
 The Harness checks workflow validates pull request titles. Check a proposed commit subject or pull request title locally with `node scripts/check-commit-title.ts "feat(intake): accept an existing change"`.
 
