@@ -20,6 +20,10 @@ export async function openRunDatabase(
     bootstrap.close();
   }
 
+  return { client: await connectRunDatabase(path, ledgerId), ledgerId };
+}
+
+export async function connectRunDatabase(path: string, ledgerId: string): Promise<PrismaClient> {
   // This adapter takes a native file path and only strips a leading "file:".
   const adapter = new PrismaBetterSqlite3({
     url: path,
@@ -29,7 +33,11 @@ export async function openRunDatabase(
   const client = new PrismaClient({ adapter });
   try {
     await client.$executeRaw`PRAGMA synchronous = FULL`;
-    return { client, ledgerId };
+    const ledger = await client.runStore.findUnique({ where: { singleton: 1n } });
+    if (ledger?.ledgerId !== ledgerId) {
+      throw new Error("Run store ledger changed while open");
+    }
+    return client;
   } catch (error) {
     await client.$disconnect();
     throw error;

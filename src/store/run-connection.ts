@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Prisma } from "../generated/prisma/client.js";
-import { openRunDatabase } from "./run-database.js";
+import { connectRunDatabase, openRunDatabase } from "./run-database.js";
 
 // SQLite can wait up to ten seconds at either end of a write transaction.
 const transactionTimeout = 30_000;
@@ -48,19 +48,50 @@ async function queueDatabaseOperation<T>(key: string, operation: () => Promise<T
 export async function openRunConnection(path: string): Promise<RunConnection> {
   const canonicalPath = canonicalRunDatabasePath(path);
   const key = process.platform === "win32" ? canonicalPath.toLowerCase() : canonicalPath;
-  const { client, ledgerId } = await queueDatabaseOperation(key, () =>
+  const { client: initialClient, ledgerId } = await queueDatabaseOperation(key, () =>
     openRunDatabase(canonicalPath),
   );
+  let client: typeof initialClient | undefined = initialClient;
+  let closed = false;
 
-  // Keep multi-query Prisma relation reads on one SQLite snapshot.
+  const disconnect = async () => {
+    await client?.$disconnect();
+    client = undefined;
+  };
+
   const transaction = <T>(operation: (db: Prisma.TransactionClient) => Promise<T>) =>
-    queueDatabaseOperation(key, () =>
-      client.$transaction(operation, { timeout: transactionTimeout }),
-    );
+    queueDatabaseOperation(key, async () => {
+      if (closed) {
+        throw new Error("Run store connection is closed");
+      }
+      client ??= await connectRunDatabase(canonicalPath, ledgerId);
+
+      try {
+        // Keep multi-query Prisma relation reads on one SQLite snapshot.
+        return await client.$transaction(operation, { timeout: transactionTimeout });
+      } catch (error) {
+        // A busy COMMIT can leave SQLite's transaction open even after Prisma releases its
+        // adapter mutex. Close the native connection before the next queued operation can run.
+        try {
+          await disconnect();
+        } catch (disconnectError) {
+          closed = true;
+          throw new AggregateError(
+            [error, disconnectError],
+            "Run store transaction cleanup failed",
+          );
+        }
+        throw error;
+      }
+    });
 
   return {
     ledgerId,
-    close: () => queueDatabaseOperation(key, () => client.$disconnect()),
+    close: () =>
+      queueDatabaseOperation(key, async () => {
+        closed = true;
+        await disconnect();
+      }),
     read: transaction,
     write: (operation) =>
       transaction(async (db) => {
