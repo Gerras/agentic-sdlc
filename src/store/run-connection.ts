@@ -1,7 +1,7 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Prisma } from "../generated/prisma/client.js";
-import { connectRunDatabase, openRunDatabase } from "./run-database.js";
+import { connectRunDatabase, createRunDatabaseClient, openRunDatabase } from "./run-database.js";
 
 // SQLite can wait up to ten seconds at either end of a write transaction.
 const transactionTimeoutMs = 30_000;
@@ -11,6 +11,7 @@ export type RunQueries = Pick<Prisma.TransactionClient, "run" | "initialIntent">
 
 export interface RunConnection {
   readonly ledgerId: string;
+  readonly databasePath: string;
   close(): Promise<void>;
   read<T>(operation: (db: RunQueries) => Promise<T>): Promise<T>;
   write<T>(operation: (db: RunQueries) => Promise<T>): Promise<T>;
@@ -21,6 +22,9 @@ function canonicalRunDatabasePath(path: string): string {
     return realpathSync(path);
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+      throw error;
+    }
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw error;
     }
     return join(realpathSync(dirname(path)), basename(path));
@@ -45,9 +49,31 @@ async function queueDatabaseOperation<T>(key: string, operation: () => Promise<T
   }
 }
 
+function databaseQueueKey(canonicalPath: string): string {
+  return process.platform === "win32" ? canonicalPath.toLowerCase() : canonicalPath;
+}
+
+export function readOnlyRunConnection<T>(
+  path: string,
+  operation: (db: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return queueDatabaseOperation(databaseQueueKey(path), async () => {
+    if (!lstatSync(path).isFile() || realpathSync(path) !== path) {
+      throw new Error("The original ledger is no longer at its recorded location");
+    }
+    // A foreign claim can only inspect an existing ledger. It cannot initialize or repair it.
+    const client = createRunDatabaseClient(path, true);
+    try {
+      return await client.$transaction(operation, { timeout: transactionTimeoutMs });
+    } finally {
+      await client.$disconnect();
+    }
+  });
+}
+
 export async function openRunConnection(path: string): Promise<RunConnection> {
   const canonicalPath = canonicalRunDatabasePath(path);
-  const key = process.platform === "win32" ? canonicalPath.toLowerCase() : canonicalPath;
+  const key = databaseQueueKey(canonicalPath);
   const { client: initialClient, ledgerId } = await queueDatabaseOperation(key, () =>
     openRunDatabase(canonicalPath),
   );
@@ -64,7 +90,12 @@ export async function openRunConnection(path: string): Promise<RunConnection> {
       if (closed) {
         throw new Error("Run store connection is closed");
       }
-      client ??= await connectRunDatabase(canonicalPath, ledgerId);
+      if (!client) {
+        if (canonicalRunDatabasePath(canonicalPath) !== canonicalPath) {
+          throw new Error("Run store ledger changed while open");
+        }
+        client = await connectRunDatabase(canonicalPath, ledgerId);
+      }
 
       try {
         // Keep multi-query Prisma relation reads on one SQLite snapshot.
@@ -87,6 +118,7 @@ export async function openRunConnection(path: string): Promise<RunConnection> {
 
   return {
     ledgerId,
+    databasePath: canonicalPath,
     close: () =>
       queueDatabaseOperation(key, async () => {
         closed = true;

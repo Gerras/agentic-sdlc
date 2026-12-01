@@ -1,8 +1,13 @@
-import { join } from "node:path";
+import { dirname } from "node:path";
 import { intakeStage } from "../../adapters/intake-role.js";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
-import { admitStart, runDatabaseFilename, stateDirectory } from "./local-state.js";
+import {
+  admitStart,
+  assertOutsideProject,
+  runDatabasePath,
+  stateDirectory,
+} from "./local-state.js";
 import {
   canonicalStartRequest,
   captureStartInputs,
@@ -13,12 +18,7 @@ import {
 import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary, storedIntake } from "./run-view.js";
 
-async function prepareRun(
-  store: RunStore,
-  request: StartRequest,
-  identity: StartIdentity,
-  databasePath: string,
-) {
+async function prepareRun(store: RunStore, request: StartRequest, identity: StartIdentity) {
   const existing = await store.lookupStart(identity);
   if (existing) {
     return existing;
@@ -44,7 +44,7 @@ async function prepareRun(
   if (revision !== undefined && revision !== manifest.base.revision) {
     throw new Error("Requested revision differs from the captured base revision");
   }
-  return withReportAdmission(store, request, databasePath, async () => {
+  return withReportAdmission(store, request, store.databasePath, async () => {
     const { run } = await store.start({
       ...identity,
       project,
@@ -65,12 +65,13 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const databasePath = join(directory, runDatabaseFilename);
-  const store = await RunStore.open(databasePath);
+  const store = await RunStore.open(runDatabasePath(directory, request.project));
   try {
+    const ledgerDirectory = dirname(store.databasePath);
+    assertOutsideProject(ledgerDirectory, request.project);
     const run =
       (await store.lookupStart(identity)) ??
-      (await admitStart(directory, () => prepareRun(store, request, identity, databasePath)));
+      (await admitStart(ledgerDirectory, () => prepareRun(store, request, identity)));
     try {
       await publishReports(store, run);
     } catch (error) {

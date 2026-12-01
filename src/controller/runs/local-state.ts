@@ -40,8 +40,16 @@ function resolveDestination(path: string): string {
   }
 }
 
-function assertOutsideProject(directory: string, project: string) {
-  const path = relative(project, directory);
+export function runDatabasePath(directory: string, project?: string): string {
+  const path = resolveDestination(join(directory, runDatabaseFilename));
+  if (project !== undefined) {
+    assertOutsideProject(dirname(path), project);
+  }
+  return path;
+}
+
+export function assertOutsideProject(directory: string, project: string) {
+  const path = relative(resolveDestination(resolve(project)), directory);
   if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path)) {
     throw new Error("Select a harness state directory outside the target project");
   }

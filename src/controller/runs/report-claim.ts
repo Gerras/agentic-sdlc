@@ -10,13 +10,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
-import BetterSqlite3 from "better-sqlite3";
-import type { ChangeIdentity } from "../../store/run-store.js";
+import { isAbsolute, join } from "node:path";
+import { type ChangeIdentity, RunStore } from "../../store/run-store.js";
 import { hasCode } from "../intake/paths.js";
 import { withSqliteGate } from "./local-state.js";
 
-const claimReadTimeoutMs = 10_000;
 const reportLedgerLock = ".ledger.lock";
 const foreignHistory =
   "This change belongs to another run history. Use its original state directory.";
@@ -52,8 +50,7 @@ function readProvisional(claim: string): ProvisionalClaim {
       typeof data.ledgerId === "string" &&
       "databasePath" in data &&
       typeof data.databasePath === "string" &&
-      isAbsolute(data.databasePath) &&
-      basename(data.databasePath) === "runs.sqlite"
+      isAbsolute(data.databasePath)
     ) {
       return { ledgerId: data.ledgerId, databasePath: data.databasePath };
     }
@@ -65,33 +62,9 @@ function readProvisional(claim: string): ProvisionalClaim {
   throw new Error(foreignHistory);
 }
 
-function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): boolean {
-  const { databasePath, ledgerId } = claim;
+async function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity): Promise<boolean> {
   try {
-    if (!lstatSync(databasePath).isFile() || realpathSync(databasePath) !== databasePath) {
-      throw new Error("The original ledger is no longer at its recorded location");
-    }
-    // Use the same SQLite driver as Prisma to preserve process-local file-lock tracking.
-    const database = new BetterSqlite3(databasePath, {
-      readonly: true,
-      fileMustExist: true,
-      timeout: claimReadTimeoutMs,
-    });
-    try {
-      const owner = database
-        .prepare<[], { ledger_id: unknown }>("SELECT ledger_id FROM run_store WHERE singleton = 1")
-        .get();
-      if (owner?.ledger_id !== ledgerId) {
-        throw new Error("The original ledger identity changed");
-      }
-      return (
-        database
-          .prepare("SELECT 1 FROM runs WHERE spec_root = ? AND change_id = ?")
-          .get(change.specRoot, change.change) !== undefined
-      );
-    } finally {
-      database.close();
-    }
+    return await RunStore.hasCommittedRun(claim.databasePath, claim.ledgerId, change);
   } catch (error) {
     throw new Error("Cannot reconcile the report claim. Use its original state directory.", {
       cause: error,
@@ -118,12 +91,12 @@ function writeClaim(folder: string, path: string, previous: string | undefined, 
   }
 }
 
-export function claimLedger(
+export async function claimLedger(
   folder: string,
   change: ChangeIdentity,
   ledgerId: string,
   databasePath?: string,
-): void {
+): Promise<void> {
   const path = join(folder, ".ledger");
   const previous = readClaim(path);
   const permanent = `${ledgerId}\n`;
@@ -134,7 +107,7 @@ export function claimLedger(
     const provisional = readProvisional(previous);
     const mayReplace =
       provisional.ledgerId === ledgerId ||
-      (databasePath !== undefined && !hasCommittedRun(provisional, change));
+      (databasePath !== undefined && !(await hasCommittedRun(provisional, change)));
     if (!mayReplace) {
       throw new Error(foreignHistory);
     }

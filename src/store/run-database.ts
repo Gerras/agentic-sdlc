@@ -23,14 +23,19 @@ export async function openRunDatabase(
   return { client: await connectRunDatabase(path, ledgerId), ledgerId };
 }
 
-export async function connectRunDatabase(path: string, ledgerId: string): Promise<PrismaClient> {
+export function createRunDatabaseClient(path: string, readOnly = false): PrismaClient {
   // This adapter takes a native file path and only strips a leading "file:".
   const adapter = new PrismaBetterSqlite3({
     url: path,
     timeout: busyTimeoutMs,
+    readonly: readOnly,
     fileMustExist: true,
   });
-  const client = new PrismaClient({ adapter });
+  return new PrismaClient({ adapter });
+}
+
+export async function connectRunDatabase(path: string, ledgerId: string): Promise<PrismaClient> {
+  const client = createRunDatabaseClient(path);
   try {
     await client.$executeRaw`PRAGMA synchronous = FULL`;
     const ledger = await client.runStore.findUnique({ where: { singleton: 1n } });
