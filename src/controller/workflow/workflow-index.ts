@@ -1,0 +1,153 @@
+import {
+  type TerminalRoute,
+  type WorkflowDefinition,
+  type WorkflowNode,
+  WorkflowRouteKind,
+  WorkflowTerminalStatus,
+  type WorkflowTransition,
+} from "./definition.js";
+import { type StageContract, stageContract, validatePorts, validateRef } from "./registry.js";
+
+type ResolvedNode = {
+  readonly node: WorkflowNode;
+  readonly stage: StageContract;
+  readonly outgoing: Map<string, WorkflowTransition>;
+};
+
+export type WorkflowIndex = ReadonlyMap<string, ResolvedNode>;
+
+export function edgeName({ from, outcome }: WorkflowTransition): string {
+  return `${from}.${outcome}`;
+}
+
+function validateTerminal(route: TerminalRoute, label: string, exhausted = false): void {
+  if (route.kind !== WorkflowRouteKind.Terminal) {
+    throw new Error(`${label} must end in a terminal outcome`);
+  }
+  switch (route.status) {
+    case WorkflowTerminalStatus.Blocked:
+    case WorkflowTerminalStatus.Escalated:
+      return;
+    case WorkflowTerminalStatus.Delivered:
+      if (exhausted) {
+        throw new Error(`${label} cannot deliver after exhausting a loop`);
+      }
+      return;
+    default:
+      throw new Error(`${label} has an unknown terminal status`);
+  }
+}
+
+export function indexWorkflow(
+  graph: WorkflowDefinition,
+  stages: readonly StageContract[],
+): WorkflowIndex {
+  validateRef(graph, "Workflow");
+  validatePorts(graph.runInputs, "Run inputs");
+  const nodes = new Map<string, ResolvedNode>();
+  for (const node of graph.nodes) {
+    if (!node.id.trim() || nodes.has(node.id)) {
+      throw new Error(`Invalid or duplicate workflow node ${JSON.stringify(node.id)}`);
+    }
+    const stage = stageContract(stages, node.stage);
+    if (stage === undefined) {
+      throw new Error(
+        `Node ${node.id} references unregistered stage ${node.stage.id}@${node.stage.version}`,
+      );
+    }
+    nodes.set(node.id, { node, stage, outgoing: new Map() });
+  }
+
+  if (graph.entries.length === 0) {
+    throw new Error("Workflow requires at least one entry");
+  }
+  const entries = new Set<string>();
+  for (const entry of graph.entries) {
+    if (!entry.id.trim() || entries.has(entry.id)) {
+      throw new Error(`Invalid or duplicate workflow entry ${JSON.stringify(entry.id)}`);
+    }
+    entries.add(entry.id);
+    if (!nodes.has(entry.to)) {
+      throw new Error(`Entry ${entry.id} references unknown node ${entry.to}`);
+    }
+    validatePorts(entry.inputs, `Entry ${entry.id} inputs`);
+  }
+
+  for (const transition of graph.transitions) {
+    const { from, outcome, route } = transition;
+    const label = edgeName(transition);
+    const resolved = nodes.get(from);
+    if (resolved === undefined || !Object.hasOwn(resolved.stage.outcomes, outcome)) {
+      throw new Error(`Workflow edge ${label} has no registered outcome`);
+    }
+    if (resolved.outgoing.has(outcome)) {
+      throw new Error(`Workflow edge ${label} has competing routes`);
+    }
+    resolved.outgoing.set(outcome, transition);
+    switch (route.kind) {
+      case WorkflowRouteKind.Stage:
+        if (!nodes.has(route.to)) {
+          throw new Error(`Workflow edge ${label} references unknown node ${route.to}`);
+        }
+        if (route.limit !== undefined) {
+          if (!Number.isSafeInteger(route.limit.maxTraversals) || route.limit.maxTraversals <= 0) {
+            throw new Error(`Workflow edge ${label} needs a positive integer traversal limit`);
+          }
+          validateTerminal(route.limit.exhausted, `Exhausted edge ${label}`, true);
+        }
+        break;
+      case WorkflowRouteKind.Terminal:
+        validateTerminal(route, `Workflow edge ${label}`);
+        break;
+      default:
+        throw new Error(`Workflow edge ${label} has an unknown route`);
+    }
+  }
+
+  for (const { node, stage, outgoing } of nodes.values()) {
+    for (const outcome of Object.keys(stage.outcomes)) {
+      if (!outgoing.has(outcome)) {
+        throw new Error(`Node ${node.id} has no route for registered outcome ${outcome}`);
+      }
+    }
+  }
+  return nodes;
+}
+
+export function workflowNode(index: WorkflowIndex, id: string): ResolvedNode {
+  const resolved = index.get(id);
+  if (resolved === undefined) {
+    throw new Error(`Unknown workflow node ${id}`);
+  }
+  return resolved;
+}
+
+export function validateCycles(graph: WorkflowDefinition, index: WorkflowIndex): void {
+  const checked = new Set<string>();
+  const active = new Set<string>();
+  const regions = graph.entries.map(({ to }) => to);
+  function visit(id: string): void {
+    if (active.has(id)) {
+      throw new Error(`Unbounded workflow cycle: ${[...active, id].join(" -> ")}`);
+    }
+    if (checked.has(id)) {
+      return;
+    }
+    active.add(id);
+    for (const { route } of workflowNode(index, id).outgoing.values()) {
+      if (route.kind === WorkflowRouteKind.Stage) {
+        if (route.limit === undefined) {
+          visit(route.to);
+        } else {
+          // A limited edge starts a separate region for the unbounded-cycle check.
+          regions.push(route.to);
+        }
+      }
+    }
+    active.delete(id);
+    checked.add(id);
+  }
+  for (const id of regions) {
+    visit(id);
+  }
+}
