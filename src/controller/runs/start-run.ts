@@ -1,7 +1,6 @@
-import { join } from "node:path";
 import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
-import { admitStart, stateDirectory } from "./local-state.js";
+import { admitStart, runDatabasePath, stateDirectory } from "./local-state.js";
 import {
   canonicalStartRequest,
   captureStartInputs,
@@ -66,7 +65,7 @@ export async function startRun(input: StartRequest, requestKey: string, configur
   const { request, fingerprint } = await canonicalStartRequest(input);
   const identity = { requestKey, fingerprint };
   const directory = stateDirectory(configuredState, request.project);
-  const databasePath = join(directory, "runs.sqlite");
+  const databasePath = runDatabasePath(directory, request.project);
   const store = new RunStore(databasePath);
   try {
     const run =

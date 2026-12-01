@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { change, createProject, parseReport, snapshot, startCommand } from "./intake-cli.js";
 
 const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../../src/cli/index.js", import.meta.url));
 
 type RunFixture = ReturnType<typeof createRunFixture>;
 
@@ -44,6 +47,30 @@ function parseRun(stdout: string) {
 export async function startRun(fixture: RunFixture, key: string, extra: string[] = []) {
   const { stdout } = await exec(...runStartCommand(fixture, key, extra));
   return parseRun(stdout);
+}
+
+export async function startWithoutReply(fixture: RunFixture, key: string, extra: string[] = []) {
+  const [command, args, { cwd, timeout }] = runStartCommand(fixture, key, extra);
+  const child = spawn(command, args, { cwd, timeout, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const [code, signal]: unknown[] = await once(child, "close");
+  assert.equal(signal, null, stderr);
+  assert.equal(code, 0, stderr);
+}
+
+export async function resumeRun(fixture: RunFixture, runId: string) {
+  const { stdout } = await exec(
+    process.execPath,
+    [cli, "resume", "--run", runId, "--state-dir", fixture.stateDir],
+    { cwd: dirname(fixture.project), encoding: "utf8", timeout: 30_000 },
+  );
+  const run = parseRun(stdout);
+  assert.ok("transition" in run.output && typeof run.output.transition === "string");
+  return { ...run, transition: run.output.transition };
 }
 
 export function runRows(fixture: RunFixture) {

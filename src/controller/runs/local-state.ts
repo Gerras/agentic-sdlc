@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -34,8 +34,18 @@ function resolveDestination(path: string): string {
   }
 }
 
-function assertOutsideProject(directory: string, project: string) {
-  const path = relative(project, directory);
+export function runDatabasePath(directory: string, project?: string): string {
+  const filename = join(directory, "runs.sqlite");
+  // An existing dangling link must fail before SQLite can create its missing destination.
+  const path = lstatSync(filename, { throwIfNoEntry: false }) ? realpathSync(filename) : filename;
+  if (project !== undefined) {
+    assertOutsideProject(dirname(path), project);
+  }
+  return path;
+}
+
+export function assertOutsideProject(directory: string, project: string) {
+  const path = relative(resolveDestination(resolve(project)), directory);
   if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path)) {
     throw new Error("Select a harness state directory outside the target project");
   }

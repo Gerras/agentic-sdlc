@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
+import { resumeRun } from "../controller/runs/resume-run.js";
 import { startRun } from "../controller/runs/start-run.js";
 
 const usage = [
   "agentic-sdlc start --change <id> [--project <repo>] [--spec-root <openspec-dir>]",
   "  [--requirement <text>] [--request-key <key>] [--revision <base>] [--workflow delivery] [--state-dir <dir>]",
+  "agentic-sdlc resume --run <uuid> [--state-dir <dir>]",
 ].join("\n");
 
 async function main(argv: string[]) {
@@ -14,6 +16,28 @@ async function main(argv: string[]) {
     return;
   }
   const [command, ...args] = argv;
+  if (command === "resume") {
+    const { values } = parseArgs({
+      args,
+      options: {
+        run: { type: "string" },
+        "state-dir": { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+    if (values.help) {
+      console.log(usage);
+      return;
+    }
+    if (!values.run) {
+      throw new Error(usage);
+    }
+    const abort = new AbortController();
+    process.once("SIGINT", () => abort.abort());
+    const result = await resumeRun(values.run, values["state-dir"], undefined, abort.signal);
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
   if (command !== "start") {
     throw new Error(usage);
   }

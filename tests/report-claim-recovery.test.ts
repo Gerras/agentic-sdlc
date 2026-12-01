@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { change, startCommand, stockSchema, writeFixture } from "./fixtures/intake-cli.js";
@@ -106,6 +106,31 @@ test("a hard stop after commit keeps the original ledger's claim before publicat
   assert.equal(restored.runId, committed.run_id);
   assert.match(readFileSync(claimPath, "utf8"), /^[\da-f-]{36}\n$/);
   assert.ok(readFileSync(restored.reportPath, "utf8").includes(restored.runId));
+});
+
+test("a provisional claim checks its recorded canonical ledger regardless of filename", async (t) => {
+  const fixture = await hardStopStart(t, "stop-before-commit");
+  const claimPath = join(fixture.original.changeRoot, "runs", ".ledger");
+  const originalClaim = readFileSync(claimPath, "utf8");
+  const claim: unknown = JSON.parse(originalClaim);
+  assert.ok(claim && typeof claim === "object" && "databasePath" in claim);
+  assert.ok(typeof claim.databasePath === "string");
+
+  const renamed = join(fixture.original.stateDir, "custom ledger.sqlite");
+  renameSync(claim.databasePath, renamed);
+  const ledgerContents = readFileSync(renamed);
+  await assert.rejects(
+    startRun(fixture.alternate, "alternate", fixture.request),
+    /Cannot reconcile/,
+  );
+  assert.equal(readFileSync(claimPath, "utf8"), originalClaim);
+  assert.deepEqual(runRows(fixture.alternate), []);
+
+  // A canonical locator can resolve to a custom filename through an external database link.
+  writeFileSync(claimPath, JSON.stringify({ ...claim, databasePath: renamed }));
+  const recovered = await startRun(fixture.alternate, "alternate", fixture.request);
+  assert.equal(runRows(fixture.alternate)[0]?.run_id, recovered.runId);
+  assert.deepEqual(readFileSync(renamed), ledgerContents);
 });
 
 test("report claim promotion tolerates transient Windows sharing failures", async (t) => {

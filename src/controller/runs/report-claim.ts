@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import type { ChangeIdentity } from "../../store/run-store.js";
@@ -52,8 +52,7 @@ function readProvisional(claim: string): ProvisionalClaim {
       typeof data.ledgerId === "string" &&
       "databasePath" in data &&
       typeof data.databasePath === "string" &&
-      isAbsolute(data.databasePath) &&
-      basename(data.databasePath) === "runs.sqlite"
+      isAbsolute(data.databasePath)
     ) {
       return { ledgerId: data.ledgerId, databasePath: data.databasePath };
     }
