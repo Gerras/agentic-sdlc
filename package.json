@@ -10,7 +10,7 @@
     "build": "tsc --project tsconfig.build.json",
     "start": "node dist/cli/index.js start",
     "check": "node --run lint && node --run typecheck && node --run test",
-    "lint": "biome ci .",
+    "lint": "biome ci . && biome lint --only=style/noExcessiveLinesPerFile --config-path=./biome.file-limit.json .",
     "typecheck": "tsc --noEmit",
     "test": "node -e \"require('node:fs').rmSync('.test-build', { recursive: true, force: true })\" && tsc && node --test --test-isolation=process --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.test-build/scripts/require-executed-tests.js --test-reporter-destination=stderr \".test-build/tests/**/*.test.js\"",
     "format": "biome format --write ."
