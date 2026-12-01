@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { createFixtureRoleAdapter } from "../src/adapters/fixture-role-adapter.js";
 import { canonicalStartRequest, captureStartInputs } from "../src/controller/runs/manifest.js";
+import { resumeRun as resumeWithAdapter } from "../src/controller/runs/resume-run.js";
+import { RunStore } from "../src/store/run-store.js";
 import { change, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, tasksDocument } from "./fixtures/intake-export.js";
 import { createRunFixture, resumeRun, runRows, startRun } from "./fixtures/run-cli.js";
@@ -22,6 +26,19 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
   // SQLite v1 accepts integers above the Int32 range. Both are safe JS integers.
   const sequence = 2 ** 31;
   const generation = sequence + 10;
+  const oldProcess = spawnSync(process.execPath, ["-e", ""], {
+    timeout: 10_000,
+    windowsHide: true,
+  });
+  assert.ifError(oldProcess.error);
+  assert.equal(oldProcess.status, 0);
+  const oldLease = {
+    runId: first,
+    ownerId: randomUUID(),
+    ownerPid: oldProcess.pid,
+    generation,
+  };
+  const databasePath = join(fixture.stateDir, "runs.sqlite");
   const completedResult = JSON.stringify({
     kind: "succeeded",
     observation: {
@@ -31,7 +48,7 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
   });
   mkdirSync(fixture.stateDir, { recursive: true });
   {
-    using legacy = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"));
+    using legacy = new DatabaseSync(databasePath);
     legacy.exec(readFileSync(join("tests", "fixtures", "run-ledger-v1.sql"), "utf8"));
     legacy.prepare("INSERT INTO run_store VALUES (1, ?)").run(ledgerId);
     const insert = legacy.prepare(`
@@ -52,6 +69,9 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
         generation,
       );
     }
+    legacy
+      .prepare("UPDATE runs SET owner_id = ?, owner_pid = ? WHERE run_id = ?")
+      .run(oldLease.ownerId, oldLease.ownerPid, first);
     const intent = legacy.prepare(
       "INSERT INTO initial_intents VALUES (?, ?, 'observe-intake', ?, ?)",
     );
@@ -60,15 +80,47 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
   }
   writeFixture(fixture.changeRoot, { "runs/.ledger": `${ledgerId}\n` });
   const before = runRows(fixture);
+  assert.partialDeepStrictEqual(before[0], {
+    owner_id: oldLease.ownerId,
+    owner_pid: oldLease.ownerPid,
+    status: "pending",
+  });
 
   const replay = await startRun(fixture, "v1-0");
   assert.equal(replay.runId, first);
   assert.partialDeepStrictEqual(replay.output, { manifestDigest: manifest.digest });
   assert.deepEqual(runRows(fixture), before);
-  const result = await resumeRun(fixture, first);
-  assert.equal(result.transition, "committed");
-  assert.equal(result.invocationId, replay.invocationId);
-  assert.equal(result.reportPath, replay.reportPath);
+  const upgraded = await RunStore.open(databasePath);
+  try {
+    const pending = await upgraded.findRun(first);
+    assert.ok(pending);
+    assert.deepEqual(pending.lease, oldLease);
+    const adapter = createFixtureRoleAdapter();
+    let inspectedTakeover = false;
+    const result = await resumeWithAdapter(first, fixture.stateDir, {
+      async invoke(input, signal) {
+        const acquired = await upgraded.findRun(first);
+        assert.ok(acquired?.lease);
+        assert.equal(acquired.lease.generation, generation + 1);
+        assert.notEqual(acquired.lease.ownerId, oldLease.ownerId);
+        assert.deepEqual(acquired.intent, pending.intent);
+        assert.equal(await upgraded.release(oldLease), false);
+        assert.equal(
+          await upgraded.complete(oldLease, { status: "failed", resultJson: "{}" }),
+          false,
+        );
+        assert.deepEqual(await upgraded.findRun(first), acquired);
+        inspectedTakeover = true;
+        return adapter.invoke(input, signal);
+      },
+    });
+    assert.equal(inspectedTakeover, true);
+    assert.equal(result.transition, "committed");
+    assert.equal(result.invocationId, replay.invocationId);
+    assert.equal(result.reportPath, replay.reportPath);
+  } finally {
+    await upgraded.close();
+  }
   const [resumed, preserved] = runRows(fixture);
   assert.partialDeepStrictEqual(resumed, {
     run_id: first,
@@ -78,6 +130,9 @@ test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
     manifest_json: JSON.stringify(manifest),
   });
   assert.deepEqual(preserved, before[1]);
+  const finished = await resumeRun(fixture, first);
+  assert.equal(finished.transition, "finished");
+  assert.deepEqual(runRows(fixture), [resumed, preserved]);
   assert.equal(readFileSync(join(fixture.changeRoot, "runs", ".ledger"), "utf8"), `${ledgerId}\n`);
   const index = readFileSync(join(fixture.changeRoot, "verification.md"), "utf8");
   assert.ok(index.includes(`**Latest run** [${latest}]`));
