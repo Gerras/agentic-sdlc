@@ -1,6 +1,8 @@
 name: Harness checks
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
@@ -16,6 +18,10 @@ jobs:
         with:
           node-version: 24.22.3
           package-manager-cache: false
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/check-commit-title.ts
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
