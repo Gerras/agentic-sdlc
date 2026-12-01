@@ -7,6 +7,7 @@ import {
   readScenario,
   report,
   snapshot,
+  snapshotAfterStart,
   start,
   writeFixture,
 } from "./fixtures/intake-cli.js";
@@ -186,5 +187,5 @@ test("start leaves a partial plan editable when a mapped baseline scenario lacks
   const output = report(start(project));
 
   assert.partialDeepStrictEqual(output, { status: "planning_required", initialTaskIds: [] });
-  assert.deepEqual(snapshot(project), before);
+  assert.deepEqual(snapshotAfterStart(project, output), before);
 });
