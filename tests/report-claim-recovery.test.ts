@@ -12,7 +12,12 @@ const foreignHistory = /another (?:run )?history|another history or author/i;
 
 function startWithFault(
   context: TestContext,
-  mode: "fail" | "stop-before-commit" | "stop-after-commit" | "retry-promotion",
+  mode:
+    | "fail"
+    | "stop-before-commit"
+    | "stop-after-commit"
+    | "retry-promotion"
+    | "foreign-during-promotion",
 ) {
   const original = createRunFixture(context);
   const alternate = { ...original, stateDir: join(dirname(original.stateDir), "alternate state") };
@@ -116,6 +121,22 @@ test("report claim promotion tolerates transient Windows sharing failures", asyn
   assert.ok(
     existsSync(join(fixture.original.changeRoot, "runs", committed.run_id, "verification.md")),
   );
+});
+
+test("claim promotion preserves a foreign marker that appears during a Windows retry", async (t) => {
+  const fixture = startWithFault(t, "foreign-during-promotion");
+  const [code] = await fixture.closed;
+  assert.equal(runRows(fixture.original).length, 1);
+  if (process.platform !== "win32") {
+    assert.equal(code, 0, fixture.error());
+    return;
+  }
+
+  assert.equal(code, 1);
+  assert.match(fixture.error(), /Run .* is committed.*report claim changed during replacement/i);
+  assertUnpublished(fixture.original);
+  const marker = readFileSync(join(fixture.original.changeRoot, "runs", ".ledger"), "utf8");
+  assert.equal(marker, "3e289c58-73c9-4fe3-a59e-59d95d7855aa\n");
 });
 
 test("different ledgers racing to start the same change commit only one run", async (t) => {

@@ -35,7 +35,11 @@ DatabaseSync.prototype.exec = function (sql) {
   }
 };
 
-if (process.platform === "win32" && process.env.TEST_REPORT_CLAIM === "retry-promotion") {
+const renameMode = process.env.TEST_REPORT_CLAIM;
+if (
+  process.platform === "win32" &&
+  (renameMode === "retry-promotion" || renameMode === "foreign-during-promotion")
+) {
   const rename = fs.renameSync;
   let failuresRemaining = 2;
   fs.renameSync = (source, destination) => {
@@ -47,6 +51,9 @@ if (process.platform === "win32" && process.env.TEST_REPORT_CLAIM === "retry-pro
       const current = fs.readFileSync(destination, "utf8");
       assert.match(current, /^\{"version":1,/);
       failuresRemaining--;
+      if (renameMode === "foreign-during-promotion") {
+        fs.writeFileSync(destination, "3e289c58-73c9-4fe3-a59e-59d95d7855aa\n");
+      }
       process.stderr.write("Injected Windows report claim sharing failure\n");
       throw Object.assign(new Error("Injected report claim sharing failure"), { code: "EPERM" });
     }
