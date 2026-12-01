@@ -48,10 +48,41 @@ export function snapshot(root: string) {
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
-export function startCommand(project: string, args: string[], selectedChange = change) {
+export function snapshotAfterStart(project: string, output: object) {
+  assert.ok("reportPath" in output && typeof output.reportPath === "string");
+  const report = relative(project, output.reportPath);
+  const run = dirname(report);
+  const runs = dirname(run);
+  const generated = new Set([
+    report,
+    run,
+    runs,
+    join(runs, ".ledger"),
+    join(runs, ".ledger.lock"),
+    join(dirname(runs), "verification.md"),
+  ]);
+  return snapshot(project).filter((entry) => !generated.has(entry.path));
+}
+
+export function startCommand(
+  project: string,
+  args: string[],
+  selectedChange = change,
+  stateDir = join(dirname(project), "harness state"),
+) {
   return [
     process.execPath,
-    [cli, "start", "--project", project, "--change", selectedChange, ...args],
+    [
+      cli,
+      "start",
+      "--project",
+      project,
+      "--change",
+      selectedChange,
+      "--state-dir",
+      stateDir,
+      ...args,
+    ],
     { cwd: dirname(project), encoding: "utf8", timeout: 30_000 },
   ] as const;
 }
