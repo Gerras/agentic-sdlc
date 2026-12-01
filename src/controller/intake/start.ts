@@ -71,7 +71,11 @@ async function namedChecks(specRoot: string): Promise<Set<string>> {
   return names;
 }
 
-export async function startIntake(request: IntakeRequest): Promise<IntakeResult> {
+export async function prepareIntake(
+  request: IntakeRequest,
+  creationReceipt?: string,
+  inspectPrepared?: (specRoot: string) => Promise<void>,
+) {
   const { change, requirement } = request;
   if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
     throw new Error("Expected the name of an active OpenSpec change");
@@ -94,8 +98,13 @@ export async function startIntake(request: IntakeRequest): Promise<IntakeResult>
   await requireStockSchema(specRoot);
   const checks = await namedChecks(specRoot);
   if (requirement !== undefined) {
-    await createRequirement(specRoot, change, requirement);
+    await createRequirement(specRoot, change, requirement, creationReceipt, inspectPrepared);
   }
+  return { project, specRoot, change, checks };
+}
+
+export async function startIntake(request: IntakeRequest): Promise<IntakeResult> {
+  const { project, specRoot, change, checks } = await prepareIntake(request);
   const changes = await containedExisting(specRoot, join(specRoot, "changes"));
   const changeDir = await containedExisting(changes, join(changes, change));
   if (changeDir !== join(changes, change) || !(await stat(changeDir)).isDirectory()) {

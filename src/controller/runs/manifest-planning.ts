@@ -1,0 +1,194 @@
+import { lstat, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { isRecord, requireStockSchema } from "../intake/openspec.js";
+import { containedExisting, hasCode, isCapabilitySegment } from "../intake/paths.js";
+import { type IntakeRequest, type IntakeResult, startIntake } from "../intake/start.js";
+import { parseTaskPlan } from "../intake/tasks.js";
+import { digestBytes, digestTasks } from "./manifest-digest.js";
+import { isCredentialPath, readStableFile } from "./manifest-files.js";
+
+export type PlanningFile = {
+  readonly path: string;
+  readonly digest: string;
+};
+
+type PlanningInput = {
+  readonly path: string;
+  readonly bytes: Buffer;
+};
+
+export type SelectedChange = Omit<IntakeRequest, "requirement">;
+
+async function optionalPath(root: string, path: string): Promise<string | undefined> {
+  try {
+    return await containedExisting(root, path);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function optionalFile(
+  root: string,
+  path: string,
+  boundary = root,
+  includeBytes = true,
+): Promise<PlanningInput[]> {
+  try {
+    const actual = await containedExisting(boundary, join(root, path));
+    if (isCredentialPath(relative(root, actual))) {
+      throw new Error(`OpenSpec input points into a credential path: ${path}`);
+    }
+    const identity = await lstat(actual);
+    if (!identity.isFile()) {
+      throw new Error(`Expected an OpenSpec file at '${path}'`);
+    }
+    // An uninterpreted file can affect skip-specs validation by its presence.
+    const bytes = includeBytes
+      ? await readStableFile(actual, identity, (file) => file.readFile())
+      : Buffer.alloc(0);
+    return [{ path, bytes }];
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function deltaInputs(root: string, boundary: string, path: string): Promise<PlanningInput[]> {
+  const directory = await optionalPath(boundary, join(root, path));
+  if (directory === undefined) {
+    return [];
+  }
+
+  const inputs: PlanningInput[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.name.startsWith(".") || isCredentialPath(entry.name)) {
+      continue;
+    }
+    const entryPath = `${path}/${entry.name}`;
+    if (entry.isDirectory()) {
+      inputs.push(...(await deltaInputs(root, boundary, entryPath)));
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
+      if (entry.isSymbolicLink()) {
+        const target = await optionalPath(boundary, join(root, entryPath));
+        if (target === undefined || !(await stat(target)).isFile()) {
+          continue;
+        }
+      }
+      inputs.push(...(await optionalFile(root, entryPath, boundary, /\.md$/iu.test(entry.name))));
+    }
+  }
+  return inputs;
+}
+
+export async function capturePlanningFiles(
+  { specRoot, change }: SelectedChange,
+  preparedRoot = specRoot,
+): Promise<readonly PlanningInput[]> {
+  if (!isCapabilitySegment(change) || change.toLowerCase() === "archive") {
+    throw new Error("Expected the name of an active OpenSpec change");
+  }
+  const changes = await containedExisting(preparedRoot, join(preparedRoot, "changes"));
+  const changeDir = join(changes, change);
+  if (
+    (await containedExisting(changes, changeDir)) !== changeDir ||
+    !(await stat(changeDir)).isDirectory()
+  ) {
+    throw new Error(`Expected an active change directory for '${change}'`);
+  }
+
+  const prefix = `changes/${change}`;
+  const tasksPath = `${prefix}/tasks.md`;
+  let config = await optionalFile(specRoot, "config.yaml");
+  if (config.length === 0) {
+    config = await optionalFile(specRoot, "config.yml");
+  }
+  const profile = await optionalFile(specRoot, "harness.json");
+  const changeDocs = (
+    await Promise.all(
+      [".openspec.yaml", "README.md", "proposal.md", "design.md", "tasks.md"].map((name) =>
+        optionalFile(preparedRoot, `${prefix}/${name}`, changeDir),
+      ),
+    )
+  ).flat();
+  const deltaRoot = await optionalPath(changeDir, join(changeDir, "specs"));
+  const deltas =
+    deltaRoot === undefined ? [] : await deltaInputs(preparedRoot, deltaRoot, `${prefix}/specs`);
+  const tasks = changeDocs.find(({ path }) => path === tasksPath);
+  const capabilities = new Set(
+    parseTaskPlan(tasks?.bytes.toString("utf8") ?? "").referencedCapabilities,
+  );
+  for (const { path } of deltas) {
+    const match = /^(.+)\/spec\.md$/u.exec(path.slice(`${prefix}/specs/`.length));
+    if (match?.[1] !== undefined) {
+      capabilities.add(match[1]);
+    }
+  }
+  const baselineRoot = await optionalPath(specRoot, join(specRoot, "specs"));
+  const baselines =
+    baselineRoot === undefined
+      ? []
+      : (
+          await Promise.all(
+            [...capabilities].map((capability) =>
+              optionalFile(specRoot, `specs/${capability}/spec.md`, baselineRoot),
+            ),
+          )
+        ).flat();
+  return [...config, ...profile, ...changeDocs, ...deltas, ...baselines].sort((a, b) =>
+    a.path < b.path ? -1 : 1,
+  );
+}
+
+export function planningFiles(
+  inputs: readonly PlanningInput[],
+  change: string,
+  includeProgress = false,
+): readonly PlanningFile[] {
+  return inputs.map(({ path, bytes }) => ({
+    path,
+    digest:
+      !includeProgress && path === `changes/${change}/tasks.md`
+        ? digestTasks(bytes.toString("utf8"))
+        : digestBytes(bytes),
+  }));
+}
+
+export async function intakeFromCapturedPlanning(
+  change: SelectedChange,
+  inputs: readonly PlanningInput[],
+): Promise<{ intake: IntakeResult; checkNames: readonly string[] }> {
+  // Checking the live root ensures its schema cannot be silently replaced by
+  // the stock one in the isolated copy.
+  await requireStockSchema(change.specRoot);
+  const staging = await mkdtemp(join(tmpdir(), "agentic-sdlc-captured-intake-"));
+  try {
+    const specRoot = join(staging, "openspec");
+    await mkdir(join(specRoot, "changes", change.change), { recursive: true });
+    for (const { path, bytes } of inputs) {
+      const target = join(specRoot, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, bytes);
+    }
+    const intake = await startIntake({ project: staging, specRoot, change: change.change });
+    const checks = inputs.find(({ path }) => path === "harness.json");
+    const profile: unknown =
+      checks === undefined ? undefined : JSON.parse(checks.bytes.toString("utf8"));
+    // startIntake validated these values from the same immutable file bytes.
+    const checkNames: string[] =
+      isRecord(profile) && Array.isArray(profile.checks)
+        ? profile.checks.filter((check): check is string => typeof check === "string")
+        : [];
+    return {
+      intake: { ...intake, project: change.project, specRoot: change.specRoot },
+      checkNames,
+    };
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}

@@ -11,6 +11,7 @@ import {
   readScenario,
   report,
   snapshot,
+  snapshotAfterStart,
   start,
   startCommand,
   stockSchema,
@@ -174,7 +175,7 @@ for (const { name, specRootPath, args, firstChecked, initialTaskIds } of [
       { id: "1.1", checked: firstChecked, ...taskOne },
       { id: "1.2", checked: false, ...taskTwo },
     ]);
-    assert.deepEqual(snapshot(project), before);
+    assert.deepEqual(snapshotAfterStart(project, output), before);
   });
 }
 
@@ -194,5 +195,5 @@ test("start reads an active change with a legacy name", (context) => {
     specRoot,
     change: legacyChange,
   });
-  assert.deepEqual(snapshot(project), before);
+  assert.deepEqual(snapshotAfterStart(project, output), before);
 });
