@@ -16,10 +16,11 @@ These conventions apply to this repository. When the harness runs against anothe
 
 ### Blocking Biome rules
 
-Start with Biome's recommended preset. Set the following rules to `error` in their specified scopes.
+Start with Biome's recommended preset. Configure the rules below as errors in their specified scopes, with an earlier warning for file length.
 
 | Scope | Rules | Convention |
 | --- | --- | --- |
+| Maintained source, scripts and tests | `style/noExcessiveLinesPerFile` | Biome warns above 200 lines. `node --run lint` fails above 250. Blank lines and comments count. Split files by responsibility. |
 | Maintained TypeScript source and tests | `suspicious/noExplicitAny` | Accept untrusted inputs as `unknown` and validate them before use. |
 | Controller and adapter code | `nursery/noFloatingPromises`, `nursery/noMisusedPromises` | Await required writes and permission decisions. Return a promise when the caller owns completion. A bare `void persist()` can pass lint and still lose a checkpoint. |
 | Code that routes stage outcomes | `nursery/useExhaustiveSwitchCases` with `requireExplicitCase: true` | Give each declared outcome an explicit case, including when the switch has a `default` branch. |
