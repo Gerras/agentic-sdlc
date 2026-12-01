@@ -73,15 +73,11 @@ async function hasCommittedRun(claim: ProvisionalClaim, change: ChangeIdentity):
   }
 }
 
-async function replaceClaim(temporary: string, path: string, previous: Buffer): Promise<void> {
+export async function retryReportReplacement<T>(replace: () => T | Promise<T>): Promise<T> {
   const deadline = Date.now() + 1_000;
   for (;;) {
     try {
-      if (!readClaim(path)?.equals(previous)) {
-        throw new Error("The report claim changed during replacement. Retry this command.");
-      }
-      renameSync(temporary, path);
-      return;
+      return await replace();
     } catch (error) {
       // A Windows reader without delete sharing can briefly block atomic replacement.
       const sharingError =
@@ -105,7 +101,12 @@ async function writeClaim(
   writeFileSync(temp, contents, { flag: "wx", mode: 0o600 });
   if (previous !== undefined) {
     try {
-      await replaceClaim(temp, path, previous);
+      await retryReportReplacement(() => {
+        if (!readClaim(path)?.equals(previous)) {
+          throw new Error("The report claim changed during replacement. Retry this command.");
+        }
+        renameSync(temp, path);
+      });
       return;
     } catch (error) {
       unlinkSync(temp);
