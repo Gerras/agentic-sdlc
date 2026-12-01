@@ -58,6 +58,8 @@ Depends on the OpenSpec change format. This work can proceed while Phase 0 resol
 
   **Contract values.** On Windows with Node 24.22.3, the build and all 64 compiled tests passed. Disposable samples through `node --run lint` failed on a raw status property, reversed comparison, stage case label and hand-written `RolloutStatus` union, and passed with named values and ordinary text. Each check preserved the input bytes. The swept CLI replayed a planning run from the PR #12 build with identical JSON, then resumed it under its original UUID, report path and manifest digest. [Production and wire fixture checks](../../../tests/biome-profile.test.ts)
 
+  The production lint fixture also rejects raw strings supplied through nullish and logical fallbacks in contract properties and assignments. It accepts named fallback values and ordinary display text. All 65 compiled tests passed on Node 24.22.3 on Windows.
+
   **Numeric limits.** On Windows with Node 24.22.3, all 65 compiled tests passed. The package lint command rejected `maxBuffer: 64 * 1024 * 1024`, its single-literal equivalent, multiplication using named operands at the call site, and a raw timeout. It accepted the computation in a named constant and ordinary index arithmetic. A probe around the compiled harness's actual subprocess calls observed 67,108,864 bytes for Git and 16,777,216 for OpenSpec before and after the refactor.
 
 - [ ] 1.3 Implement policy-based stage selection, structured status and prospective grants. Verify that a low-risk change takes the short path, an observed contract change raises risk, and an informational review leaves eligible tasks runnable. Verify a blocking decision expires when its scope changes.

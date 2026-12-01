@@ -52,6 +52,10 @@ pattern report_value() {
       JsConditionalExpression(consequent=report_value()),
       JsConditionalExpression(alternate=report_value())
     },
+    any {
+      JsLogicalExpression(left=report_value()),
+      JsLogicalExpression(right=report_value())
+    },
     JsParenthesizedExpression(expression=report_value()),
     TsAsExpression(expression=report_value()),
     TsSatisfiesExpression(expression=report_value())
