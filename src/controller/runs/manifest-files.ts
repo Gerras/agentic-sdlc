@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import { type FileHandle, lstat, open, readlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { containedExisting, hasCode } from "../intake/paths.js";
 import type { TrackedInput } from "./manifest-base.js";
 import { digestBytes } from "./manifest-digest.js";
@@ -68,18 +68,45 @@ export function isCredentialPath(path: string): boolean {
     );
 }
 
+type WorkingLayout = {
+  readonly usesSymlinks: boolean;
+  readonly stagedPaths: ReadonlySet<string>;
+  readonly stagedDirectories: ReadonlySet<string>;
+};
+
+async function requireUnlinkedParent(project: string, filename: string, path: string) {
+  const parent = dirname(filename);
+  if ((await containedExisting(project, parent)) !== parent) {
+    throw new Error(`Cannot pin tracked path through a linked directory: ${path}`);
+  }
+}
+
 export async function workingInput(
   project: string,
   { path, mode, object }: TrackedInput,
   head: TrackedInput | undefined,
+  { usesSymlinks, stagedPaths, stagedDirectories }: WorkingLayout,
 ): Promise<WorkingInput | undefined> {
   const filename = join(project, path);
   try {
-    const parent = dirname(filename);
-    if ((await containedExisting(project, parent)) !== parent) {
-      throw new Error(`Cannot pin tracked path through a linked directory: ${path}`);
+    if (!stagedPaths.has(path)) {
+      // A staged leaf can replace a HEAD directory, including via a symlink.
+      for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent)) {
+        if (stagedPaths.has(parent)) {
+          const replacement = join(project, parent);
+          await requireUnlinkedParent(project, replacement, path);
+          if (!(await lstat(replacement)).isDirectory()) {
+            return { path, change: TrackedChange.Deleted };
+          }
+          break;
+        }
+      }
     }
+    await requireUnlinkedParent(project, filename, path);
     const stat = await lstat(filename);
+    if (stat.isDirectory() && stagedDirectories.has(path)) {
+      return { path, change: TrackedChange.Deleted };
+    }
     if (stat.isDirectory() && mode === GitFileMode.Gitlink) {
       // The parent repository pins the gitlink. Nested worktree contents are outside this base.
       return head?.object === object
@@ -105,8 +132,11 @@ export async function workingInput(
       throw new Error(`Cannot pin a non-file tracked input: ${path}`);
     }
     const fileMode = stat.mode & 0o100 ? GitFileMode.Executable : GitFileMode.Regular;
-    const workingMode =
-      process.platform === "win32" || mode === GitFileMode.Symlink ? mode : fileMode;
+    const emulatedLink = mode === GitFileMode.Symlink && !usesSymlinks;
+    const indexPermissions =
+      process.platform === "win32" &&
+      (mode === GitFileMode.Regular || mode === GitFileMode.Executable);
+    const workingMode = emulatedLink || indexPermissions ? mode : fileMode;
     const sha256 = createHash("sha256");
     const gitBlob = createHash(object.length === 64 ? "sha256" : "sha1").update(
       `blob ${stat.size}\0`,
@@ -127,7 +157,7 @@ export async function workingInput(
           digest: `sha256:${sha256.digest("hex")}`,
         };
   } catch (error) {
-    if (hasCode(error, "ENOENT")) {
+    if (hasCode(error, "ENOENT") || hasCode(error, "ENOTDIR")) {
       return head === undefined ? undefined : { path, change: TrackedChange.Deleted };
     }
     throw error;

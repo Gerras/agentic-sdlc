@@ -114,10 +114,12 @@ test("adapter receives the immutable intake snapshot and scope for that call", a
 });
 
 test("abort before dispatch does not invoke the role", async () => {
+  let calls = 0;
   const result = await runIntakeRoleAdapter(
     {
       invoke() {
-        assert.fail("a cancelled role was dispatched");
+        calls += 1;
+        return Promise.resolve(successfulReply);
       },
     },
     invocation,
@@ -125,6 +127,7 @@ test("abort before dispatch does not invoke the role", async () => {
   );
 
   assert.deepEqual(result, { kind: "interrupted" });
+  assert.equal(calls, 0);
 });
 
 test("abort during dispatch interrupts the call and excludes a late successful reply", async () => {
