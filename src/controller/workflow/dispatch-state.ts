@@ -63,6 +63,8 @@ interface DispatchImport {
 }
 
 export interface AcceptedDispatchAttempt {
+  /** The owning run supplies the sealed workflow for this attempt. */
+  readonly workflow: PinnedWorkflow;
   readonly stage: StageRef;
   readonly scope: DispatchScope;
   readonly invocation: unknown;
