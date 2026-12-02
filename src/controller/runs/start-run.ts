@@ -4,7 +4,7 @@ import { RunStore, type StartIdentity } from "../../store/run-store.js";
 import { prepareIntake } from "../intake/start.js";
 import type { WorkflowDefinition } from "../workflow/definition.js";
 import { deliveryWorkflow } from "../workflow/delivery.js";
-import { validateWorkflow } from "../workflow/validate.js";
+import { pinDeliveryWorkflow } from "../workflow/restore.js";
 import {
   admitStart,
   assertOutsideProject,
@@ -37,7 +37,7 @@ async function prepareRun(
   if (request.workflow !== undefined && request.workflow !== workflow.id) {
     throw new Error(`Unknown workflow: ${request.workflow}`);
   }
-  const pinned = validateWorkflow(workflow);
+  const pinned = pinDeliveryWorkflow(workflow);
 
   const { project, specRoot, change, revision } = request;
   if (request.requirement !== undefined) {

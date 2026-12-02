@@ -92,9 +92,11 @@ export function dispatchFixture() {
     outputs: PortRefs,
     runId = dispatchRunId,
     attemptScope = scope,
+    producingWorkflow = workflow,
   ) {
     const identity = { version: stageMessageVersion, runId, nodeId, attemptId };
     const attempt = {
+      workflow: producingWorkflow,
       stage: { id: nodeId, version: deliveryStageVersion },
       scope: attemptScope,
       invocation: { ...identity, message: StageMessageKind.Invoke, inputs },
