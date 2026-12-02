@@ -3,6 +3,7 @@ import {
   type PortBinding,
   type WorkflowEntry,
   WorkflowRouteKind,
+  WorkflowTerminalStatus,
 } from "./definition.js";
 import { type AcceptedAttempt, readAccepted, readSealedArtifact } from "./dispatch-records.js";
 import {
@@ -49,11 +50,7 @@ export async function resolveDispatchPath(
         selection.predecessorId,
         state.workflow,
       );
-      const transition = graph.transitions.find(
-        ({ from, outcome }) =>
-          from === accepted.result.nodeId && outcome === accepted.result.outcome,
-      );
-      const route = transition?.route;
+      const { route } = accepted;
       if (route?.kind !== WorkflowRouteKind.Stage || route.to !== nodeId) {
         throw new Error(
           `Accepted result "${accepted.result.nodeId}.${accepted.result.outcome}" does not reach "${nodeId}"`,
@@ -79,12 +76,21 @@ async function resolveImport(
   if (source.runId === state.active.runId && source.attemptId === state.active.attemptId) {
     throw new Error(`${label} cannot import its own output`);
   }
-  const { invocation, result } = await readAccepted(
+  const { invocation, result, route } = await readAccepted(
     reader,
     state.scope,
     source.runId,
     source.attemptId,
   );
+  if (
+    route?.kind !== WorkflowRouteKind.Terminal ||
+    route.status !== WorkflowTerminalStatus.Completed ||
+    !route.exports?.includes(source.port)
+  ) {
+    throw new Error(
+      `${label} has no authorized export "${source.port}" on ${result.nodeId}.${result.outcome}`,
+    );
+  }
   const ref = result.outputs[source.port];
   if (ref === undefined) {
     throw new Error(`${label} has no selected accepted import output "${source.port}"`);

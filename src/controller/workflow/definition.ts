@@ -15,6 +15,7 @@ export type PortBinding = { readonly port: string; readonly source: BindingSourc
 export const WorkflowRouteKind = { Stage: "stage", Terminal: "terminal" } as const;
 export const WorkflowTerminalStatus = {
   Delivered: "delivered",
+  Completed: "completed",
   Blocked: "blocked",
   Escalated: "escalated",
 } as const;
@@ -22,10 +23,16 @@ export const WorkflowTerminalStatus = {
 export type WorkflowTerminalStatus =
   (typeof WorkflowTerminalStatus)[keyof typeof WorkflowTerminalStatus];
 
-export type TerminalRoute = {
-  readonly kind: typeof WorkflowRouteKind.Terminal;
-  readonly status: WorkflowTerminalStatus;
-};
+export type TerminalRoute = { readonly kind: typeof WorkflowRouteKind.Terminal } & (
+  | {
+      readonly status: typeof WorkflowTerminalStatus.Completed;
+      readonly exports?: readonly string[];
+    }
+  | {
+      readonly status: Exclude<WorkflowTerminalStatus, typeof WorkflowTerminalStatus.Completed>;
+      readonly exports?: never;
+    }
+);
 
 export type StageRoute = {
   readonly kind: typeof WorkflowRouteKind.Stage;

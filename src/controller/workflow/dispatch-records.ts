@@ -1,4 +1,5 @@
 import { digestBytes } from "../runs/manifest-digest.js";
+import type { WorkflowTransition } from "./definition.js";
 import type {
   DispatchArtifactAddress,
   DispatchAttemptIdentity,
@@ -71,6 +72,7 @@ export interface AcceptedAttempt {
   readonly invocation: StageInvocation;
   readonly result: StageResult;
   readonly stage: StageContract;
+  readonly route: WorkflowTransition["route"] | undefined;
 }
 
 export async function readAccepted(
@@ -111,7 +113,10 @@ export async function readAccepted(
   }
   checkPorts(stage.inputs, invocation.inputs, `${label} invocation`);
   checkPorts(outcome.outputs, result.outputs, `${label} result`);
-  return { invocation, result, stage };
+  const route = graph.transitions.find(
+    ({ from, outcome }) => from === result.nodeId && outcome === result.outcome,
+  )?.route;
+  return { invocation, result, stage, route };
 }
 
 export async function readSealedArtifact(
