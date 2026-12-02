@@ -62,15 +62,34 @@ export async function startWithoutReply(fixture: RunFixture, key: string, extra:
   assert.equal(code, 0, stderr);
 }
 
-export async function resumeRun(fixture: RunFixture, runId: string) {
+async function runCommand(fixture: RunFixture, command: "resume" | "status", runId: string) {
   const { stdout } = await exec(
     process.execPath,
-    [cli, "resume", "--run", runId, "--state-dir", fixture.stateDir],
+    [cli, command, "--run", runId, "--state-dir", fixture.stateDir],
     { cwd: dirname(fixture.project), encoding: "utf8", timeout: 30_000 },
   );
-  const run = parseRun(stdout);
+  return parseRun(stdout);
+}
+
+export async function resumeRun(fixture: RunFixture, runId: string) {
+  const run = await runCommand(fixture, "resume", runId);
   assert.ok("transition" in run.output && typeof run.output.transition === "string");
   return { ...run, transition: run.output.transition };
+}
+
+export function statusRun(fixture: RunFixture, runId: string) {
+  return runCommand(fixture, "status", runId);
+}
+
+export function deliveryEntryRows(fixture: RunFixture) {
+  using database = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"), { readOnly: true });
+  return database
+    .prepare(`
+      SELECT run_id, cause_invocation_id, entry_id, node_id, attempt_id, invocation_json
+      FROM workflow_dispatch_intents
+      ORDER BY run_id
+    `)
+    .all();
 }
 
 export function runRows(fixture: RunFixture) {

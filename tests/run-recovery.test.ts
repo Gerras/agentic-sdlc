@@ -7,7 +7,14 @@ import { test } from "node:test";
 import { createFixtureRoleAdapter, FixtureBehavior } from "../src/adapters/fixture-role-adapter.js";
 import { resumeRun } from "../src/controller/runs/resume-run.js";
 import { stockSchema, writeFixture } from "./fixtures/intake-cli.js";
-import { createRunFixture, resumeRun as resumeCli, runRows, startRun } from "./fixtures/run-cli.js";
+import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake-export.js";
+import {
+  createRunFixture,
+  deliveryEntryRows,
+  resumeRun as resumeCli,
+  runRows,
+  startRun,
+} from "./fixtures/run-cli.js";
 
 test("a live writer keeps its lease and a fresh CLI takes over after simulated PID reuse", {
   timeout: 90_000,
@@ -44,6 +51,9 @@ test("a live writer keeps its lease and a fresh CLI takes over after simulated P
   const recovered = await resumeCli(fixture, started.runId);
   assert.equal(recovered.transition, "committed");
   assert.equal(recovered.reportPath, started.reportPath);
+  assert.partialDeepStrictEqual(started.output, { status: "planning_required" });
+  assert.equal(Object.hasOwn(recovered.output, "deliveryEntry"), false);
+  assert.deepEqual(deliveryEntryRows(fixture), []);
   assert.partialDeepStrictEqual(runRows(fixture), [
     {
       run_id: started.runId,
@@ -55,10 +65,11 @@ test("a live writer keeps its lease and a fresh CLI takes over after simulated P
   ]);
 });
 
-test("an interrupted fixture remains pending and a malformed reply ends that intent once", async (context) => {
+test("an interrupted, invalid or failed intake cannot enqueue Plan for an otherwise ready run", async (context) => {
   const fixture = createRunFixture(context);
-  writeFixture(fixture.specRoot, { "config.yaml": stockSchema });
-  const started = await startRun(fixture, "adapter-outcomes", ["--requirement", "Observe intake."]);
+  seedExisting(fixture.specRoot, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
+  const started = await startRun(fixture, "adapter-outcomes");
+  assert.partialDeepStrictEqual(started.output, { status: "ready", initialTaskIds: ["1.1"] });
   const interrupted = await resumeRun(
     started.runId,
     fixture.stateDir,
@@ -66,6 +77,8 @@ test("an interrupted fixture remains pending and a malformed reply ends that int
   );
   assert.equal(interrupted.dispatchStatus, "pending");
   assert.equal(interrupted.transition, "interrupted");
+  assert.equal(Object.hasOwn(interrupted, "deliveryEntry"), false);
+  assert.deepEqual(deliveryEntryRows(fixture), []);
   const invalid = await resumeRun(
     started.runId,
     fixture.stateDir,
@@ -73,9 +86,23 @@ test("an interrupted fixture remains pending and a malformed reply ends that int
   );
   assert.equal(invalid.transition, "committed");
   assert.equal(invalid.dispatchStatus, "invalid_output");
-  const replay = await resumeRun(started.runId, fixture.stateDir);
+  assert.equal(Object.hasOwn(invalid, "deliveryEntry"), false);
+  assert.deepEqual(deliveryEntryRows(fixture), []);
+  const replay = await resumeCli(fixture, started.runId);
   assert.equal(replay.transition, "finished");
   assert.equal(replay.dispatchStatus, "invalid_output");
+  assert.equal(Object.hasOwn(replay.output, "deliveryEntry"), false);
+
+  const failing = await startRun(fixture, "adapter-failure");
+  const failed = await resumeRun(failing.runId, fixture.stateDir, {
+    invoke() {
+      throw new Error("Fixture failure");
+    },
+  });
+  assert.equal(failed.transition, "committed");
+  assert.equal(failed.dispatchStatus, "failed");
+  assert.equal(Object.hasOwn(failed, "deliveryEntry"), false);
+  assert.deepEqual(deliveryEntryRows(fixture), []);
 });
 
 test("a legacy writer remains fenced until its PID exits", async (context) => {

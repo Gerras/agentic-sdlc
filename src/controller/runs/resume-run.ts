@@ -1,22 +1,13 @@
 import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js";
-import {
-  type IntakeRoleAdapter,
-  intakeStage,
-  runIntakeRoleAdapter,
-} from "../../adapters/intake-role.js";
+import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
-import {
-  AcquireOutcomeKind,
-  IntentStatus,
-  type RunRecord,
-  type RunStore,
-} from "../../store/run-store.js";
-import { IntakeStatus } from "../intake/intake-status.js";
+import { AcquireOutcomeKind, IntentStatus, type RunStore } from "../../store/run-store.js";
 import { openExistingRun } from "./local-state.js";
+import { intakeObserverInput, preparePlanEntry, recoverPlanEntry } from "./plan-entry.js";
 import { publishReports } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
-import { assertSupportedRunWorkflow, storedIntake, verifiedManifest } from "./sealed-inputs.js";
+import { assertSupportedRunWorkflow } from "./sealed-inputs.js";
 
 const ResumeTransition = {
   Committed: "committed",
@@ -25,24 +16,6 @@ const ResumeTransition = {
   Busy: AcquireOutcomeKind.Busy,
 } as const;
 type ResumeTransition = (typeof ResumeTransition)[keyof typeof ResumeTransition];
-
-function fixtureInput(run: RunRecord) {
-  if (run.intent.stage !== intakeStage) {
-    throw new Error(`No qualified fixture for stored stage '${run.intent.stage}'`);
-  }
-  const { status, initialTaskIds } = storedIntake(run);
-  if (
-    (status !== IntakeStatus.Ready && status !== IntakeStatus.PlanningRequired) ||
-    !Array.isArray(initialTaskIds) ||
-    !initialTaskIds.every((id): id is string => typeof id === "string")
-  ) {
-    throw new Error("Invalid stored input for the intake fixture");
-  }
-  return {
-    inputDigest: verifiedManifest(run).manifestDigest,
-    intake: { status, initialTaskIds },
-  } as const;
-}
 
 async function advanceFixture(
   store: RunStore,
@@ -66,7 +39,7 @@ async function advanceFixture(
   const { lease } = acquired;
   try {
     const invocation = {
-      ...fixtureInput(run),
+      ...intakeObserverInput(run),
       runId: run.runId,
       generation: lease.generation,
       attemptId: run.intent.invocationId,
@@ -76,10 +49,15 @@ async function advanceFixture(
       await store.release(lease);
       return ResumeTransition.Interrupted;
     }
-    const accepted = await store.complete(lease, {
-      status: result.kind,
-      resultJson: JSON.stringify(result),
-    });
+    const successor =
+      result.kind === RoleOutcomeKind.Succeeded
+        ? await preparePlanEntry(run, result.observation)
+        : undefined;
+    const accepted = await store.complete(
+      lease,
+      { status: result.kind, resultJson: JSON.stringify(result) },
+      successor,
+    );
     return accepted ? ResumeTransition.Committed : ResumeTransition.Busy;
   } catch (error) {
     await store.release(lease);
@@ -104,8 +82,11 @@ export async function resumeRun(
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);
     }
+    if (transition === ResumeTransition.Finished) {
+      await recoverPlanEntry(store, current);
+    }
     await publishReports(store, current);
-    return { ...runSummary(current), transition };
+    return { ...(await runSummary(store, current)), transition };
   } finally {
     await store.close();
   }

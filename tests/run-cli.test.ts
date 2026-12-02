@@ -7,6 +7,7 @@ import { seedExisting, taskOne, tasksDocument, taskTwo } from "./fixtures/intake
 import {
   authoredSnapshot,
   createRunFixture,
+  deliveryEntryRows,
   resumeRun,
   runRows,
   startRun,
@@ -137,6 +138,14 @@ test("replay and concurrent resume use the pinned intake while report order foll
   assert.match(readFileSync(first.reportPath, "utf8"), /Initial fixture dispatch: succeeded/);
   assert.match(readFileSync(second.reportPath, "utf8"), /Initial fixture dispatch: pending/);
   assert.deepEqual(authoredSnapshot(fixture), revised);
+
+  const withoutInitialTasks = await resumeRun(fixture, second.runId);
+  assert.equal(withoutInitialTasks.dispatchStatus, "succeeded");
+  assert.equal(Object.hasOwn(withoutInitialTasks.output, "deliveryEntry"), false);
+  assert.deepEqual(
+    deliveryEntryRows(fixture).map(({ run_id }) => run_id),
+    [first.runId],
+  );
 });
 
 test("start and resume reject a ledger moved into the project even through a linked state directory", async (context) => {

@@ -67,7 +67,7 @@ export async function inspectRunPolicy(
     if (!current) {
       throw new Error(`Run disappeared while inspecting policy: ${runId}`);
     }
-    const summary = runSummary(current);
+    const summary = await runSummary(store, current);
     try {
       await publishReports(store, current);
       return summary;
