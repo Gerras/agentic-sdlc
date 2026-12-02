@@ -1,5 +1,11 @@
 import { isRecord } from "../intake/openspec.js";
-import { DeliveryArtifactType, deliveryRepairContract, deliveryWorkflowId } from "./delivery.js";
+import {
+  DeliveryArtifactType,
+  DeliveryNode,
+  DeliveryOutcome,
+  deliveryRepairContract,
+  deliveryWorkflowId,
+} from "./delivery.js";
 import type { DispatchPath } from "./dispatch-path.js";
 import { readSealedArtifact } from "./dispatch-records.js";
 import {
@@ -44,46 +50,51 @@ function reviewedScenarios(requirements: SealedDispatchArtifact): ReadonlySet<st
   return ids;
 }
 
-export async function validateReviewRepair(
+export async function validateReviewHandoff(
   state: DispatchRunState,
   reader: DispatchReader,
   path: DispatchPath,
   inputs: ReadonlyMap<string, SealedDispatchArtifact>,
 ): Promise<void> {
-  const { graph } = state.workflow;
-  const { from, outcome, to, requirementsPort, candidateBinding, findingsBinding } =
-    deliveryRepairContract;
   if (
-    graph.id !== deliveryWorkflowId ||
-    path.kind !== DispatchSelectionKind.Transition ||
-    path.accepted.result.nodeId !== from ||
-    path.accepted.result.outcome !== outcome ||
-    state.active.nodeId !== to
+    state.workflow.graph.id !== deliveryWorkflowId ||
+    path.kind !== DispatchSelectionKind.Transition
   ) {
     return;
   }
-  const candidate = inputs.get(candidateBinding.port);
-  const feedback = inputs.get(findingsBinding.port);
-  const repairRequirements = inputs.get(requirementsPort);
-  const review = path.accepted.invocation;
+  const { from, outcome, to, requirementsPort, candidateBinding, findingsBinding } =
+    deliveryRepairContract;
+  const { invocation: review, result } = path.accepted;
+  const target = state.active.nodeId;
+  const isRepair = result.outcome === outcome && target === to;
+  const isApproval = result.outcome === DeliveryOutcome.Approved && target === DeliveryNode.Accept;
+  if (result.nodeId !== from || (!isRepair && !isApproval)) {
+    return;
+  }
+
+  const requirements = inputs.get(requirementsPort);
   const requirementsRef = review.inputs[requirementsPort];
+  if (requirementsRef === undefined || requirements === undefined) {
+    throw new Error("Review handoff requires the reviewed and pinned requirements");
+  }
   if (
-    candidate === undefined ||
-    feedback === undefined ||
-    requirementsRef === undefined ||
-    repairRequirements === undefined
+    requirementsRef.type !== requirements.ref.type ||
+    requirementsRef.digest !== requirements.ref.digest
   ) {
     throw new Error(
-      "Review repair requires the accepted review's candidate, findings and requirements",
+      `The reviewed requirements differ from the pinned requirements for "${target}"`,
     );
   }
-  if (
-    requirementsRef.type !== repairRequirements.ref.type ||
-    requirementsRef.digest !== repairRequirements.ref.digest
-  ) {
-    throw new Error("The reviewed requirements differ from the repair's sealed requirements");
+  if (!isRepair) {
+    return;
   }
-  const ids = reviewedScenarios(repairRequirements);
+
+  const candidate = inputs.get(candidateBinding.port);
+  const feedback = inputs.get(findingsBinding.port);
+  if (candidate === undefined || feedback === undefined) {
+    throw new Error("Review repair requires the accepted review's candidate and findings");
+  }
+  const ids = reviewedScenarios(requirements);
   const { findings } = objectPayload(feedback, "review findings");
   if (!Array.isArray(findings) || findings.length === 0) {
     throw new Error("Accepted review repair has no findings");

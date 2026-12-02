@@ -131,10 +131,14 @@ The controller SHALL route a result only through an edge declared for that outco
 
 Each loop SHALL declare one header node. Entry from outside the loop and every back edge owned by that loop SHALL target its header. Nested loops SHALL have their own headers and bounded traversals. Intake SHALL reject invalid entry or re-entry edges before dispatch and identify the loop, offending edge and expected header.
 
+Entry from outside a loop SHALL start an activation with its declared traversal allowance. All back edges in that activation SHALL share its counter. Restart SHALL preserve the active counters and total run usage. Exit closes the activation. Entering that loop again SHALL start a fresh activation subject to the remaining run-wide budget.
+
 #### Scenario: Nested loops return to their respective headers
 
 - **WHEN** an inner loop requests another pass, then exits, and the enclosing loop later requests another pass
 - **THEN** each back edge creates a fresh attempt at its own loop's header and charges that loop's traversal budget once
+- **WHEN** the next outer pass enters the inner loop again and the controller restarts after one inner traversal
+- **THEN** the second inner activation has spent exactly one traversal from its fresh allowance, and the enclosing activation and run retain their cumulative charges
 
 #### Scenario: A back edge jumps across loop boundaries
 
@@ -143,11 +147,11 @@ Each loop SHALL declare one header node. Entry from outside the loop and every b
 
 ### Requirement: A subflow returns to its exact caller once
 
-Each subflow call SHALL bind a distinct call identity to the run, caller invocation, return point and callee invocation. An accepted terminal outcome SHALL resume only that caller at the saved point after the call. The caller SHALL route the outcome through its own declared transitions. Recovery and duplicate result delivery SHALL produce exactly one committed caller resumption per accepted return.
+Each subflow call SHALL bind a distinct call identity to the run, caller invocation, saved return point and callee execution. Every stage attempt in that execution, including retries and the terminal attempt, SHALL retain that ownership. A nested call SHALL have its own identity and return to its immediate caller. An accepted terminal outcome SHALL resume only that caller at the saved point after the call. The caller SHALL route the outcome through its own declared transitions. Recovery and duplicate result delivery SHALL produce exactly one committed caller resumption per accepted return.
 
 #### Scenario: Two nodes call the same Judge across a restart
 
-- **WHEN** node A finishes a call to Judge, node B calls the same Judge in the same run, and A's result is replayed while B is waiting
+- **WHEN** node A finishes a two-stage Judge call, node B calls the same Judge in the same run, and A's terminal result is replayed while B is waiting
 - **THEN** B remains suspended until its own Judge returns, even when both calls produce identical outcome and artifact bytes
 - **WHEN** the controller commits B's Judge return and stops before resuming B, then a fresh process resumes the run and receives the result again
 - **THEN** A and B each advance from their own saved call site exactly once, each receives its own call's result identity, and the ledger shows one logical Judge call per caller

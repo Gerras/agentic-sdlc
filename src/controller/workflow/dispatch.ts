@@ -1,6 +1,6 @@
 import { resolveDispatchBinding, resolveDispatchPath } from "./dispatch-path.js";
 import { checkPorts, requireStage, sameAttempt } from "./dispatch-records.js";
-import { validateReviewRepair } from "./dispatch-review.js";
+import { validateReviewHandoff } from "./dispatch-review.js";
 import {
   type DispatchAttemptIdentity,
   type DispatchReader,
@@ -63,7 +63,7 @@ export async function prepareWorkflowDispatch(
     throw new Error("Prepared dispatch did not produce an invocation");
   }
   checkPorts(stage.inputs, invocation.inputs, `Dispatch "${nodeId}"`);
-  await validateReviewRepair(state, reader, path, inputs);
+  await validateReviewHandoff(state, reader, path, inputs);
   if (path.kind === DispatchSelectionKind.Entry) {
     return { invocation };
   }

@@ -3,7 +3,17 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { isRecord } from "../src/controller/intake/openspec.js";
 import { startRun } from "../src/controller/runs/start-run.js";
-import { deliveryWorkflow } from "../src/controller/workflow/delivery.js";
+import {
+  BindingSourceKind,
+  type WorkflowDefinition,
+  WorkflowRouteKind,
+  WorkflowTerminalStatus,
+} from "../src/controller/workflow/definition.js";
+import {
+  DeliveryNode,
+  DeliveryPort,
+  deliveryWorkflow,
+} from "../src/controller/workflow/delivery.js";
 import { restoreDeliveryWorkflow } from "../src/controller/workflow/restore.js";
 import { validateWorkflow } from "../src/controller/workflow/validate.js";
 import { change, stockSchema, writeFixture } from "./fixtures/intake-cli.js";
@@ -107,4 +117,56 @@ test("a pin that cannot be restored from JSON leaves a new change unpublished", 
     assert.equal(existsSync(fixture.changeRoot), false);
     assert.deepEqual(runRows(fixture), []);
   }
+});
+
+test("start checks stored binding shapes even for an unreachable node", async (t) => {
+  const fixture = createRunFixture(t);
+  writeFixture(fixture.specRoot, { "config.yaml": stockSchema });
+  const request = { ...fixture, change, requirement: "Keep missing quantities blank." };
+  const stage = deliveryWorkflow.nodes.find((node) => node.id === DeliveryNode.Plan)?.stage;
+  assert.ok(stage);
+  const unreachableId = "unused-planner";
+
+  const graphWithUnusedPlanner = (kind: BindingSourceKind): WorkflowDefinition => ({
+    ...deliveryWorkflow,
+    nodes: [
+      ...deliveryWorkflow.nodes,
+      {
+        id: unreachableId,
+        stage,
+        bindings: [
+          { port: DeliveryPort.Requirements, source: { kind, port: DeliveryPort.Requirements } },
+        ],
+      },
+    ],
+    transitions: [
+      ...deliveryWorkflow.transitions,
+      ...deliveryWorkflow.transitions
+        .filter((edge) => edge.from === DeliveryNode.Plan)
+        .map(({ outcome }) => ({
+          from: unreachableId,
+          outcome,
+          route: { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Blocked },
+        })),
+    ],
+  });
+
+  // Simulate graph data supplied by a caller outside TypeScript's type checks.
+  const malformed = graphWithUnusedPlanner("unknown" as BindingSourceKind);
+  const stored: unknown = JSON.parse(JSON.stringify(validateWorkflow(malformed)));
+  assert.throws(() => restoreDeliveryWorkflow(stored), /workflow pin/);
+  await assert.rejects(
+    startRun(request, "unused-planner", fixture.stateDir, malformed),
+    /workflow pin/,
+  );
+  assert.equal(existsSync(fixture.changeRoot), false);
+  assert.deepEqual(runRows(fixture), []);
+
+  const valid = graphWithUnusedPlanner(BindingSourceKind.RunInput);
+  await startRun(request, "unused-planner", fixture.stateDir, valid);
+  const [row] = runRows(fixture);
+  assert.ok(row && typeof row.manifest_json === "string");
+  const manifest: unknown = JSON.parse(row.manifest_json);
+  assert.ok(isRecord(manifest));
+  assert.deepEqual(restoreDeliveryWorkflow(manifest.workflow).graph, valid);
 });
