@@ -102,6 +102,19 @@ function isStoredGraph(value: unknown): value is WorkflowDefinition {
   );
 }
 
+function requireSupportedPin(
+  value: unknown,
+): asserts value is { readonly graph: WorkflowDefinition; readonly stages?: unknown } {
+  if (
+    !isRecord(value) ||
+    !isStoredGraph(value.graph) ||
+    value.graph.id !== deliveryWorkflow.id ||
+    value.graph.version !== deliveryWorkflow.version
+  ) {
+    throw new Error("Expected a supported delivery workflow pin from run intake");
+  }
+}
+
 /** Intake can only admit pins that can be recovered from the JSON ledger. */
 export function pinDeliveryWorkflow(graph: WorkflowDefinition) {
   const pinned = validateWorkflow(graph);
@@ -114,19 +127,13 @@ export function pinDeliveryWorkflow(graph: WorkflowDefinition) {
   if (!isDeepStrictEqual(stored, pinned)) {
     throw new Error("The workflow pin must be losslessly representable as JSON");
   }
+  requireSupportedPin(stored);
   return pinned;
 }
 
 /** Restore the sealed edges, and require the installed handlers' contracts to match the pin. */
 export function restoreDeliveryWorkflow(value: unknown) {
-  if (
-    !isRecord(value) ||
-    !isStoredGraph(value.graph) ||
-    value.graph.id !== deliveryWorkflow.id ||
-    value.graph.version !== deliveryWorkflow.version
-  ) {
-    throw new Error("Delivery dispatch requires a supported workflow pin from run intake");
-  }
+  requireSupportedPin(value);
   const pinned = validateWorkflow(value.graph);
   if (!isDeepStrictEqual(value.stages, pinned.stages)) {
     throw new Error("Installed stage contracts differ from the versions sealed at intake");
