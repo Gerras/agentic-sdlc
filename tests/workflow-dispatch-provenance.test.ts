@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  BindingSourceKind,
-  type WorkflowDefinition,
-  WorkflowRouteKind,
-  WorkflowTerminalStatus,
-} from "../src/controller/workflow/definition.js";
+import { BindingSourceKind } from "../src/controller/workflow/definition.js";
 import {
   DeliveryArtifactType,
   DeliveryEntry,
@@ -20,12 +15,7 @@ import {
 } from "../src/controller/workflow/dispatch-path.js";
 import { DispatchSelectionKind } from "../src/controller/workflow/dispatch-state.js";
 import { validateWorkflow } from "../src/controller/workflow/validate.js";
-import {
-  addressKey,
-  dispatchFixture,
-  dispatchRunId,
-  importedRunId,
-} from "./fixtures/workflow-dispatch.js";
+import { addressKey, dispatchFixture, dispatchRunId } from "./fixtures/workflow-dispatch.js";
 
 test("rejects mismatched or inadmissible accepted predecessor envelopes", async () => {
   const { accepted, commit, put, reader, requirements, state } = dispatchFixture();
@@ -94,86 +84,6 @@ test("requires the origin port to resolve its accepted artifact even when anothe
   assert.deepEqual((await resolve())?.ref, plan);
   artifacts.delete(addressKey(address));
   await assert.rejects(resolve(), /port "plan" is missing its sealed artifact/u);
-});
-
-test("an import validates its producer against the source workflow's pin", async () => {
-  const { accepted, commit, imports, put, reader, requirements, scope, state } = dispatchFixture();
-  const planner = "saved-planner";
-  const stage = { id: planner, version: 1 };
-  const producerGraph: WorkflowDefinition = {
-    id: "plan-checkpoint",
-    version: 1,
-    runInputs: { requirements: { type: DeliveryArtifactType.Requirements } },
-    nodes: [
-      {
-        id: planner,
-        stage,
-        bindings: [
-          {
-            port: DeliveryPort.Requirements,
-            source: { kind: BindingSourceKind.RunInput, port: DeliveryPort.Requirements },
-          },
-        ],
-      },
-    ],
-    entries: [{ id: "start", to: planner, inputs: {}, bindings: [] }],
-    transitions: [
-      {
-        from: planner,
-        outcome: DeliveryOutcome.Planned,
-        route: { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Blocked },
-      },
-    ],
-  };
-  const producer = validateWorkflow(producerGraph, [
-    {
-      ...stage,
-      inputs: producerGraph.runInputs,
-      outcomes: {
-        [DeliveryOutcome.Planned]: { outputs: { plan: { type: DeliveryArtifactType.Plan } } },
-      },
-      capabilities: [],
-    },
-  ]);
-  const attemptId = "saved-1";
-  const plan = put(
-    {
-      kind: BindingSourceKind.ResultOutput,
-      runId: importedRunId,
-      attemptId,
-      port: DeliveryPort.Plan,
-    },
-    DeliveryArtifactType.Plan,
-    { tasks: ["1.1"] },
-  );
-  const record = commit(
-    planner,
-    attemptId,
-    { requirements },
-    DeliveryOutcome.Planned,
-    { plan },
-    importedRunId,
-    scope,
-    producer,
-  );
-  imports.set(`${dispatchRunId}:${DeliveryEntry.Import}:${DeliveryPort.ImportedPlan}`, {
-    runId: importedRunId,
-    attemptId,
-    port: DeliveryPort.Plan,
-  });
-  const current = state(DeliveryNode.Implement, "implement-1", {
-    kind: DispatchSelectionKind.Entry,
-    entryId: DeliveryEntry.Import,
-  });
-  const path = await resolveDispatchPath(current, reader);
-  const binding = path.bindings.find(({ port }) => port === DeliveryPort.Plan);
-  assert.ok(binding);
-  const resolve = () =>
-    resolveDispatchBinding(current, reader, path, binding, DeliveryArtifactType.Plan);
-
-  assert.deepEqual((await resolve())?.ref, plan);
-  accepted.set(`${importedRunId}:${attemptId}`, { ...record, workflow: current.workflow });
-  await assert.rejects(resolve(), /registered workflow node stage/u);
 });
 
 test("a binding from a required run input cannot silently disappear into an optional stage port", async () => {

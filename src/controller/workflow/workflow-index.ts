@@ -6,7 +6,13 @@ import {
   WorkflowTerminalStatus,
   type WorkflowTransition,
 } from "./definition.js";
-import { type StageContract, stageContract, validatePorts, validateRef } from "./registry.js";
+import {
+  type StageContract,
+  type StagePorts,
+  stageContract,
+  validatePorts,
+  validateRef,
+} from "./registry.js";
 
 type ResolvedNode = {
   readonly node: WorkflowNode;
@@ -24,6 +30,9 @@ function validateTerminal(route: TerminalRoute, label: string, exhausted = false
   if (route.kind !== WorkflowRouteKind.Terminal) {
     throw new Error(`${label} must end in a terminal outcome`);
   }
+  if (route.status !== WorkflowTerminalStatus.Completed && Object.hasOwn(route, "exports")) {
+    throw new Error(`${label} can export outputs only on completion`);
+  }
   switch (route.status) {
     case WorkflowTerminalStatus.Blocked:
     case WorkflowTerminalStatus.Escalated:
@@ -33,8 +42,27 @@ function validateTerminal(route: TerminalRoute, label: string, exhausted = false
         throw new Error(`${label} cannot deliver after exhausting a loop`);
       }
       return;
+    case WorkflowTerminalStatus.Completed:
+      if (exhausted) {
+        throw new Error(`${label} cannot complete after exhausting a loop`);
+      }
+      return;
     default:
       throw new Error(`${label} has an unknown terminal status`);
+  }
+}
+
+function validateExports(route: TerminalRoute, outputs: StagePorts, label: string): void {
+  if (!Object.hasOwn(route, "exports")) {
+    return;
+  }
+  const ports = route.exports;
+  if (
+    !Array.isArray(ports) ||
+    new Set(ports).size !== ports.length ||
+    ports.some((port) => typeof port !== "string" || !Object.hasOwn(outputs, port))
+  ) {
+    throw new Error(`${label} must export distinct declared output ports`);
   }
 }
 
@@ -77,7 +105,10 @@ export function indexWorkflow(
     const { from, outcome, route } = transition;
     const label = edgeName(transition);
     const resolved = nodes.get(from);
-    if (resolved === undefined || !Object.hasOwn(resolved.stage.outcomes, outcome)) {
+    const outcomes = resolved?.stage.outcomes;
+    const declaration =
+      outcomes && Object.hasOwn(outcomes, outcome) ? outcomes[outcome] : undefined;
+    if (resolved === undefined || declaration === undefined) {
       throw new Error(`Workflow edge ${label} has no registered outcome`);
     }
     if (resolved.outgoing.has(outcome)) {
@@ -98,6 +129,7 @@ export function indexWorkflow(
         break;
       case WorkflowRouteKind.Terminal:
         validateTerminal(route, `Workflow edge ${label}`);
+        validateExports(route, declaration.outputs, `Workflow edge ${label}`);
         break;
       default:
         throw new Error(`Workflow edge ${label} has an unknown route`);
