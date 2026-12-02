@@ -16,6 +16,7 @@ import {
   type StageResult,
 } from "./messages.js";
 import { type StageContract, type StagePorts, type StageRef, stageContract } from "./registry.js";
+import type { PinnedWorkflow } from "./validate.js";
 
 export function sameAttempt(
   first: DispatchAttemptIdentity,
@@ -74,10 +75,10 @@ export interface AcceptedAttempt {
 
 export async function readAccepted(
   reader: DispatchReader,
-  stages: readonly StageContract[],
   scope: DispatchScope,
   runId: string,
   attemptId: string,
+  workflow?: PinnedWorkflow,
 ): Promise<AcceptedAttempt> {
   const label = `Accepted attempt "${attemptId}"`;
   const accepted = await reader.readAcceptedAttempt(runId, attemptId);
@@ -96,7 +97,12 @@ export async function readAccepted(
   ) {
     throw new Error(`${label} does not match its invocation and result identity`);
   }
-  const stage = requireStage(stages, accepted.stage, label);
+  const { graph, stages } = workflow ?? accepted.workflow;
+  const origin = graph.nodes.find(({ id }) => id === invocation.nodeId);
+  if (origin?.stage.id !== accepted.stage.id || origin.stage.version !== accepted.stage.version) {
+    throw new Error(`${label} does not use its registered workflow node stage`);
+  }
+  const stage = requireStage(stages, origin.stage, label);
   const outcome = Object.hasOwn(stage.outcomes, result.outcome)
     ? stage.outcomes[result.outcome]
     : undefined;

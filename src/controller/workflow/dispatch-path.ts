@@ -1,4 +1,9 @@
-import { BindingSourceKind, type PortBinding, WorkflowRouteKind } from "./definition.js";
+import {
+  BindingSourceKind,
+  type PortBinding,
+  type WorkflowEntry,
+  WorkflowRouteKind,
+} from "./definition.js";
 import { type AcceptedAttempt, readAccepted, readSealedArtifact } from "./dispatch-records.js";
 import {
   type DispatchReader,
@@ -10,7 +15,7 @@ import {
 export type DispatchPath =
   | {
       readonly kind: typeof DispatchSelectionKind.Entry;
-      readonly entryId: string;
+      readonly entry: WorkflowEntry;
       readonly bindings: readonly PortBinding[];
     }
   | {
@@ -23,7 +28,7 @@ export async function resolveDispatchPath(
   state: DispatchRunState,
   reader: DispatchReader,
 ): Promise<DispatchPath> {
-  const { graph, stages } = state.workflow;
+  const { graph } = state.workflow;
   const { selection, nodeId, attemptId, runId } = state.active;
   switch (selection.kind) {
     case DispatchSelectionKind.Entry: {
@@ -31,7 +36,7 @@ export async function resolveDispatchPath(
       if (entry?.to !== nodeId) {
         throw new Error(`Active workflow entry "${selection.entryId}" does not reach "${nodeId}"`);
       }
-      return { kind: selection.kind, entryId: entry.id, bindings: entry.bindings };
+      return { kind: selection.kind, entry, bindings: entry.bindings };
     }
     case DispatchSelectionKind.Transition: {
       if (selection.predecessorId === attemptId) {
@@ -39,25 +44,19 @@ export async function resolveDispatchPath(
       }
       const accepted = await readAccepted(
         reader,
-        stages,
         state.scope,
         runId,
         selection.predecessorId,
+        state.workflow,
       );
-      const origin = graph.nodes.find(({ id }) => id === accepted.result.nodeId);
-      if (
-        origin?.stage.id !== accepted.stage.id ||
-        origin.stage.version !== accepted.stage.version
-      ) {
-        throw new Error("Accepted predecessor does not use its registered workflow node stage");
-      }
       const transition = graph.transitions.find(
-        ({ from, outcome }) => from === origin.id && outcome === accepted.result.outcome,
+        ({ from, outcome }) =>
+          from === accepted.result.nodeId && outcome === accepted.result.outcome,
       );
       const route = transition?.route;
       if (route?.kind !== WorkflowRouteKind.Stage || route.to !== nodeId) {
         throw new Error(
-          `Accepted result "${origin.id}.${accepted.result.outcome}" does not reach "${nodeId}"`,
+          `Accepted result "${accepted.result.nodeId}.${accepted.result.outcome}" does not reach "${nodeId}"`,
         );
       }
       return { kind: selection.kind, accepted, bindings: route.bindings };
@@ -82,7 +81,6 @@ async function resolveImport(
   }
   const { invocation, result } = await readAccepted(
     reader,
-    state.workflow.stages,
     state.scope,
     source.runId,
     source.attemptId,
@@ -116,19 +114,43 @@ export async function resolveDispatchBinding(
   const label = `Dispatch "${state.active.nodeId}" port "${port}"`;
   const { runId } = state.active;
   switch (source.kind) {
-    case BindingSourceKind.RunInput:
-      return readSealedArtifact(
+    case BindingSourceKind.RunInput: {
+      const artifact = await readSealedArtifact(
         reader,
         state.scope,
         { kind: source.kind, runId, port: source.port },
         label,
         expectedType,
       );
-    case BindingSourceKind.EntryInput:
+      if (
+        artifact === undefined &&
+        state.workflow.graph.runInputs[source.port]?.required !== false
+      ) {
+        throw new Error(
+          `${label} is missing required port "${port}" from run input "${source.port}"`,
+        );
+      }
+      return artifact;
+    }
+    case BindingSourceKind.EntryInput: {
       if (path.kind !== DispatchSelectionKind.Entry) {
         throw new Error(`${label} cannot use an entry import on a transition`);
       }
-      return resolveImport(state, reader, path.entryId, source.port, expectedType, label);
+      const artifact = await resolveImport(
+        state,
+        reader,
+        path.entry.id,
+        source.port,
+        expectedType,
+        label,
+      );
+      if (artifact === undefined && path.entry.inputs[source.port]?.required !== false) {
+        throw new Error(
+          `${label} is missing required port "${port}" from entry input "${source.port}"`,
+        );
+      }
+      return artifact;
+    }
     case BindingSourceKind.InvocationInput:
     case BindingSourceKind.ResultOutput: {
       if (path.kind !== DispatchSelectionKind.Transition) {
