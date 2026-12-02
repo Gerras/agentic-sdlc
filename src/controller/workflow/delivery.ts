@@ -20,7 +20,7 @@ export * from "./delivery-contracts.js";
 
 export const deliveryWorkflowId = "delivery";
 export const deliveryLegacyWorkflowVersion = 1;
-export const deliveryWorkflowVersion = deliveryLegacyWorkflowVersion;
+export const deliveryWorkflowVersion = 2;
 const routineRepairLimit = 1;
 
 export const DeliveryEntry = { Plan: "plan", Import: "import" } as const;
@@ -41,6 +41,7 @@ export const deliveryRepairContract = freezeWorkflowData({
   from: DeliveryNode.Review,
   outcome: DeliveryOutcome.ChangesRequested,
   to: DeliveryNode.Implement,
+  loopId: "repair",
   requirementsPort: DeliveryPort.Requirements,
   candidateBinding: candidateFromInvocation,
   findingsBinding: feedbackFromResult,
@@ -126,6 +127,14 @@ export const deliveryWorkflow: WorkflowDefinition = freezeWorkflowData({
     bindings: [binding(DeliveryPort.Requirements, BindingSourceKind.RunInput)],
   })),
   entries: deliveryEntries,
+  loops: [
+    {
+      id: deliveryRepairContract.loopId,
+      header: DeliveryNode.Implement,
+      members: [DeliveryNode.Implement, DeliveryNode.Verify, DeliveryNode.Review],
+      limit: { maxTraversals: routineRepairLimit, exhausted: escalated },
+    },
+  ],
   transitions: [
     ...deliveryConnections.map(({ from, outcome, to, bindings }) => ({
       from,
@@ -135,7 +144,7 @@ export const deliveryWorkflow: WorkflowDefinition = freezeWorkflowData({
         to,
         bindings,
         ...(outcome === DeliveryOutcome.ChangesRequested
-          ? { limit: { maxTraversals: routineRepairLimit, exhausted: escalated } }
+          ? { backEdge: deliveryRepairContract.loopId }
           : {}),
       },
     })),

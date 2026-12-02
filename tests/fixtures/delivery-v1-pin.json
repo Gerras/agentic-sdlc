@@ -1,0 +1,489 @@
+{
+  "graph": {
+    "id": "delivery",
+    "version": 1,
+    "runInputs": {
+      "requirements": {
+        "type": "requirements@1"
+      }
+    },
+    "nodes": [
+      {
+        "id": "plan",
+        "stage": {
+          "id": "plan",
+          "version": 1
+        },
+        "bindings": [
+          {
+            "port": "requirements",
+            "source": {
+              "kind": "run_input",
+              "port": "requirements"
+            }
+          }
+        ]
+      },
+      {
+        "id": "implement",
+        "stage": {
+          "id": "implement",
+          "version": 1
+        },
+        "bindings": [
+          {
+            "port": "requirements",
+            "source": {
+              "kind": "run_input",
+              "port": "requirements"
+            }
+          }
+        ]
+      },
+      {
+        "id": "verify",
+        "stage": {
+          "id": "verify",
+          "version": 1
+        },
+        "bindings": [
+          {
+            "port": "requirements",
+            "source": {
+              "kind": "run_input",
+              "port": "requirements"
+            }
+          }
+        ]
+      },
+      {
+        "id": "review",
+        "stage": {
+          "id": "review",
+          "version": 1
+        },
+        "bindings": [
+          {
+            "port": "requirements",
+            "source": {
+              "kind": "run_input",
+              "port": "requirements"
+            }
+          }
+        ]
+      },
+      {
+        "id": "accept",
+        "stage": {
+          "id": "accept",
+          "version": 1
+        },
+        "bindings": [
+          {
+            "port": "requirements",
+            "source": {
+              "kind": "run_input",
+              "port": "requirements"
+            }
+          }
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "id": "plan",
+        "to": "plan",
+        "inputs": {},
+        "bindings": []
+      },
+      {
+        "id": "import",
+        "to": "implement",
+        "inputs": {
+          "importedPlan": {
+            "type": "plan@1"
+          }
+        },
+        "bindings": [
+          {
+            "port": "plan",
+            "source": {
+              "kind": "entry_input",
+              "port": "importedPlan"
+            }
+          }
+        ]
+      }
+    ],
+    "transitions": [
+      {
+        "from": "plan",
+        "outcome": "planned",
+        "route": {
+          "kind": "stage",
+          "to": "implement",
+          "bindings": [
+            {
+              "port": "plan",
+              "source": {
+                "kind": "result_output",
+                "port": "plan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "from": "implement",
+        "outcome": "implemented",
+        "route": {
+          "kind": "stage",
+          "to": "verify",
+          "bindings": [
+            {
+              "port": "plan",
+              "source": {
+                "kind": "invocation_input",
+                "port": "plan"
+              }
+            },
+            {
+              "port": "candidate",
+              "source": {
+                "kind": "result_output",
+                "port": "candidate"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "from": "verify",
+        "outcome": "passed",
+        "route": {
+          "kind": "stage",
+          "to": "review",
+          "bindings": [
+            {
+              "port": "plan",
+              "source": {
+                "kind": "invocation_input",
+                "port": "plan"
+              }
+            },
+            {
+              "port": "candidate",
+              "source": {
+                "kind": "invocation_input",
+                "port": "candidate"
+              }
+            },
+            {
+              "port": "evidence",
+              "source": {
+                "kind": "result_output",
+                "port": "evidence"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "from": "review",
+        "outcome": "approved",
+        "route": {
+          "kind": "stage",
+          "to": "accept",
+          "bindings": [
+            {
+              "port": "plan",
+              "source": {
+                "kind": "invocation_input",
+                "port": "plan"
+              }
+            },
+            {
+              "port": "candidate",
+              "source": {
+                "kind": "invocation_input",
+                "port": "candidate"
+              }
+            },
+            {
+              "port": "evidence",
+              "source": {
+                "kind": "invocation_input",
+                "port": "evidence"
+              }
+            },
+            {
+              "port": "approval",
+              "source": {
+                "kind": "result_output",
+                "port": "approval"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "from": "review",
+        "outcome": "changes_requested",
+        "route": {
+          "kind": "stage",
+          "to": "implement",
+          "bindings": [
+            {
+              "port": "candidate",
+              "source": {
+                "kind": "invocation_input",
+                "port": "candidate"
+              }
+            },
+            {
+              "port": "feedback",
+              "source": {
+                "kind": "result_output",
+                "port": "findings"
+              }
+            },
+            {
+              "port": "plan",
+              "source": {
+                "kind": "invocation_input",
+                "port": "plan"
+              }
+            }
+          ],
+          "limit": {
+            "maxTraversals": 1,
+            "exhausted": {
+              "kind": "terminal",
+              "status": "escalated"
+            }
+          }
+        }
+      },
+      {
+        "from": "plan",
+        "outcome": "blocked",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "implement",
+        "outcome": "blocked",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "verify",
+        "outcome": "failed",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "verify",
+        "outcome": "inconclusive",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "review",
+        "outcome": "blocked",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "accept",
+        "outcome": "blocked",
+        "route": {
+          "kind": "terminal",
+          "status": "blocked"
+        }
+      },
+      {
+        "from": "accept",
+        "outcome": "accepted",
+        "route": {
+          "kind": "terminal",
+          "status": "delivered"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "id": "plan",
+      "version": 1,
+      "inputs": {
+        "requirements": {
+          "type": "requirements@1"
+        }
+      },
+      "outcomes": {
+        "planned": {
+          "outputs": {
+            "plan": {
+              "type": "plan@1"
+            }
+          }
+        },
+        "blocked": {
+          "outputs": {}
+        }
+      },
+      "capabilities": ["propose_plan"]
+    },
+    {
+      "id": "implement",
+      "version": 1,
+      "inputs": {
+        "requirements": {
+          "type": "requirements@1"
+        },
+        "plan": {
+          "type": "plan@1"
+        },
+        "candidate": {
+          "type": "candidate@1",
+          "required": false
+        },
+        "feedback": {
+          "type": "review-findings@1",
+          "required": false
+        }
+      },
+      "outcomes": {
+        "implemented": {
+          "outputs": {
+            "candidate": {
+              "type": "candidate@1"
+            }
+          }
+        },
+        "blocked": {
+          "outputs": {}
+        }
+      },
+      "capabilities": ["read_candidate", "edit_candidate"]
+    },
+    {
+      "id": "verify",
+      "version": 1,
+      "inputs": {
+        "requirements": {
+          "type": "requirements@1"
+        },
+        "plan": {
+          "type": "plan@1"
+        },
+        "candidate": {
+          "type": "candidate@1"
+        }
+      },
+      "outcomes": {
+        "passed": {
+          "outputs": {
+            "evidence": {
+              "type": "check-evidence@1"
+            }
+          }
+        },
+        "failed": {
+          "outputs": {
+            "evidence": {
+              "type": "check-evidence@1"
+            }
+          }
+        },
+        "inconclusive": {
+          "outputs": {}
+        }
+      },
+      "capabilities": ["read_candidate", "run_checks"]
+    },
+    {
+      "id": "review",
+      "version": 1,
+      "inputs": {
+        "requirements": {
+          "type": "requirements@1"
+        },
+        "plan": {
+          "type": "plan@1"
+        },
+        "candidate": {
+          "type": "candidate@1"
+        },
+        "evidence": {
+          "type": "check-evidence@1"
+        }
+      },
+      "outcomes": {
+        "approved": {
+          "outputs": {
+            "approval": {
+              "type": "review-approval@1"
+            }
+          }
+        },
+        "changes_requested": {
+          "outputs": {
+            "findings": {
+              "type": "review-findings@1"
+            }
+          }
+        },
+        "blocked": {
+          "outputs": {}
+        }
+      },
+      "capabilities": ["read_candidate"]
+    },
+    {
+      "id": "accept",
+      "version": 1,
+      "inputs": {
+        "requirements": {
+          "type": "requirements@1"
+        },
+        "plan": {
+          "type": "plan@1"
+        },
+        "candidate": {
+          "type": "candidate@1"
+        },
+        "evidence": {
+          "type": "check-evidence@1"
+        },
+        "approval": {
+          "type": "review-approval@1"
+        }
+      },
+      "outcomes": {
+        "accepted": {
+          "outputs": {
+            "acceptance": {
+              "type": "acceptance@1"
+            }
+          }
+        },
+        "blocked": {
+          "outputs": {}
+        }
+      },
+      "capabilities": ["read_candidate", "assess_acceptance"]
+    }
+  ]
+}

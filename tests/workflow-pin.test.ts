@@ -44,9 +44,24 @@ test("intake rejects unregistered graph and stage versions", () => {
   };
   assert.throws(() => validateWorkflow(unsupported), /node review.*unregistered stage review@2/i);
   assert.throws(
-    () => validateWorkflow({ ...deliveryWorkflow, version: 2 }),
-    /unregistered delivery workflow version 2/i,
+    () => validateWorkflow({ ...deliveryWorkflow, version: 3 }),
+    /unregistered delivery workflow version 3/i,
   );
+});
+
+test("delivery requires the named repair loop even if the graph could route with another loop", () => {
+  const replacement = "alternate";
+  const graph = {
+    ...deliveryWorkflow,
+    loops: deliveryWorkflow.loops?.map((loop) => ({ ...loop, id: replacement })) ?? [],
+    transitions: deliveryWorkflow.transitions.map((edge) => {
+      if (edge.route.kind !== "stage" || edge.route.backEdge === undefined) {
+        return edge;
+      }
+      return { ...edge, route: { ...edge.route, backEdge: replacement } };
+    }),
+  };
+  assert.throws(() => validateWorkflow(graph), /review.changes_requested.*owned by loop repair/i);
 });
 
 test("intake rejects unversioned artifacts and missing declared outcome routes", () => {
