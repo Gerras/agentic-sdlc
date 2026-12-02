@@ -86,7 +86,13 @@ test("replay and concurrent resume use the pinned intake while report order foll
   assert.equal(replayed.runId, first.runId);
   assert.equal(replayed.reportPath, first.reportPath);
   assert.equal(replayed.invocationId, first.invocationId);
-  assert.partialDeepStrictEqual(replayed.output, { status: "ready", initialTaskIds: ["1.1"] });
+  assert.ok("manifestDigest" in first.output && typeof first.output.manifestDigest === "string");
+  assert.partialDeepStrictEqual(replayed.output, {
+    status: "ready",
+    initialTaskIds: ["1.1"],
+    manifestDigest: first.output.manifestDigest,
+  });
+  assert.equal(runRows(fixture)[0]?.manifest_json, pinned.manifest_json);
 
   const resumes = await Promise.all([
     resumeRun(fixture, first.runId),

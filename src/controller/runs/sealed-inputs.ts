@@ -1,5 +1,6 @@
 import type { RunRecord } from "../../store/run-store.js";
 import { isRecord } from "../intake/openspec.js";
+import { restoreDeliveryWorkflow } from "../workflow/restore.js";
 import { digestBytes, digestRecord } from "./manifest-digest.js";
 
 export function storedIntake(run: RunRecord) {
@@ -25,4 +26,9 @@ export function verifiedManifest(run: RunRecord) {
     throw new Error(`Stored inputs do not match the sealed manifest for run ${run.runId}`);
   }
   return { manifest, manifestDigest: digest, baseRevision: manifest.base.revision };
+}
+
+export function assertSupportedRunWorkflow(run: RunRecord): void {
+  const { manifest } = verifiedManifest(run);
+  restoreDeliveryWorkflow(manifest.workflow);
 }

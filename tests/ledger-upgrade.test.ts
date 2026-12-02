@@ -14,14 +14,14 @@ import { change, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, tasksDocument } from "./fixtures/intake-export.js";
 import { createRunFixture, resumeRun, runRows, startRun } from "./fixtures/run-cli.js";
 
-test("the CLI replays and resumes a pre-Prisma ledger in place", async (t) => {
+test("the CLI replays and resumes after upgrading the pre-Prisma SQLite layout", async (t) => {
   const fixture = createRunFixture(t);
   fixture.stateDir = join(fixture.stateDir, "legacy #1 100% +");
   seedExisting(fixture.specRoot, tasksDocument(undefined));
   const target = { project: fixture.project, specRoot: fixture.specRoot, change };
   const { fingerprint } = await canonicalStartRequest(target);
   const { intake, manifest: captured } = await captureStartInputs(target);
-  // A pre-policy run has no sealed risk rules from which the controller can issue grants.
+  // Exercise the old SQLite layout with a current graph pin and no sealed risk rules.
   const { digest: _digest, policy, ...inputs } = captured;
   const { riskPolicy: _risk, ...oldPolicy } = policy;
   const legacy = { ...inputs, policy: oldPolicy };

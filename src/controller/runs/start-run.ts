@@ -19,7 +19,7 @@ import {
 } from "./manifest.js";
 import { publishReports, reportPath, withReportAdmission } from "./reports.js";
 import { runSummary } from "./run-view.js";
-import { storedIntake } from "./sealed-inputs.js";
+import { assertSupportedRunWorkflow, storedIntake } from "./sealed-inputs.js";
 
 async function prepareRun(
   store: RunStore,
@@ -89,6 +89,7 @@ export async function startRun(
     const run =
       (await store.lookupStart(identity)) ??
       (await admitStart(ledgerDirectory, () => prepareRun(store, request, identity, workflow)));
+    assertSupportedRunWorkflow(run);
     try {
       await publishReports(store, run);
     } catch (error) {
