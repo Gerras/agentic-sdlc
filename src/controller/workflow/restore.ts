@@ -46,7 +46,10 @@ function terminal(value: unknown): boolean {
   return (
     isRecord(value) &&
     value.kind === WorkflowRouteKind.Terminal &&
-    Object.values(WorkflowTerminalStatus).some((status) => status === value.status)
+    Object.values(WorkflowTerminalStatus).some((status) => status === value.status) &&
+    (!Object.hasOwn(value, "exports") ||
+      (value.status === WorkflowTerminalStatus.Completed &&
+        list(value.exports, (port) => typeof port === "string")))
   );
 }
 
