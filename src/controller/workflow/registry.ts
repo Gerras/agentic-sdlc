@@ -30,6 +30,11 @@ export function validatePorts(ports: StagePorts, owner: string): void {
         `${owner} declares invalid port ${JSON.stringify(name)} or artifact type ${port.type}`,
       );
     }
+    if (Object.hasOwn(port, "required") && port.required !== false) {
+      throw new Error(
+        `${owner} port ${JSON.stringify(name)} must omit required or set it to false`,
+      );
+    }
   }
 }
 
@@ -50,9 +55,10 @@ export function validateRegistry(stages: readonly StageContract[]): void {
     for (const [outcome, { outputs }] of outcomes) {
       validatePorts(outputs, `${label}.${outcome} outputs`);
     }
+    const capabilities = new Set(stage.capabilities);
     if (
-      stage.capabilities.some((capability) => !capability.trim()) ||
-      new Set(stage.capabilities).size !== stage.capabilities.length
+      capabilities.size !== stage.capabilities.length ||
+      [...capabilities].some((capability) => typeof capability !== "string" || !capability.trim())
     ) {
       throw new Error(`${label} needs distinct, named capabilities`);
     }

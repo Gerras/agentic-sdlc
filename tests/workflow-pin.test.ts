@@ -90,3 +90,18 @@ test("every delivery stage must consume the requirements pinned for the run", ()
     });
   }
 });
+
+test("delivery cannot pin a same-version acceptance contract missing its evidence output", () => {
+  const stages = deliveryStages.map((stage) =>
+    stage.id === DeliveryNode.Accept
+      ? {
+          ...stage,
+          outcomes: { ...stage.outcomes, [DeliveryOutcome.Accepted]: { outputs: {} } },
+        }
+      : stage,
+  );
+  assert.throws(
+    () => validateWorkflow(deliveryWorkflow, stages),
+    /delivery node accept requires the built-in accept@1 contract/i,
+  );
+});

@@ -44,3 +44,22 @@ test("the registry rejects duplicate and invalid contracts", () => {
     /artifact type requirements/,
   );
 });
+
+test("registry validation rejects invalid optional markers and missing capability entries", () => {
+  const first = deliveryStages[0];
+  assert.ok(first);
+  for (const required of [undefined, true, "false"]) {
+    const port = Object.defineProperty({ type: DeliveryArtifactType.Requirements }, "required", {
+      value: required,
+      enumerable: true,
+    });
+    assert.throws(
+      () => validateRegistry([{ ...first, inputs: { requirements: port } }]),
+      /inputs port "requirements" must omit required or set it to false/,
+    );
+  }
+  assert.throws(
+    () => validateRegistry([{ ...first, capabilities: new Array<string>(1) }]),
+    /distinct, named capabilities/,
+  );
+});
