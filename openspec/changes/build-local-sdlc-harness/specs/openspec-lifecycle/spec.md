@@ -126,3 +126,30 @@ The controller SHALL route a result only through an edge declared for that outco
 
 - **WHEN** the same unresolved finding reaches its configured limit
 - **THEN** the controller follows the declared escalation or stop outcome with the evidence chain intact
+
+### Requirement: Each loop has one re-entry point
+
+Each loop SHALL have one header for external entry and its own back edges. Intake SHALL reject a misrouted edge before dispatch and identify the loop, edge and expected header. External entry SHALL start a fresh activation with one traversal allowance shared by its back edges. Exit closes that activation. Restart SHALL preserve active counters and cumulative run usage. Each traversal SHALL respect the remaining run budget.
+
+#### Scenario: Nested loops return to their respective headers
+
+- **WHEN** an inner loop requests another pass, then exits, and the enclosing loop later requests another pass
+- **THEN** each back edge creates a fresh attempt at its own loop's header and charges that loop's traversal budget once
+- **WHEN** the next outer pass enters the inner loop again and the controller restarts after one inner traversal
+- **THEN** the second inner activation has spent exactly one traversal from its fresh allowance, and the enclosing activation and run retain their cumulative charges
+
+#### Scenario: A back edge jumps across loop boundaries
+
+- **WHEN** a workflow declares an inner back edge to the outer header, or gives a loop a second re-entry target in its body
+- **THEN** intake rejects each graph before dispatch and names the offending edge and that loop's declared header
+
+### Requirement: A subflow returns to its exact caller once
+
+Each call SHALL bind a unique ID to the run, immediate caller invocation and saved return point. Every callee attempt, including retries and the terminal attempt, SHALL carry that ownership. Nested calls SHALL have distinct IDs. An accepted return SHALL resume its caller at the saved point and follow the caller's declared routing. Recovery and duplicate delivery SHALL yield one committed resumption per accepted return.
+
+#### Scenario: Two nodes call the same Judge across a restart
+
+- **WHEN** node A finishes a two-stage Judge call, node B calls the same Judge in the same run, and A's terminal result is replayed while B is waiting
+- **THEN** B remains suspended until its own Judge returns, even when both calls produce identical outcome and artifact bytes
+- **WHEN** the controller commits B's Judge return and stops before resuming B, then a fresh process resumes the run and receives the result again
+- **THEN** A and B each advance from their own saved call site exactly once, each receives its own call's result identity, and the ledger shows one logical Judge call per caller
