@@ -27,6 +27,7 @@ export function repairFixture() {
       evidenceCandidate?: string;
       requirements?: ArtifactRef;
       observation?: string;
+      repeatFinding?: boolean;
     } = {},
   ) {
     const input = (port: string) =>
@@ -59,19 +60,16 @@ export function repairFixture() {
       candidateDigest: options.evidenceCandidate ?? candidateDigest,
       observation: options.observation ?? "The missing-value branch emits zero.",
     });
+    const finding = {
+      id: "F1",
+      scenarioId,
+      candidateDigest: options.findingCandidate ?? candidateDigest,
+      evidence: { id: evidenceId, ref: evidence },
+    };
     const findings = fixture.put(
       { ...input(DeliveryPort.Findings), kind: BindingSourceKind.ResultOutput },
       DeliveryArtifactType.Findings,
-      {
-        findings: [
-          {
-            id: "F1",
-            scenarioId,
-            candidateDigest: options.findingCandidate ?? candidateDigest,
-            evidence: { id: evidenceId, ref: evidence },
-          },
-        ],
-      },
+      { findings: options.repeatFinding ? [finding, finding] : [finding] },
     );
     const record = fixture.commit(
       DeliveryNode.Review,

@@ -32,6 +32,16 @@ test("the planner receives the sealed run's requirements through the controller 
       prepareRunStage(run, { ...active, runId: "other" }, identity, reader),
       /sealed run/,
     );
+    for (const mismatch of [
+      { project: "different-project" },
+      { specRoot: "different-openspec-root" },
+      { change: "different-change" },
+    ]) {
+      await assert.rejects(
+        prepareRunStage({ ...run, ...mismatch }, active, identity, reader),
+        /manifest does not match the run's project and change/,
+      );
+    }
   } finally {
     await store.close();
   }

@@ -189,6 +189,7 @@ test("rejects review findings or evidence citing the wrong scenario, candidate o
     [{ evidenceScenario: storedZero }, /does not support finding/u],
     [{ evidenceCandidate: digestBytes("candidate B") }, /does not support finding/u],
     [{ observation: " " }, /does not support finding/u],
+    [{ repeatFinding: true }, /repeats finding ID "F1"/u],
     [
       { requirements: { ...requirements, digest: digestBytes("different requirements") } },
       /reviewed requirements differ from the repair's sealed requirements/iu,
