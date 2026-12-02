@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   BindingSourceKind,
   type PortBinding,
@@ -12,10 +13,12 @@ import {
   deliveryConnections,
   deliveryEntries,
   deliveryRepairContract,
+  deliveryStages,
   deliveryStageVersion,
   deliveryWorkflowId,
   deliveryWorkflowVersion,
 } from "./delivery.js";
+import { stageContract } from "./registry.js";
 import { bindingSourceName } from "./validate-paths.js";
 import { edgeName, type WorkflowIndex, workflowNode } from "./workflow-index.js";
 
@@ -69,8 +72,11 @@ export function validateDeliveryObligations(graph: WorkflowDefinition, index: Wo
   };
   for (const id of deliveryNodes) {
     const { node, stage } = workflowNode(index, id);
-    if (stage.id !== id || stage.version !== deliveryStageVersion) {
-      throw new Error(`Delivery node ${id} requires ${id}@${deliveryStageVersion}`);
+    const expected = stageContract(deliveryStages, { id, version: deliveryStageVersion });
+    if (!isDeepStrictEqual(stage, expected)) {
+      throw new Error(
+        `Delivery node ${id} requires the built-in ${id}@${deliveryStageVersion} contract`,
+      );
     }
     requireBindings(`Node ${id}`, node.bindings ?? [], [requirementsBinding]);
   }
