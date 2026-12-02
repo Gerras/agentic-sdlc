@@ -93,3 +93,18 @@ test("restoration keeps sealed edges and checks the installed stage contracts", 
   );
   assert.throws(() => restoreDeliveryWorkflow(undefined), /workflow pin/);
 });
+
+test("a pin that cannot be restored from JSON leaves a new change unpublished", async (t) => {
+  const fixture = createRunFixture(t);
+  writeFixture(fixture.specRoot, { "config.yaml": stockSchema });
+  const request = { ...fixture, change, requirement: "Keep missing quantities blank." };
+  for (const annotation of [1n, undefined]) {
+    const workflow = { ...deliveryWorkflow, annotation };
+    await assert.rejects(
+      startRun(request, "unstorable-pin", fixture.stateDir, workflow),
+      /workflow pin must be losslessly representable as JSON/,
+    );
+    assert.equal(existsSync(fixture.changeRoot), false);
+    assert.deepEqual(runRows(fixture), []);
+  }
+});

@@ -102,6 +102,21 @@ function isStoredGraph(value: unknown): value is WorkflowDefinition {
   );
 }
 
+/** Intake can only admit pins that can be recovered from the JSON ledger. */
+export function pinDeliveryWorkflow(graph: WorkflowDefinition) {
+  const pinned = validateWorkflow(graph);
+  let stored: unknown;
+  try {
+    stored = JSON.parse(JSON.stringify(pinned));
+  } catch (cause) {
+    throw new Error("The workflow pin must be losslessly representable as JSON", { cause });
+  }
+  if (!isDeepStrictEqual(stored, pinned)) {
+    throw new Error("The workflow pin must be losslessly representable as JSON");
+  }
+  return pinned;
+}
+
 /** Restore the sealed edges, and require the installed handlers' contracts to match the pin. */
 export function restoreDeliveryWorkflow(value: unknown) {
   if (
