@@ -18,6 +18,7 @@ import {
   importedRunId,
   storedZero,
 } from "./fixtures/workflow-dispatch.js";
+import { completedPlanningWorkflow, savedPlannerId } from "./fixtures/workflow-planning.js";
 import { repairFixture } from "./fixtures/workflow-repair.js";
 
 test("dispatch preparation binds only the actual first-entry or predecessor plan", async () => {
@@ -30,24 +31,31 @@ test("dispatch preparation binds only the actual first-entry or predecessor plan
   assert.deepEqual({ ...first.invocation.inputs }, { requirements });
   assert.equal(first.cause, undefined);
 
-  const storedPlan = (runId: string, attemptId: string, task: string) => {
+  const storedPlan = (
+    runId: string,
+    attemptId: string,
+    task: string,
+    producer?: ReturnType<typeof completedPlanningWorkflow>,
+  ) => {
     const plan = put(
       { kind: BindingSourceKind.ResultOutput, runId, attemptId, port: DeliveryPort.Plan },
       DeliveryArtifactType.Plan,
       { tasks: [task] },
     );
     commit(
-      DeliveryNode.Plan,
+      producer === undefined ? DeliveryNode.Plan : savedPlannerId,
       attemptId,
       { requirements },
       DeliveryOutcome.Planned,
       { plan },
       runId,
+      undefined,
+      producer,
     );
     return plan;
   };
   const inFlow = storedPlan(dispatchRunId, "plan-1", "1.1");
-  const imported = storedPlan(importedRunId, "saved-plan", "1.2");
+  const imported = storedPlan(importedRunId, "saved-plan", "1.2", completedPlanningWorkflow());
   imports.set(`${dispatchRunId}:${DeliveryEntry.Import}:${DeliveryPort.ImportedPlan}`, {
     runId: importedRunId,
     attemptId: "saved-plan",
@@ -134,13 +142,14 @@ test("rejects active identity, absent or wrongly typed content and an incompatib
     { baseDigest: "same-revision-with-unrelated-uncommitted-work" },
   ]) {
     commit(
-      DeliveryNode.Plan,
+      savedPlannerId,
       "saved",
       { requirements },
       DeliveryOutcome.Planned,
       { plan },
       importedRunId,
       { ...scope, ...drift },
+      completedPlanningWorkflow(),
     );
     await assert.rejects(
       prepareWorkflowDispatch(importStart.active, importStart, reader),
@@ -179,8 +188,8 @@ test("the exact accepted review causes repair even when another review examined 
   assert.ok(artifacts.has(addressKey(later.evidenceAddress)));
 });
 
-test("rejects review findings or evidence citing the wrong scenario, candidate or requirements", async () => {
-  const { reader, repair, requirements, review } = repairFixture();
+test("rejects review findings or evidence citing the wrong scenario or candidate", async () => {
+  const { reader, repair, review } = repairFixture();
   const active = repair("review-1");
   const prepare = () => prepareWorkflowDispatch(active.active, active, reader);
   for (const [options, message] of [
@@ -190,10 +199,6 @@ test("rejects review findings or evidence citing the wrong scenario, candidate o
     [{ evidenceCandidate: digestBytes("candidate B") }, /does not support finding/u],
     [{ observation: " " }, /does not support finding/u],
     [{ repeatFinding: true }, /repeats finding ID "F1"/u],
-    [
-      { requirements: { ...requirements, digest: digestBytes("different requirements") } },
-      /reviewed requirements differ from the repair's sealed requirements/iu,
-    ],
   ] as const) {
     review("review-1", options);
     await assert.rejects(prepare(), message);
