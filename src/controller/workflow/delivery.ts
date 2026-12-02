@@ -19,7 +19,8 @@ import {
 export * from "./delivery-contracts.js";
 
 export const deliveryWorkflowId = "delivery";
-export const deliveryWorkflowVersion = 1;
+export const deliveryLegacyWorkflowVersion = 1;
+export const deliveryWorkflowVersion = deliveryLegacyWorkflowVersion;
 const routineRepairLimit = 1;
 
 export const DeliveryEntry = { Plan: "plan", Import: "import" } as const;

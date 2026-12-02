@@ -34,11 +34,18 @@ export type TerminalRoute = { readonly kind: typeof WorkflowRouteKind.Terminal }
     }
 );
 
+export type WorkflowTraversalLimit = {
+  readonly maxTraversals: number;
+  readonly exhausted: TerminalRoute;
+};
+
 export type StageRoute = {
   readonly kind: typeof WorkflowRouteKind.Stage;
   readonly to: string;
   readonly bindings: readonly PortBinding[];
-  readonly limit?: { readonly maxTraversals: number; readonly exhausted: TerminalRoute };
+  readonly backEdge?: string;
+  /** Traversal limits on routes are retained for legacy workflow pins. */
+  readonly limit?: WorkflowTraversalLimit;
 };
 
 export type WorkflowNode = {
@@ -60,11 +67,20 @@ export type WorkflowTransition = {
   readonly route: StageRoute | TerminalRoute;
 };
 
+export type WorkflowLoop = {
+  readonly id: string;
+  readonly header: string;
+  readonly members: readonly string[];
+  readonly limit: WorkflowTraversalLimit;
+};
+
 export type WorkflowDefinition = StageRef & {
   readonly runInputs: StagePorts;
   readonly nodes: readonly WorkflowNode[];
   readonly entries: readonly WorkflowEntry[];
   readonly transitions: readonly WorkflowTransition[];
+  /** Presence selects structured loop validation, including for an empty array. */
+  readonly loops?: readonly WorkflowLoop[];
 };
 
 export function freezeWorkflowData<T>(value: T): T {

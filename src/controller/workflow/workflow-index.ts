@@ -5,6 +5,7 @@ import {
   WorkflowRouteKind,
   WorkflowTerminalStatus,
   type WorkflowTransition,
+  type WorkflowTraversalLimit,
 } from "./definition.js";
 import {
   type StageContract,
@@ -66,6 +67,13 @@ function validateExports(route: TerminalRoute, outputs: StagePorts, label: strin
   }
 }
 
+export function validateTraversalLimit(limit: WorkflowTraversalLimit, label: string): void {
+  if (!Number.isSafeInteger(limit.maxTraversals) || limit.maxTraversals <= 0) {
+    throw new Error(`${label} needs a positive integer traversal limit`);
+  }
+  validateTerminal(limit.exhausted, `Exhausted ${label}`, true);
+}
+
 export function indexWorkflow(
   graph: WorkflowDefinition,
   stages: readonly StageContract[],
@@ -121,10 +129,7 @@ export function indexWorkflow(
           throw new Error(`Workflow edge ${label} references unknown node ${route.to}`);
         }
         if (route.limit !== undefined) {
-          if (!Number.isSafeInteger(route.limit.maxTraversals) || route.limit.maxTraversals <= 0) {
-            throw new Error(`Workflow edge ${label} needs a positive integer traversal limit`);
-          }
-          validateTerminal(route.limit.exhausted, `Exhausted edge ${label}`, true);
+          validateTraversalLimit(route.limit, `edge ${label}`);
         }
         break;
       case WorkflowRouteKind.Terminal:
@@ -168,7 +173,7 @@ export function validateCycles(graph: WorkflowDefinition, index: WorkflowIndex):
     active.add(id);
     for (const { route } of workflowNode(index, id).outgoing.values()) {
       if (route.kind === WorkflowRouteKind.Stage) {
-        if (route.limit === undefined) {
+        if (route.limit === undefined && route.backEdge === undefined) {
           visit(route.to);
         } else {
           // A limited edge starts a separate region for the unbounded-cycle check.
