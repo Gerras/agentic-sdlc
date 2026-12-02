@@ -88,6 +88,7 @@ export async function validateReviewRepair(
   if (!Array.isArray(findings) || findings.length === 0) {
     throw new Error("Accepted review repair has no findings");
   }
+  const findingIds = new Set<string>();
   // A finding names a reviewed scenario and candidate, plus a typed evidence
   // reference. The controller looks up that attachment under this review.
   for (const finding of findings) {
@@ -99,6 +100,10 @@ export async function validateReviewRepair(
     ) {
       throw new Error("Review finding does not identify a scenario in the reviewed requirements");
     }
+    if (findingIds.has(finding.id)) {
+      throw new Error(`Accepted review repeats finding ID ${JSON.stringify(finding.id)}`);
+    }
+    findingIds.add(finding.id);
     if (finding.candidateDigest !== candidate.ref.digest) {
       throw new Error(`Review finding "${finding.id}" does not identify the reviewed candidate`);
     }

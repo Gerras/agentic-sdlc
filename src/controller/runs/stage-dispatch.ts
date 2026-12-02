@@ -30,6 +30,15 @@ export async function prepareRunStage(
   ) {
     throw new Error("Delivery dispatch requires sealed requirements and base digests");
   }
+  const { target } = manifest;
+  if (
+    !isRecord(target) ||
+    target.project !== run.project ||
+    target.specRoot !== run.specRoot ||
+    target.change !== run.change
+  ) {
+    throw new Error("The sealed delivery manifest does not match the run's project and change");
+  }
   const scope = {
     project: run.project,
     specRoot: run.specRoot,
