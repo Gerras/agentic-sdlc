@@ -159,18 +159,22 @@ test("a findings output cannot supply a candidate input", () => {
 });
 
 test("repair must be bounded and only the registered acceptance path can deliver", () => {
-  const unbounded = withRepairRoute(({ limit: _limit, ...route }) => route);
-  assert.throws(() => validateWorkflow(unbounded), /unbounded workflow cycle.*review/i);
-  const exhaustedDelivery = withRepairRoute((route) => ({
-    ...route,
-    limit: {
-      maxTraversals: 1,
-      exhausted: { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Delivered },
-    },
-  }));
+  const unbounded = withRepairRoute(({ backEdge: _owner, ...route }) => route);
+  assert.throws(() => validateWorkflow(unbounded), /review\.changes_requested/i);
+  const exhaustedDelivery = {
+    ...deliveryWorkflow,
+    loops:
+      deliveryWorkflow.loops?.map((loop) => ({
+        ...loop,
+        limit: {
+          ...loop.limit,
+          exhausted: { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Delivered },
+        },
+      })) ?? [],
+  };
   assert.throws(
     () => validateWorkflow(exhaustedDelivery),
-    /exhausted edge review.*cannot deliver/i,
+    /exhausted loop repair.*cannot deliver/i,
   );
   const bypass: WorkflowDefinition = {
     ...deliveryWorkflow,

@@ -1,9 +1,10 @@
 import {
   BindingSourceKind,
   type PortBinding,
+  type StageRoute,
   type WorkflowDefinition,
+  type WorkflowLoop,
   WorkflowRouteKind,
-  type WorkflowTransition,
 } from "./definition.js";
 import type { StagePort, StagePorts } from "./registry.js";
 import { edgeName, type WorkflowIndex, workflowNode } from "./workflow-index.js";
@@ -13,7 +14,7 @@ type Ingress = {
   readonly to: string;
   readonly bindings: readonly PortBinding[];
 };
-type Traversals = ReadonlyMap<WorkflowTransition, number>;
+type Traversals = ReadonlyMap<string, number>;
 
 export function bindingSourceName({ source }: PortBinding): string {
   return `${source.kind}.${source.port}`;
@@ -69,10 +70,35 @@ function bindInputs(
 }
 
 function noMoreTraversals(previous: Traversals, current: Traversals): boolean {
-  return [...previous].every(([edge, count]) => count <= (current.get(edge) ?? 0));
+  return [...previous].every(([owner, count]) => count <= (current.get(owner) ?? 0));
+}
+
+function advanceTraversalCounts(
+  route: StageRoute,
+  loops: ReadonlyMap<string, WorkflowLoop>,
+  traversals: Traversals,
+): Traversals | undefined {
+  const loop = route.backEdge === undefined ? undefined : loops.get(route.backEdge);
+  const used = loop === undefined ? 0 : (traversals.get(loop.id) ?? 0);
+  if (loop !== undefined && used >= loop.limit.maxTraversals) {
+    return undefined;
+  }
+
+  // Discard spent counts on loop exit so a later entry starts with a fresh allowance.
+  const next = new Map(traversals);
+  for (const active of next.keys()) {
+    if (!loops.get(active)?.members.includes(route.to)) {
+      next.delete(active);
+    }
+  }
+  if (loop !== undefined) {
+    next.set(loop.id, used + 1);
+  }
+  return next;
 }
 
 export function validatePaths(graph: WorkflowDefinition, index: WorkflowIndex): void {
+  const loops = new Map(graph.loops?.map((loop) => [loop.id, loop]));
   const checked = new Map<string, readonly Traversals[]>();
   function visit(nodeId: string, inputs: StagePorts, traversals: Traversals, path: string): void {
     const ports = Object.keys(inputs)
@@ -96,8 +122,8 @@ export function validatePaths(graph: WorkflowDefinition, index: WorkflowIndex): 
       if (route.kind === WorkflowRouteKind.Terminal) {
         continue;
       }
-      const used = traversals.get(edge) ?? 0;
-      if (route.limit !== undefined && used >= route.limit.maxTraversals) {
+      const nextTraversals = advanceTraversalCounts(route, loops, traversals);
+      if (nextTraversals === undefined) {
         continue;
       }
       const result = stage.outcomes[outcome];
@@ -115,8 +141,6 @@ export function validatePaths(graph: WorkflowDefinition, index: WorkflowIndex): 
         },
         nextPath,
       );
-      const nextTraversals =
-        route.limit === undefined ? traversals : new Map(traversals).set(edge, used + 1);
       visit(route.to, nextInputs, nextTraversals, nextPath);
     }
   }

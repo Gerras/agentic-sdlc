@@ -82,15 +82,11 @@ test("CLI start seals the graph and stage versions and a replay retains the orig
 test("restoration keeps sealed edges and checks the installed stage contracts", () => {
   const graph = {
     ...deliveryWorkflow,
-    transitions: deliveryWorkflow.transitions.map((edge) => {
-      if (edge.route.kind !== "stage" || !edge.route.limit) {
-        return edge;
-      }
-      return {
-        ...edge,
-        route: { ...edge.route, limit: { ...edge.route.limit, maxTraversals: 3 } },
-      };
-    }),
+    loops:
+      deliveryWorkflow.loops?.map((loop) => ({
+        ...loop,
+        limit: { ...loop.limit, maxTraversals: 3 },
+      })) ?? [],
   };
   const saved = validateWorkflow(graph);
   assert.notDeepEqual(saved.graph, deliveryWorkflow);
