@@ -44,8 +44,6 @@ export type StageRoute = {
   readonly to: string;
   readonly bindings: readonly PortBinding[];
   readonly backEdge?: string;
-  /** Traversal limits on routes are retained for legacy workflow pins. */
-  readonly limit?: WorkflowTraversalLimit;
 };
 
 export type WorkflowNode = {
@@ -79,7 +77,6 @@ export type WorkflowDefinition = StageRef & {
   readonly nodes: readonly WorkflowNode[];
   readonly entries: readonly WorkflowEntry[];
   readonly transitions: readonly WorkflowTransition[];
-  /** Presence selects structured loop validation, including for an empty array. */
   readonly loops?: readonly WorkflowLoop[];
 };
 

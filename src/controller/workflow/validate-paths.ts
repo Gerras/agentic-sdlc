@@ -5,7 +5,6 @@ import {
   type WorkflowDefinition,
   type WorkflowLoop,
   WorkflowRouteKind,
-  type WorkflowTransition,
 } from "./definition.js";
 import type { StagePort, StagePorts } from "./registry.js";
 import { edgeName, type WorkflowIndex, workflowNode } from "./workflow-index.js";
@@ -15,7 +14,7 @@ type Ingress = {
   readonly to: string;
   readonly bindings: readonly PortBinding[];
 };
-type Traversals = ReadonlyMap<WorkflowTransition | string, number>;
+type Traversals = ReadonlyMap<string, number>;
 
 export function bindingSourceName({ source }: PortBinding): string {
   return `${source.kind}.${source.port}`;
@@ -75,28 +74,25 @@ function noMoreTraversals(previous: Traversals, current: Traversals): boolean {
 }
 
 function advanceTraversalCounts(
-  edge: WorkflowTransition,
   route: StageRoute,
   loops: ReadonlyMap<string, WorkflowLoop>,
   traversals: Traversals,
 ): Traversals | undefined {
   const loop = route.backEdge === undefined ? undefined : loops.get(route.backEdge);
-  const limit = loop?.limit ?? route.limit;
-  const owner = loop?.id ?? edge;
-  const used = traversals.get(owner) ?? 0;
-  if (limit !== undefined && used >= limit.maxTraversals) {
+  const used = loop === undefined ? 0 : (traversals.get(loop.id) ?? 0);
+  if (loop !== undefined && used >= loop.limit.maxTraversals) {
     return undefined;
   }
 
-  // A later entry gets a fresh allowance. Legacy pins keep their per-edge counts.
+  // Discard spent counts on loop exit so a later entry starts with a fresh allowance.
   const next = new Map(traversals);
   for (const active of next.keys()) {
-    if (typeof active === "string" && !loops.get(active)?.members.includes(route.to)) {
+    if (!loops.get(active)?.members.includes(route.to)) {
       next.delete(active);
     }
   }
-  if (limit !== undefined) {
-    next.set(owner, used + 1);
+  if (loop !== undefined) {
+    next.set(loop.id, used + 1);
   }
   return next;
 }
@@ -126,7 +122,7 @@ export function validatePaths(graph: WorkflowDefinition, index: WorkflowIndex): 
       if (route.kind === WorkflowRouteKind.Terminal) {
         continue;
       }
-      const nextTraversals = advanceTraversalCounts(edge, route, loops, traversals);
+      const nextTraversals = advanceTraversalCounts(route, loops, traversals);
       if (nextTraversals === undefined) {
         continue;
       }

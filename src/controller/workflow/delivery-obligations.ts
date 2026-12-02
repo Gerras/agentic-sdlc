@@ -114,8 +114,10 @@ export function validateDeliveryObligations(graph: WorkflowDefinition, index: Wo
         );
       }
     }
-    if (expected === deliveryRepairContract && route.limit === undefined) {
-      throw new Error(`${label} requires a traversal limit`);
+    if (expected === deliveryRepairContract && route.backEdge !== deliveryRepairContract.loopId) {
+      throw new Error(
+        `${label} requires a back edge owned by loop ${deliveryRepairContract.loopId}`,
+      );
     }
   }
   for (const edge of graph.transitions) {

@@ -133,18 +133,6 @@ export function validateLoopTopology(graph: WorkflowDefinition, index: WorkflowI
       continue;
     }
     const label = `edge ${edgeName(edge)} -> ${route.to}`;
-    if (graph.loops === undefined) {
-      if (route.backEdge !== undefined) {
-        throw new Error(
-          `Workflow ${label} declares a back edge without structured loop declarations`,
-        );
-      }
-      continue;
-    }
-    if (route.limit !== undefined) {
-      throw new Error(`Workflow ${label} uses a legacy traversal limit with structured loops`);
-    }
-
     const owner = memberships.get(from)?.[0];
     const named = namedBackEdge(route, label, loops, owner);
     if (named !== undefined) {

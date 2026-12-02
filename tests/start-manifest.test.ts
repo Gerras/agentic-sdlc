@@ -69,7 +69,7 @@ test("captures effective intake while keeping generated reports and progress out
   const { riskPolicy, ...fixturePolicy } = first.manifest.policy;
   assert.deepEqual(fixturePolicy, {
     workflow: "delivery",
-    workflowVersion: 1,
+    workflowVersion: 2,
     mode: "deterministic",
     providerCalls: 0,
   });
