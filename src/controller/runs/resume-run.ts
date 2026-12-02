@@ -16,7 +16,7 @@ import { openExistingRun } from "./local-state.js";
 import { publishReports } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
-import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
+import { assertSupportedRunWorkflow, storedIntake, verifiedManifest } from "./sealed-inputs.js";
 
 const ResumeTransition = {
   Committed: "committed",
@@ -95,6 +95,7 @@ export async function resumeRun(
 ) {
   const { store, run } = await openExistingRun(runId, configuredState);
   try {
+    assertSupportedRunWorkflow(run);
     const transition =
       run.intent.status === IntentStatus.pending
         ? await advanceFixture(store, runId, adapter, signal)

@@ -37,21 +37,42 @@ test("loop declarations require unique IDs and headers, strict nesting, and know
   }
 });
 
-test("structured and legacy limit formats cannot be mixed", () => {
+test("a named back edge requires a matching loop declaration", () => {
+  const { graph, stages } = nestedLoopFixture();
+  const { loops: _omit, ...noLoops } = graph;
+  for (const undeclared of [noLoops, { ...noLoops, loops: [] }]) {
+    assert.throws(
+      () => validateWorkflow(undeclared, stages),
+      /edge inner-left.retry.*names unknown loop "inner"/u,
+    );
+  }
+});
+
+test("an obsolete edge limit is rejected even on a graph with no loops", () => {
   const { graph, stages, inner } = nestedLoopFixture();
-  const { loops: _omit, ...legacy } = graph;
-  assert.throws(
-    () => validateWorkflow(legacy, stages),
-    /edge inner-left.retry.*back edge without structured loop declarations/u,
-  );
-  for (const loops of [graph.loops, []] as const) {
-    const legacyLimit = changeLoopFixtureEdge(graph, "start", "next", (route) => ({
+  const { loops: _omit, ...unstructured } = graph;
+  const acyclic = {
+    ...unstructured,
+    transitions: graph.transitions.map((edge) =>
+      edge.route.kind === WorkflowRouteKind.Stage && edge.route.backEdge !== undefined
+        ? { ...edge, route: loopExhaustion }
+        : edge,
+    ),
+  };
+  assert.doesNotThrow(() => validateWorkflow(acyclic, stages));
+  for (const [source, limit] of [
+    [graph, inner.limit],
+    [{ ...acyclic, loops: [] }, inner.limit],
+    [acyclic, inner.limit],
+    [acyclic, undefined],
+  ] as const) {
+    const obsolete = changeLoopFixtureEdge(source, "start", "next", (route) => ({
       ...route,
-      limit: inner.limit,
+      limit,
     }));
     assert.throws(
-      () => validateWorkflow({ ...legacyLimit, loops: loops ?? [] }, stages),
-      /edge start.next.*legacy traversal limit with structured loops/u,
+      () => validateWorkflow(obsolete, stages),
+      /edge start.next cannot set a traversal limit on its route/u,
     );
   }
 });

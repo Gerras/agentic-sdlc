@@ -43,10 +43,11 @@ test("intake rejects unregistered graph and stage versions", () => {
     ),
   };
   assert.throws(() => validateWorkflow(unsupported), /node review.*unregistered stage review@2/i);
-  assert.throws(
-    () => validateWorkflow({ ...deliveryWorkflow, version: 3 }),
-    /unregistered delivery workflow version 3/i,
-  );
+  for (const version of [1, 3]) {
+    assert.throws(() => validateWorkflow({ ...deliveryWorkflow, version }), {
+      message: `Unregistered delivery workflow version ${version}`,
+    });
+  }
 });
 
 test("delivery requires the named repair loop even if the graph could route with another loop", () => {

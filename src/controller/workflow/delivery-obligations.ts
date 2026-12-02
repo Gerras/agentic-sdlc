@@ -12,7 +12,6 @@ import {
   deliveryCompletion,
   deliveryConnections,
   deliveryEntries,
-  deliveryLegacyWorkflowVersion,
   deliveryRepairContract,
   deliveryStages,
   deliveryStageVersion,
@@ -61,15 +60,8 @@ export function validateDeliveryObligations(graph: WorkflowDefinition, index: Wo
   if (!isDelivery) {
     return;
   }
-  const legacy = graph.version === deliveryLegacyWorkflowVersion;
-  if (!legacy && graph.version !== deliveryWorkflowVersion) {
+  if (graph.version !== deliveryWorkflowVersion) {
     throw new Error(`Unregistered delivery workflow version ${graph.version}`);
-  }
-  if (!legacy && graph.loops === undefined) {
-    throw new Error("Delivery requires a declared repair loop");
-  }
-  if (legacy && graph.loops !== undefined) {
-    throw new Error("Legacy delivery does not support declared loops");
   }
 
   const deliveryNodes = new Set<string>(Object.values(DeliveryNode));
@@ -122,15 +114,10 @@ export function validateDeliveryObligations(graph: WorkflowDefinition, index: Wo
         );
       }
     }
-    if (expected === deliveryRepairContract) {
-      if (legacy && route.limit === undefined) {
-        throw new Error(`${label} requires a traversal limit`);
-      }
-      if (!legacy && route.backEdge !== deliveryRepairContract.loopId) {
-        throw new Error(
-          `${label} requires a back edge owned by loop ${deliveryRepairContract.loopId}`,
-        );
-      }
+    if (expected === deliveryRepairContract && route.backEdge !== deliveryRepairContract.loopId) {
+      throw new Error(
+        `${label} requires a back edge owned by loop ${deliveryRepairContract.loopId}`,
+      );
     }
   }
   for (const edge of graph.transitions) {

@@ -19,7 +19,6 @@ import {
 export * from "./delivery-contracts.js";
 
 export const deliveryWorkflowId = "delivery";
-export const deliveryLegacyWorkflowVersion = 1;
 export const deliveryWorkflowVersion = 2;
 const routineRepairLimit = 1;
 

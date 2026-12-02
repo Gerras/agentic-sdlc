@@ -6,17 +6,8 @@ import {
   WorkflowRouteKind,
   WorkflowTerminalStatus,
 } from "./definition.js";
-import {
-  deliveryLegacyWorkflowVersion,
-  deliveryWorkflowId,
-  deliveryWorkflowVersion,
-} from "./delivery.js";
-import type { LegacyDeliveryGraph } from "./legacy-delivery.js";
+import { deliveryWorkflowId, deliveryWorkflowVersion } from "./delivery.js";
 import { validateWorkflow } from "./validate.js";
-
-type StoredDeliveryGraph =
-  | LegacyDeliveryGraph
-  | (WorkflowDefinition & { readonly version: typeof deliveryWorkflowVersion });
 
 function list(value: unknown, matches: (item: unknown) => boolean): boolean {
   return Array.isArray(value) && value.every(matches);
@@ -55,23 +46,20 @@ function bindings(value: unknown): boolean {
   });
 }
 
-function terminal(value: unknown, structured: boolean): boolean {
+function terminal(value: unknown): boolean {
   return (
     isRecord(value) &&
     value.kind === WorkflowRouteKind.Terminal &&
-    (!structured || (!Object.hasOwn(value, "backEdge") && !Object.hasOwn(value, "limit"))) &&
+    !Object.hasOwn(value, "backEdge") &&
+    !Object.hasOwn(value, "limit") &&
     Object.values(WorkflowTerminalStatus).some((status) => status === value.status) &&
     (!Object.hasOwn(value, "exports") ||
       (value.status === WorkflowTerminalStatus.Completed && list(value.exports, stringItem)))
   );
 }
 
-function traversalLimit(value: unknown, structured: boolean): boolean {
-  return (
-    isRecord(value) &&
-    typeof value.maxTraversals === "number" &&
-    terminal(value.exhausted, structured)
-  );
+function traversalLimit(value: unknown): boolean {
+  return isRecord(value) && typeof value.maxTraversals === "number" && terminal(value.exhausted);
 }
 
 function loop(value: unknown): boolean {
@@ -80,21 +68,17 @@ function loop(value: unknown): boolean {
     typeof value.id === "string" &&
     typeof value.header === "string" &&
     list(value.members, stringItem) &&
-    traversalLimit(value.limit, true)
+    traversalLimit(value.limit)
   );
 }
 
-function route(value: unknown, structured: boolean): boolean {
+function route(value: unknown): boolean {
   if (!isRecord(value) || value.kind !== WorkflowRouteKind.Stage) {
-    return terminal(value, structured);
-  }
-  if (typeof value.to !== "string" || !bindings(value.bindings)) {
-    return false;
-  }
-  if (!structured) {
-    return value.limit === undefined || traversalLimit(value.limit, false);
+    return terminal(value);
   }
   return (
+    typeof value.to === "string" &&
+    bindings(value.bindings) &&
     !Object.hasOwn(value, "limit") &&
     (!Object.hasOwn(value, "backEdge") || typeof value.backEdge === "string")
   );
@@ -119,45 +103,48 @@ function entry(value: unknown): boolean {
   );
 }
 
-function transition(value: unknown, structured: boolean): boolean {
+function transition(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.from === "string" &&
     typeof value.outcome === "string" &&
-    route(value.route, structured)
+    route(value.route)
   );
 }
 
-function isStoredDeliveryGraph(value: unknown): value is StoredDeliveryGraph {
-  if (!isRecord(value) || value.id !== deliveryWorkflowId) {
-    return false;
+function requireCurrentVersion(version: unknown): void {
+  if (typeof version !== "number") {
+    throw new Error("The delivery workflow pin version must be a number");
   }
-  const structured = value.version === deliveryWorkflowVersion;
-  return (
-    (structured || value.version === deliveryLegacyWorkflowVersion) &&
-    (!structured || list(value.loops, loop)) &&
-    ports(value.runInputs) &&
-    list(value.nodes, node) &&
-    list(value.entries, entry) &&
-    list(value.transitions, (item) => transition(item, structured))
-  );
+  if (version !== deliveryWorkflowVersion) {
+    throw new Error(
+      `Unsupported delivery workflow pin version ${version}, expected version ${deliveryWorkflowVersion}`,
+    );
+  }
 }
 
 function requireSupportedPin(
   value: unknown,
-): asserts value is { readonly graph: StoredDeliveryGraph; readonly stages?: unknown } {
-  if (!isRecord(value) || !isStoredDeliveryGraph(value.graph)) {
-    throw new Error("Expected a supported delivery workflow pin from run intake");
+): asserts value is { readonly graph: WorkflowDefinition; readonly stages?: unknown } {
+  if (!isRecord(value) || !isRecord(value.graph) || value.graph.id !== deliveryWorkflowId) {
+    throw new Error("Expected a delivery workflow pin from run intake");
+  }
+  const { graph } = value;
+  requireCurrentVersion(graph.version);
+  if (
+    !list(graph.loops, loop) ||
+    !ports(graph.runInputs) ||
+    !list(graph.nodes, node) ||
+    !list(graph.entries, entry) ||
+    !list(graph.transitions, transition)
+  ) {
+    throw new Error("Malformed delivery workflow pin");
   }
 }
 
 /** Intake can only admit pins that can be recovered from the JSON ledger. */
 export function pinDeliveryWorkflow(graph: WorkflowDefinition) {
-  if (graph.version !== deliveryWorkflowVersion) {
-    throw new Error(
-      `New starts require a delivery workflow pin at version ${deliveryWorkflowVersion}`,
-    );
-  }
+  requireCurrentVersion(graph.version);
   const pinned = validateWorkflow(graph);
   let stored: unknown;
   try {

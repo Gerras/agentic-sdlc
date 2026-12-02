@@ -88,6 +88,13 @@ A workflow SHALL compose registered stages through a common versioned invocation
 
 Before any dispatch, intake SHALL validate every supported entry and outcome path, including loop re-entry. Each required input SHALL have one type-compatible source on that path and an optional input at most one. An outcome transition MAY require an otherwise optional port and specify its source. On `Review.changes_requested` the repair SHALL receive the accepted review's findings and reviewed candidate. Dispatch SHALL verify their provenance and matching digest.
 
+#### Scenario: Replay a delivery run against its sealed graph
+
+- **WHEN** a caller replays the original start key or resumes a delivery run with a supported pin
+- **THEN** the controller uses the same UUID and sealed graph, preserving the identity and committed disposition of the pending invocation across retries
+- **WHEN** a saved delivery pin has an unsupported version
+- **THEN** replay and resume report the version error before dispatch or mutation of the run or its pending invocation
+
 #### Scenario: Feedback exists only on repair
 
 - **WHEN** the first implementation invocation lacks review feedback and the repair edge supplies findings

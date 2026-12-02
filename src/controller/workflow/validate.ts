@@ -1,7 +1,6 @@
 import { freezeWorkflowData, type WorkflowDefinition } from "./definition.js";
 import { deliveryStages } from "./delivery.js";
 import { validateDeliveryObligations } from "./delivery-obligations.js";
-import { type LegacyDeliveryGraph, workflowDispatchGraph } from "./legacy-delivery.js";
 import { type StageContract, validateRegistry } from "./registry.js";
 import { validatePaths } from "./validate-paths.js";
 import { indexWorkflow, validateCycles } from "./workflow-index.js";
@@ -13,11 +12,10 @@ export type PinnedWorkflow = {
 };
 
 export function validateWorkflow(
-  graph: WorkflowDefinition | LegacyDeliveryGraph,
+  graph: WorkflowDefinition,
   stages: readonly StageContract[] = deliveryStages,
 ): PinnedWorkflow {
-  const { graph: captured, stages: capturedStages } = structuredClone({ graph, stages });
-  const capturedGraph = workflowDispatchGraph(captured);
+  const { graph: capturedGraph, stages: capturedStages } = structuredClone({ graph, stages });
   validateRegistry(capturedStages);
   const index = indexWorkflow(capturedGraph, capturedStages);
   validateLoopTopology(capturedGraph, index);

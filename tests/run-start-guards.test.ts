@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { isRecord } from "../src/controller/intake/openspec.js";
+import { digestRecord } from "../src/controller/runs/manifest-digest.js";
 import { snapshot, stockSchema, writeFixture } from "./fixtures/intake-cli.js";
 import { seedExisting, tasksDocument } from "./fixtures/intake-export.js";
-import { authoredSnapshot, createRunFixture, runRows, startRun } from "./fixtures/run-cli.js";
+import {
+  authoredSnapshot,
+  createRunFixture,
+  resumeRun,
+  runRows,
+  startRun,
+} from "./fixtures/run-cli.js";
 
 test("an authored verification index blocks the first run and preserves the change", async (t) => {
   const fixture = createRunFixture(t);
@@ -92,4 +101,53 @@ test("an identical creation with a fresh key reuses the change and replay repair
   assert.equal(replay.reportPath, first.reportPath);
   assert.deepEqual(runRows(fixture), rows);
   assert.deepEqual(snapshot(fixture.project), before);
+});
+
+test("the CLI rejects unsupported sealed workflow pins before replay or dispatch", async (t) => {
+  const fixture = createRunFixture(t);
+  seedExisting(fixture.specRoot, tasksDocument(undefined));
+  const requestKey = "sealed-workflow";
+  const started = await startRun(fixture, requestKey);
+  const [row] = runRows(fixture);
+  assert.ok(row && typeof row.manifest_json === "string");
+  assert.partialDeepStrictEqual(row, {
+    invocation_id: started.invocationId,
+    status: "pending",
+    generation: 0,
+  });
+  const manifest: unknown = JSON.parse(row.manifest_json);
+  assert.ok(isRecord(manifest));
+  const { digest: _digest, workflow, ...inputs } = manifest;
+  assert.ok(isRecord(workflow) && isRecord(workflow.graph));
+  assert.equal(workflow.graph.version, 2);
+
+  unlinkSync(started.reportPath);
+  const before = snapshot(fixture.project);
+  const unsupported = {
+    ...inputs,
+    workflow: { ...workflow, graph: { ...workflow.graph, version: 1 } },
+  };
+  for (const [payload, message] of [
+    [unsupported, /workflow.*version 1/iu],
+    [inputs, /workflow pin/iu],
+  ] as const) {
+    const manifestJson = JSON.stringify({ ...payload, digest: digestRecord(payload) });
+    {
+      using database = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"));
+      database
+        .prepare("UPDATE runs SET manifest_json = ? WHERE run_id = ?")
+        .run(manifestJson, started.runId);
+    }
+    const pending = runRows(fixture);
+    assert.equal(pending.length, 1);
+    assert.deepEqual({ ...pending[0] }, { ...row, manifest_json: manifestJson });
+    await assert.rejects(startRun(fixture, requestKey), message);
+    assert.deepEqual(runRows(fixture), pending);
+    assert.deepEqual(snapshot(fixture.project), before);
+
+    await assert.rejects(resumeRun(fixture, started.runId), message);
+    assert.deepEqual(runRows(fixture), pending);
+    assert.deepEqual(snapshot(fixture.project), before);
+    assert.ok(!readdirSync(fixture.stateDir).some((name) => name.endsWith(".writer-lock")));
+  }
 });
