@@ -99,7 +99,7 @@ export async function startRun(
         { cause: error },
       );
     }
-    return { ...storedIntake(run), ...runSummary(run), requestKey };
+    return { ...storedIntake(run), ...(await runSummary(store, run)), requestKey };
   } finally {
     await store.close();
   }

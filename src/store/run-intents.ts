@@ -14,6 +14,7 @@ import {
   includeRunDetails,
   type RunLease,
   type RunOwner,
+  type RunRecord,
   readRun,
   readRunInteger,
   sameLease,
@@ -23,6 +24,12 @@ export type EntryDispatch = {
   readonly entryId: string;
   readonly invocation: StageInvocation;
 };
+
+// The resolver runs under the SQLite writer lock. It must use only its supplied snapshot.
+export type ResolveEntryDispatch = (
+  run: RunRecord,
+  existing: EntryDispatch | undefined,
+) => Promise<EntryDispatch | undefined>;
 
 type CauseIdentity = Pick<InitialIntent, "runId" | "invocationId">;
 
@@ -106,21 +113,31 @@ export async function findEntryDispatch(
   return readEntry(row, await requireSuccessfulCause(db, runId, causeInvocationId));
 }
 
-export async function ensureEntryDispatch(
+export async function reconcileEntryDispatch(
   db: RunQueries,
   runId: string,
   causeInvocationId: string,
-  successor: EntryDispatch,
-): Promise<void> {
-  // The writer transaction holds the successful cause and existing successor stable.
+  successor: EntryDispatch | ResolveEntryDispatch,
+): Promise<EntryDispatch | undefined> {
   const cause = await requireSuccessfulCause(db, runId, causeInvocationId);
-  const expected = checkedEntry(cause, successor.entryId, successor.invocation);
-  const existing = await findEntryRow(db, runId, causeInvocationId);
-  if (existing === null) {
-    await insertEntry(db, cause, expected);
-  } else if (!isDeepStrictEqual(readEntry(existing, cause), expected)) {
+  const row = await findEntryRow(db, runId, causeInvocationId);
+  const existing = row === null ? undefined : readEntry(row, cause);
+  const resolved =
+    typeof successor === "function"
+      ? await successor(
+          readRun(await db.run.findUniqueOrThrow({ where: { runId }, include: includeRunDetails })),
+          existing,
+        )
+      : successor;
+  const expected =
+    resolved === undefined ? undefined : checkedEntry(cause, resolved.entryId, resolved.invocation);
+  if (existing !== undefined && !isDeepStrictEqual(existing, expected)) {
     throw new Error(`Workflow entry for initial intent ${causeInvocationId} has different inputs`);
   }
+  if (existing === undefined && expected !== undefined) {
+    await insertEntry(db, cause, expected);
+  }
+  return existing ?? expected;
 }
 
 export async function acquireRunLease(
@@ -173,12 +190,16 @@ export async function completeInitialIntent(
   db: RunQueries,
   lease: RunLease,
   completion: IntentCompletion,
-  successor?: EntryDispatch,
+  successor?: EntryDispatch | ResolveEntryDispatch,
 ): Promise<boolean> {
   if (!(await releaseRunLease(db, lease))) {
     return false;
   }
-  if (successor !== undefined && completion.status !== IntentStatus.succeeded) {
+  if (
+    successor !== undefined &&
+    typeof successor !== "function" &&
+    completion.status !== IntentStatus.succeeded
+  ) {
     throw new Error("Only a successful initial intent can create a workflow entry dispatch");
   }
   const [cause] = await db.initialIntent.updateManyAndReturn({
@@ -189,8 +210,8 @@ export async function completeInitialIntent(
   if (cause === undefined) {
     throw new Error(`No pending dispatch intent for writer of run ${lease.runId}`);
   }
-  if (successor !== undefined) {
-    await insertEntry(db, cause, checkedEntry(cause, successor.entryId, successor.invocation));
+  if (completion.status === IntentStatus.succeeded && successor !== undefined) {
+    await reconcileEntryDispatch(db, cause.runId, cause.invocationId, successor);
   }
   return true;
 }
