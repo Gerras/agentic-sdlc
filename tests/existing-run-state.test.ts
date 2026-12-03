@@ -139,7 +139,7 @@ test("a run-ID command upgrades a populated v1 ledger at an authorized state pat
   const report = join(fixture.changeRoot, "runs", runId, "verification.md");
   assert.equal(existsSync(report), true);
   using ledger = new DatabaseSync(path, { readOnly: true });
-  assert.partialDeepStrictEqual(ledger.prepare("PRAGMA user_version").get(), { user_version: 2 });
+  assert.partialDeepStrictEqual(ledger.prepare("PRAGMA user_version").get(), { user_version: 3 });
 });
 
 test("a checked open refuses to recreate a removed ledger or upgrade its replacement", async (t) => {

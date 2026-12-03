@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { IntentStatus } from "../generated/prisma/enums.js";
 import { appendPolicyEvent } from "./policy-events.js";
 import {
   openRunConnection,
@@ -9,8 +8,15 @@ import {
   readRunLocation,
 } from "./run-connection.js";
 import {
+  acquireRunLease,
+  completeInitialIntent,
+  type EntryDispatch,
+  ensureEntryDispatch,
+  findEntryDispatch,
+  releaseRunLease,
+} from "./run-intents.js";
+import {
   type AcquireOutcome,
-  AcquireOutcomeKind,
   type ChangeIdentity,
   type IntentCompletion,
   includeRunDetails,
@@ -20,15 +26,15 @@ import {
   type RunOwner,
   type RunRecord,
   readRun,
-  readRunInteger,
   type StartIdentity,
   type StartOutcome,
   StartOutcomeKind,
   type StartRecord,
-  sameLease,
 } from "./run-record.js";
 
+export { IntentStatus } from "../generated/prisma/enums.js";
 export { PolicyVersionConflictError } from "./policy-events.js";
+export type { EntryDispatch } from "./run-intents.js";
 export type {
   ChangeIdentity,
   RunLease,
@@ -37,7 +43,6 @@ export type {
   StartRecord,
 } from "./run-record.js";
 export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
-export { IntentStatus };
 
 const initialInvocationSuffix = "initial";
 const maxRunIdAllocationAttempts = 16;
@@ -71,19 +76,6 @@ async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
     include: includeRunDetails,
   });
   return rows.map(readRun);
-}
-
-async function release(db: RunQueries, lease: RunLease): Promise<boolean> {
-  const rows = await db.run.updateMany({
-    where: {
-      runId: lease.runId,
-      ownerId: lease.ownerId,
-      ownerPid: BigInt(lease.ownerPid),
-      generation: BigInt(lease.generation),
-    },
-    data: { ownerId: null, ownerPid: null },
-  });
-  return rows.count === 1;
 }
 
 export class RunStore {
@@ -192,52 +184,32 @@ export class RunStore {
 
   // A caller must reconcile the old owner before presenting its observed lease for replacement.
   acquire(runId: string, owner: RunOwner, replace?: RunLease): Promise<AcquireOutcome> {
-    return this.database.write(async (db) => {
-      const row = await db.run.findUnique({ where: { runId }, include: includeRunDetails });
-      if (!row) {
-        throw new Error(`Unknown run ${runId}`);
-      }
-      const run = readRun(row);
-      if (run.intent.status !== IntentStatus.pending) {
-        return { kind: AcquireOutcomeKind.Finished };
-      }
-      if (run.lease && !sameLease(run.lease, replace)) {
-        return { kind: AcquireOutcomeKind.Busy, lease: run.lease };
-      }
-
-      const { generation } = await db.run.update({
-        where: { runId },
-        data: {
-          ownerId: owner.ownerId,
-          ownerPid: BigInt(owner.ownerPid),
-          generation: { increment: 1n },
-        },
-        select: { generation: true },
-      });
-      return {
-        kind: AcquireOutcomeKind.Acquired,
-        lease: { ...owner, runId, generation: readRunInteger(generation, "generation") },
-      };
-    });
+    return this.database.write((db) => acquireRunLease(db, runId, owner, replace));
   }
 
   release(lease: RunLease): Promise<boolean> {
-    return this.database.write((db) => release(db, lease));
+    return this.database.write((db) => releaseRunLease(db, lease));
   }
 
-  complete(lease: RunLease, completion: IntentCompletion): Promise<boolean> {
-    return this.database.write(async (db) => {
-      if (!(await release(db, lease))) {
-        return false;
-      }
-      const rows = await db.initialIntent.updateMany({
-        where: { runId: lease.runId, status: IntentStatus.pending },
-        data: { status: completion.status, resultJson: completion.resultJson },
-      });
-      if (rows.count !== 1) {
-        throw new Error(`No pending dispatch intent for writer of run ${lease.runId}`);
-      }
-      return true;
-    });
+  complete(
+    lease: RunLease,
+    completion: IntentCompletion,
+    successor?: EntryDispatch,
+  ): Promise<boolean> {
+    return this.database.write((db) => completeInitialIntent(db, lease, completion, successor));
+  }
+
+  findEntryDispatch(runId: string, causeInvocationId: string): Promise<EntryDispatch | undefined> {
+    return this.database.read((db) => findEntryDispatch(db, runId, causeInvocationId));
+  }
+
+  ensureEntryDispatch(
+    runId: string,
+    causeInvocationId: string,
+    successor: EntryDispatch,
+  ): Promise<void> {
+    return this.database.write((db) =>
+      ensureEntryDispatch(db, runId, causeInvocationId, successor),
+    );
   }
 }

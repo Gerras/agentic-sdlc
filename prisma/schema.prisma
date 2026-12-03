@@ -20,20 +20,21 @@ model RunStore {
 }
 
 model Run {
-  startSequence BigInt         @id @default(autoincrement()) @map("start_sequence")
-  runId         String         @unique @map("run_id")
-  requestKey    String         @unique @map("request_key")
-  fingerprint   String
-  project       String
-  specRoot      String         @map("spec_root")
-  changeId      String         @map("change_id")
-  intakeJson    String         @map("intake_json")
-  manifestJson  String         @map("manifest_json")
-  generation    BigInt         @default(0)
-  ownerId       String?        @map("owner_id")
-  ownerPid      BigInt?        @map("owner_pid")
-  intent        InitialIntent?
-  policyEvents  PolicyEvent[]
+  startSequence           BigInt                   @id @default(autoincrement()) @map("start_sequence")
+  runId                   String                   @unique @map("run_id")
+  requestKey              String                   @unique @map("request_key")
+  fingerprint             String
+  project                 String
+  specRoot                String                   @map("spec_root")
+  changeId                String                   @map("change_id")
+  intakeJson              String                   @map("intake_json")
+  manifestJson            String                   @map("manifest_json")
+  generation              BigInt                   @default(0)
+  ownerId                 String?                  @map("owner_id")
+  ownerPid                BigInt?                  @map("owner_pid")
+  intent                  InitialIntent?
+  policyEvents            PolicyEvent[]
+  workflowDispatchIntents WorkflowDispatchIntent[]
 
   @@index([specRoot, changeId, startSequence(sort: Desc)], map: "runs_by_change")
   @@map("runs")
@@ -48,6 +49,20 @@ model InitialIntent {
   run          Run          @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
 
   @@map("initial_intents")
+}
+
+model WorkflowDispatchIntent {
+  runId             String  @map("run_id")
+  causeInvocationId String  @map("cause_invocation_id")
+  entryId           String? @map("entry_id")
+  nodeId            String  @map("node_id")
+  attemptId         String  @map("attempt_id")
+  invocationJson    String  @map("invocation_json")
+  run               Run     @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, attemptId])
+  @@unique([runId, causeInvocationId], map: "workflow_dispatch_intents_run_cause")
+  @@map("workflow_dispatch_intents")
 }
 
 model PolicyEvent {

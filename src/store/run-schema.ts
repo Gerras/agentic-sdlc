@@ -4,8 +4,13 @@ import type { Database } from "better-sqlite3";
 
 const initialSchema = new URL("./migrations/001-run-store.sql", import.meta.url);
 const policyEventMigration = new URL("./migrations/002-policy-events.sql", import.meta.url);
+const workflowDispatchMigration = new URL(
+  "./migrations/003-workflow-dispatch-intents.sql",
+  import.meta.url,
+);
 const initialSchemaVersion = 1;
-const currentSchemaVersion = 2;
+const policyEventSchemaVersion = 2;
+const currentSchemaVersion = 3;
 
 function schemaVersion(database: Database): unknown {
   return database.pragma("user_version", { simple: true });
@@ -41,11 +46,18 @@ export function initializeRunSchema(database: Database, expectedLedgerId?: strin
         const id = randomUUID();
         database.prepare("INSERT INTO run_store (singleton, ledger_id) VALUES (1, ?)").run(id);
         database.exec(readFileSync(policyEventMigration, "utf8"));
+        database.exec(readFileSync(workflowDispatchMigration, "utf8"));
         return id;
       }
       case initialSchemaVersion: {
         const id = existingLedger(database, expectedLedgerId);
         database.exec(readFileSync(policyEventMigration, "utf8"));
+        database.exec(readFileSync(workflowDispatchMigration, "utf8"));
+        return id;
+      }
+      case policyEventSchemaVersion: {
+        const id = existingLedger(database, expectedLedgerId);
+        database.exec(readFileSync(workflowDispatchMigration, "utf8"));
         return id;
       }
       case currentSchemaVersion:
