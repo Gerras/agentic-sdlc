@@ -21,10 +21,15 @@ import {
   acquirePlanLease,
   completePlan,
   findPlanCompletion,
-  type PlanAdmission,
   type PlanCompletion,
   type PlanLease,
+  type ReadPlanGrant,
 } from "./run-plan.js";
+import {
+  listPlanFailures,
+  type PlanFailureStatus,
+  recordPlanFailure,
+} from "./run-plan-failures.js";
 import {
   type AcquireOutcome,
   type ChangeIdentity,
@@ -185,16 +190,30 @@ export class RunStore {
     entry: EntryDispatch,
     owner: RunOwner,
     replace: RunLease | undefined,
-    admits: PlanAdmission,
+    readGrant: ReadPlanGrant,
+    maxFailures: number,
   ) {
-    return this.database.write((db) => acquirePlanLease(db, entry, owner, replace, admits));
+    return this.database.write((db) =>
+      acquirePlanLease(db, entry, owner, replace, readGrant, maxFailures),
+    );
   }
 
-  completePlan(lease: PlanLease, completion: PlanCompletion, admits: PlanAdmission) {
-    return this.database.write((db) => completePlan(db, lease, completion, admits));
+  completePlan(lease: PlanLease, completion: PlanCompletion, readGrant: ReadPlanGrant) {
+    return this.database.write((db) => completePlan(db, lease, completion, readGrant));
   }
 
   findPlan(invocation: StageInvocation) {
     return this.database.read((db) => findPlanCompletion(db, invocation));
+  }
+
+  recordPlanFailure(lease: PlanLease, status: PlanFailureStatus) {
+    return this.database.write((db) => recordPlanFailure(db, lease, status));
+  }
+
+  readPlanHistory(invocation: StageInvocation) {
+    return this.database.read(async (db) => ({
+      plan: await findPlanCompletion(db, invocation),
+      failures: await listPlanFailures(db, invocation),
+    }));
   }
 }

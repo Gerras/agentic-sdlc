@@ -21,12 +21,19 @@ import { storedIntake } from "./sealed-inputs.js";
 import { prepareRunStage, readRunStageInputs } from "./stage-dispatch.js";
 
 export function sealedPlanInput(run: RunRecord, invocation: StageInvocation) {
-  const requirements = invocation.inputs[DeliveryPort.Requirements];
+  const { requirements, scenarios } = readRunStageInputs(run);
   const tasks = readPlanTasks(storedIntake(run).tasks);
-  if (requirements?.type !== DeliveryArtifactType.Requirements || tasks === undefined) {
+  if (
+    !isDeepStrictEqual(requirements.ref, invocation.inputs[DeliveryPort.Requirements]) ||
+    tasks === undefined
+  ) {
     throw new Error("Invalid sealed planner inputs");
   }
-  return { requirementsDigest: requirements.digest, tasks };
+  return {
+    requirementsDigest: requirements.ref.digest,
+    tasks,
+    scenarios,
+  };
 }
 
 export async function preparePlanCompletion(

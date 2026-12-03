@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { EffectiveScenario } from "../controller/intake/scenarios.js";
 import { mappingFields, stableTaskId } from "../controller/intake/task-mapping.js";
 import type { ReadyIntakeTask } from "../controller/intake/tasks.js";
 import { DeliveryNode } from "../controller/workflow/delivery-contracts.js";
@@ -12,12 +13,15 @@ import {
   runRoleAdapter,
 } from "./role-adapter.js";
 
-export type PlanInput = Readonly<{
+export type PlanArtifact = Readonly<{
   requirementsDigest: string;
   tasks: readonly ReadyIntakeTask[];
 }>;
 
-export type PlanArtifact = PlanInput;
+export type PlanInput = PlanArtifact &
+  Readonly<{
+    scenarios: readonly Readonly<EffectiveScenario>[];
+  }>;
 export type PlanRoleAdapter = RoleAdapter<PlanInput>;
 export type PlanRoleInvocation = Omit<RoleAttemptIdentity, "stage" | "role"> &
   Readonly<{ plan: PlanInput }>;
@@ -82,17 +86,20 @@ export function readPlanTasks(value: unknown): readonly ReadyIntakeTask[] | unde
   return Object.freeze(tasks);
 }
 
-function preparePlanInput({ requirementsDigest, tasks }: PlanInput): PlanInput {
+function copyPlan({ requirementsDigest, tasks }: PlanArtifact): PlanArtifact {
   return Object.freeze({ requirementsDigest, tasks: Object.freeze(tasks.map(copyTask)) });
 }
 
-export function readPlanArtifact(value: unknown, input: PlanInput): PlanArtifact | undefined {
-  const plan = preparePlanInput(input);
+export function readPlanArtifact(value: unknown, input: PlanArtifact): PlanArtifact | undefined {
+  const plan = copyPlan(input);
   return isDeepStrictEqual(value, plan) ? plan : undefined;
 }
 
 const planContract: RoleContract<PlanInput, PlanArtifact> = {
-  prepareInput: preparePlanInput,
+  prepareInput(input) {
+    const scenarios = input.scenarios.map((scenario) => Object.freeze({ ...scenario }));
+    return Object.freeze({ ...copyPlan(input), scenarios: Object.freeze(scenarios) });
+  },
   readOutput: readPlanArtifact,
 };
 

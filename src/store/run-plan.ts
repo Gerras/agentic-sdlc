@@ -21,6 +21,7 @@ import {
   findEntryDispatch,
   releaseRunLease,
 } from "./run-intents.js";
+import { countPlanFailures } from "./run-plan-failures.js";
 import {
   type AcquireOutcome,
   AcquireOutcomeKind,
@@ -39,6 +40,7 @@ export interface PlanCompletion {
 
 export interface PlanLease extends RunLease {
   readonly attemptId: string;
+  readonly grantDigest: string;
 }
 
 export const PlanCompletionKind = {
@@ -49,7 +51,7 @@ export const PlanCompletionKind = {
 } as const;
 
 type PlanCompletionKind = (typeof PlanCompletionKind)[keyof typeof PlanCompletionKind];
-export type PlanAdmission = (run: RunRecord) => boolean;
+export type ReadPlanGrant = (run: RunRecord) => string | undefined;
 
 async function requirePlanEntry(db: RunQueries, run: RunRecord, attemptId: string) {
   const entry = await findEntryDispatch(db, run.runId, run.intent.invocationId);
@@ -142,7 +144,8 @@ export async function acquirePlanLease(
   entry: EntryDispatch,
   owner: RunOwner,
   replace: RunLease | undefined,
-  admits: PlanAdmission,
+  readGrant: ReadPlanGrant,
+  maxFailures: number,
 ): Promise<
   | Exclude<AcquireOutcome, { kind: typeof AcquireOutcomeKind.Acquired }>
   | { kind: typeof AcquireOutcomeKind.Acquired; lease: PlanLease }
@@ -159,12 +162,13 @@ export async function acquirePlanLease(
   if (await findPlanCompletion(db, invocation)) {
     return { kind: AcquireOutcomeKind.Finished };
   }
-  if (!admits(run)) {
+  const grantDigest = readGrant(run);
+  if (grantDigest === undefined || (await countPlanFailures(db, invocation)) >= maxFailures) {
     return { kind: PlanCompletionKind.Blocked };
   }
   const acquired = await claimRunLease(db, run, owner, replace);
   if (acquired.kind === AcquireOutcomeKind.Acquired) {
-    return { ...acquired, lease: { ...acquired.lease, attemptId } };
+    return { ...acquired, lease: { ...acquired.lease, attemptId, grantDigest } };
   }
   return acquired;
 }
@@ -173,7 +177,7 @@ export async function completePlan(
   db: RunQueries,
   lease: PlanLease,
   submitted: PlanCompletion,
-  admits: PlanAdmission,
+  readGrant: ReadPlanGrant,
 ): Promise<PlanCompletionKind> {
   const { runId, attemptId } = lease;
   const run = readRun(
@@ -191,7 +195,8 @@ export async function completePlan(
   if (!(await releaseRunLease(db, lease))) {
     return PlanCompletionKind.Stale;
   }
-  if (!admits(run)) {
+  const grantDigest = readGrant(run);
+  if (grantDigest === undefined || grantDigest !== lease.grantDigest) {
     return PlanCompletionKind.Blocked;
   }
 

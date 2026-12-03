@@ -8,7 +8,12 @@ export function createFixturePlanner(): PlanRoleAdapter {
         return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Interrupted });
       }
 
-      return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Succeeded, output: input });
+      const { requirementsDigest, tasks } = input;
+      return Promise.resolve({
+        ...identity,
+        kind: RoleOutcomeKind.Succeeded,
+        output: { requirementsDigest, tasks },
+      });
     },
   };
 }

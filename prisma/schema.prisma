@@ -52,14 +52,15 @@ model InitialIntent {
 }
 
 model WorkflowDispatchIntent {
-  runId             String              @map("run_id")
-  causeInvocationId String              @map("cause_invocation_id")
-  entryId           String?             @map("entry_id")
-  nodeId            String              @map("node_id")
-  attemptId         String              @map("attempt_id")
-  invocationJson    String              @map("invocation_json")
-  run               Run                 @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+  runId             String                @map("run_id")
+  causeInvocationId String                @map("cause_invocation_id")
+  entryId           String?               @map("entry_id")
+  nodeId            String                @map("node_id")
+  attemptId         String                @map("attempt_id")
+  invocationJson    String                @map("invocation_json")
+  run               Run                   @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
   planResult        WorkflowPlanResult?
+  planFailures      WorkflowPlanFailure[]
 
   @@id([runId, attemptId])
   @@unique([runId, causeInvocationId], map: "workflow_dispatch_intents_run_cause")
@@ -76,6 +77,17 @@ model WorkflowPlanResult {
 
   @@id([runId, attemptId])
   @@map("workflow_plan_results")
+}
+
+model WorkflowPlanFailure {
+  runId      String                 @map("run_id")
+  attemptId  String                 @map("attempt_id")
+  generation BigInt
+  status     IntentStatus
+  dispatch   WorkflowDispatchIntent @relation(fields: [runId, attemptId], references: [runId, attemptId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, attemptId, generation])
+  @@map("workflow_plan_failures")
 }
 
 model WorkflowArtifact {

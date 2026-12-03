@@ -21,9 +21,9 @@ export function planCheckpointRows(fixture: RunFixture) {
   };
 }
 
-export async function queuePlan(t: TestContext, key: string) {
+export async function queuePlan(t: TestContext, key: string, firstTask = taskOne) {
   const fixture = createRunFixture(t);
-  seedExisting(fixture.specRoot, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
+  seedExisting(fixture.specRoot, tasksDocument({ "1.1": firstTask, "1.2": taskTwo }, false));
   const started = await startRun(fixture, key);
   assert.equal(started.dispatchStatus, "pending");
   assert.deepEqual(planCheckpointRows(fixture), { results: [], artifacts: [], dispatches: [] });

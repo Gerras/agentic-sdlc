@@ -9,8 +9,9 @@ import {
   type RunStore,
 } from "../../store/run-store.js";
 import { digestRecord } from "./manifest-digest.js";
-import { admitsSharedPlan, recoverPlanEntry } from "./plan-entry.js";
+import { bindPlanGrant, recoverPlanEntry } from "./plan-entry.js";
 import { preparePlanCompletion, sealedPlanInput, verifyPlanCompletion } from "./plan-result.js";
+import { maxPlanFailures } from "./plan-retry.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
 
 export const ResumeTransition = {
@@ -19,6 +20,8 @@ export const ResumeTransition = {
   Finished: AcquireOutcomeKind.Finished,
   Busy: AcquireOutcomeKind.Busy,
   Blocked: PlanCompletionKind.Blocked,
+  Failed: RoleOutcomeKind.Failed,
+  InvalidOutput: RoleOutcomeKind.InvalidOutput,
 } as const;
 export type ResumeTransition = (typeof ResumeTransition)[keyof typeof ResumeTransition];
 
@@ -58,11 +61,13 @@ export async function advancePlan(
   }
 
   const plan = sealedPlanInput(run, invocation);
+  const readGrant = (current: RunRecord) => bindPlanGrant(current, plan.tasks);
   const acquired = await store.acquirePlan(
     entry,
     localRunOwner(),
     abandonedRunOwner(run.lease),
-    admitsSharedPlan,
+    readGrant,
+    maxPlanFailures,
   );
   if (acquired.kind !== AcquireOutcomeKind.Acquired) {
     return acquired.kind;
@@ -85,14 +90,18 @@ export async function advancePlan(
       return ResumeTransition.Interrupted;
     }
     if (result.kind !== RoleOutcomeKind.Succeeded) {
-      throw new Error(`Planner returned ${result.kind} for attempt "${lease.attemptId}"`);
+      const failures = await store.recordPlanFailure(lease, result.kind);
+      if (failures === undefined) {
+        return ResumeTransition.Busy;
+      }
+      return failures >= maxPlanFailures ? ResumeTransition.Blocked : result.kind;
     }
     const completion = await preparePlanCompletion(run, invocation, result.artifact);
     if (signal?.aborted) {
       await store.release(lease);
       return ResumeTransition.Interrupted;
     }
-    const accepted = await store.completePlan(lease, completion, admitsSharedPlan);
+    const accepted = await store.completePlan(lease, completion, readGrant);
     switch (accepted) {
       case PlanCompletionKind.Accepted:
         return ResumeTransition.Committed;

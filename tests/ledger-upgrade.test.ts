@@ -107,7 +107,7 @@ test("the CLI replays and resumes after upgrading the pre-Prisma SQLite layout",
     policy: { policyPinned: false, eligibleTaskIds: [] },
   });
   assert.deepEqual(runRows(fixture), before);
-  assertSchemaVersion(4);
+  assertSchemaVersion(5);
   const upgraded = await RunStore.open(databasePath);
   try {
     const pending = await upgraded.findRun(first);

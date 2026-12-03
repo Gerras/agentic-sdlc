@@ -26,6 +26,7 @@ test("identical Plan result replay is idempotent and conflicting replay preserve
       generation: 2,
       ownerId: "retired-planner",
       ownerPid: process.pid,
+      grantDigest: "retired-grant",
     };
     const projectPolicy = () => assert.fail("Accepted replays must use the committed disposition");
     assert.equal(await store.completePlan(oldLease, saved, projectPolicy), "replayed");
@@ -108,10 +109,11 @@ test("a populated schema 3 ledger retains and executes its original pending Plan
   const path = join(fixture.stateDir, "runs.sqlite");
   {
     using database = new DatabaseSync(path);
-    // A pending Plan has no schema 4 rows. Restore the schema 3 layout around the existing run.
+    // A pending Plan has no schema 4 or 5 rows. Restore the schema 3 layout around the run.
     database.exec(`
       DROP TABLE workflow_plan_results;
       DROP TABLE workflow_artifacts;
+      DROP TABLE workflow_plan_failures;
       PRAGMA user_version = 3;
     `);
   }
@@ -122,5 +124,27 @@ test("a populated schema 3 ledger retains and executes its original pending Plan
   assertPlanCheckpoint(queued);
   assert.deepEqual({ ...runRows(fixture)[0] }, { ...before, generation: 2 });
   using database = new DatabaseSync(path);
-  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 4 });
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 5 });
+});
+
+test("schema 5 upgrades a ledger with an accepted Plan and its successor", async (t) => {
+  const queued = await queuePlan(t, "upgrade-accepted-plan");
+  const { fixture, started } = queued;
+  const { runId } = started;
+  assert.equal((await resumeRun(fixture, runId)).transition, "committed");
+  const { checkpoint, receipt } = assertPlanCheckpoint(queued);
+  const runs = runRows(fixture);
+  const path = join(fixture.stateDir, "runs.sqlite");
+  {
+    using database = new DatabaseSync(path);
+    database.exec("DROP TABLE workflow_plan_failures; PRAGMA user_version = 4;");
+  }
+
+  const resumed = await resumeRun(fixture, runId);
+  assert.equal(resumed.transition, "finished");
+  assert.partialDeepStrictEqual(resumed.output, { runId, deliveryPlan: receipt });
+  assert.deepEqual(planCheckpointRows(fixture), checkpoint);
+  assert.deepEqual(runRows(fixture), runs);
+  using database = new DatabaseSync(path);
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 5 });
 });

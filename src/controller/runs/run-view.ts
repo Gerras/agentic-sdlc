@@ -1,4 +1,5 @@
 import { IntentStatus, type RunRecord, type RunStore } from "../../store/run-store.js";
+import { maxPlanFailures } from "./plan-retry.js";
 import { reportPath } from "./reports.js";
 import { runPolicyStatus } from "./run-policy.js";
 import { verifiedManifest } from "./sealed-inputs.js";
@@ -9,8 +10,10 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     run.intent.status === IntentStatus.succeeded
       ? await store.findEntryDispatch(run.runId, run.intent.invocationId)
       : undefined;
-  const plan =
-    deliveryEntry === undefined ? undefined : await store.findPlan(deliveryEntry.invocation);
+  const { plan, failures } =
+    deliveryEntry === undefined
+      ? { plan: undefined, failures: [] }
+      : await store.readPlanHistory(deliveryEntry.invocation);
 
   return {
     runId: run.runId,
@@ -24,5 +27,16 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     ...(plan === undefined
       ? {}
       : { deliveryPlan: { result: plan.result, successor: plan.successor } }),
+    ...(failures.length === 0
+      ? {}
+      : {
+          planRetry: {
+            failures,
+            ...(plan === undefined ? { attemptsRemaining: maxPlanFailures - failures.length } : {}),
+            ...(failures.length >= maxPlanFailures
+              ? { blocker: "Planner retry limit reached" }
+              : {}),
+          },
+        }),
   };
 }

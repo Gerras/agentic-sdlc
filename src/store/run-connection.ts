@@ -14,6 +14,7 @@ export type RunQueries = Pick<
   | "policyEvent"
   | "workflowDispatchIntent"
   | "workflowPlanResult"
+  | "workflowPlanFailure"
   | "workflowArtifact"
 >;
 
