@@ -86,6 +86,76 @@ test("only a successful current cause can schedule a distinct attempt in its own
   assert.equal(await store.findEntryDispatch(run.runId, cause), undefined);
 });
 
+test("entry admission reads decisions committed while the intake lease was held", async (t) => {
+  const { open } = entryLedger(t);
+  const store = await open();
+  const peer = await open();
+  const { run } = await store.start(entryStart);
+  const lease = await acquireEntryLease(store, run.runId, "observer");
+  const entry = entryDispatch(run.runId);
+  const event = '{"decision":"hold"}';
+
+  assert.equal(run.policyEvents.length, 0);
+  await peer.appendPolicyEvent(run.runId, 0, event);
+  const completed = {
+    ...run,
+    intent: { ...run.intent, ...successfulIntake },
+    policyEvents: [event],
+  };
+  const accepted = await store.complete(lease, successfulIntake, async (snapshot, existing) => {
+    assert.deepEqual(snapshot, completed);
+    assert.equal(existing, undefined);
+    return snapshot.policyEvents.includes(event) ? undefined : entry;
+  });
+
+  assert.equal(accepted, true);
+  assert.deepEqual(await peer.findRun(run.runId), completed);
+  assert.equal(await peer.findEntryDispatch(run.runId, run.intent.invocationId), undefined);
+});
+
+test("entry reconciliation uses the current policy and preserves a matching existing row", async (t) => {
+  const { open } = entryLedger(t);
+  const store = await open();
+  const peer = await open();
+  const { run } = await store.start(entryStart);
+  const cause = run.intent.invocationId;
+  const lease = await acquireEntryLease(store, run.runId, "observer");
+  const entry = entryDispatch(run.runId);
+  const event = '{"decision":"allow"}';
+
+  assert.equal(await store.complete(lease, successfulIntake), true);
+  await peer.appendPolicyEvent(run.runId, 0, event);
+  const recovered = await store.reconcileEntryDispatch(
+    run.runId,
+    cause,
+    async (snapshot, existing) => {
+      assert.deepEqual(snapshot.policyEvents, [event]);
+      assert.equal(existing, undefined);
+      return entry;
+    },
+  );
+  assertEntry(recovered, entry);
+
+  const replayed = await peer.reconcileEntryDispatch(run.runId, cause, async (_, existing) => {
+    assertEntry(existing, entry);
+    return entry;
+  });
+  assertEntry(replayed, entry);
+  await assert.rejects(
+    () => store.reconcileEntryDispatch(run.runId, cause, async () => undefined),
+    /has different inputs/u,
+  );
+  await assert.rejects(
+    () =>
+      store.reconcileEntryDispatch(run.runId, cause, async () => ({
+        ...entry,
+        invocation: { ...entry.invocation, attemptId: "changed-attempt" },
+      })),
+    /has different inputs/u,
+  );
+  assertEntry(await peer.findEntryDispatch(run.runId, cause), entry);
+});
+
 test("repairing a missing entry rejects a foreign cause and a conflicting replay", async (t) => {
   const { open } = entryLedger(t);
   const left = await open();

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { type IntakeObservation, intakeStage } from "../../adapters/intake-role.js";
+import { intakeStage } from "../../adapters/intake-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import {
   type EntryDispatch,
@@ -9,9 +9,10 @@ import {
 } from "../../store/run-store.js";
 import { IntakeStatus } from "../intake/intake-status.js";
 import { isRecord } from "../intake/openspec.js";
-import { readSealedRiskPolicy } from "../policy/risk.js";
+import { PolicyStage } from "../policy/contracts.js";
 import { DeliveryEntry } from "../workflow/delivery.js";
 import type { DispatchReader } from "../workflow/dispatch-state.js";
+import { runPolicyStatus } from "./run-policy.js";
 import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
 import { prepareRunEntry } from "./stage-dispatch.js";
 
@@ -40,22 +41,48 @@ const emptyDispatchHistory: DispatchReader = {
   readImport: unavailable,
 };
 
-/** The Plan entry binds read-only inputs from the seal. Task grants govern later work. */
-export async function preparePlanEntry(
+/** A shared Plan covers the whole change, including tasks whose dependencies are still open. */
+function admitsSharedPlan(run: RunRecord, initialTaskIds: readonly string[]): boolean {
+  const policy = runPolicyStatus(run);
+  const eligible = new Set(policy.eligibleTaskIds);
+  if (!policy.policyPinned || !initialTaskIds.every((id) => eligible.has(id))) {
+    return false;
+  }
+  const { tasks } = storedIntake(run);
+  if (!Array.isArray(tasks)) {
+    throw new Error("Invalid task list for Plan entry");
+  }
+  const completed = new Set<string>();
+  for (const task of tasks) {
+    if (isRecord(task) && typeof task.id === "string" && task.checked === true) {
+      completed.add(task.id);
+    }
+  }
+  return policy.tasks.every(
+    (task) => completed.has(task.id) || task.stages[0] === PolicyStage.Plan,
+  );
+}
+
+export async function resolvePlanEntry(
   run: RunRecord,
-  observation: IntakeObservation,
+  existing: EntryDispatch | undefined,
 ): Promise<EntryDispatch | undefined> {
-  if (observation.status !== IntakeStatus.Ready || observation.initialTaskIds.length === 0) {
+  if (run.intent.status !== IntentStatus.succeeded) {
     return undefined;
   }
-  const { manifest } = verifiedManifest(run);
-  if (!isRecord(manifest.policy)) {
-    throw new Error("Invalid sealed policy for Plan entry");
-  }
-  if (!Object.hasOwn(manifest.policy, "riskPolicy")) {
+  const { intake } = intakeObserverInput(run);
+  if (intake.status !== IntakeStatus.Ready || intake.initialTaskIds.length === 0) {
     return undefined;
   }
-  readSealedRiskPolicy(manifest.policy.riskPolicy);
+  // Reconstruct a committed handoff against its seal. New admissions use every current decision.
+  const policyRun = existing === undefined ? run : { ...run, policyEvents: [] };
+  if (!admitsSharedPlan(policyRun, intake.initialTaskIds)) {
+    return undefined;
+  }
+  const stored: unknown = JSON.parse(run.intent.resultJson);
+  if (!isDeepStrictEqual(stored, { kind: RoleOutcomeKind.Succeeded, observation: intake })) {
+    throw new Error("The stored intake observation does not match the sealed intake");
+  }
 
   const entryId = DeliveryEntry.Plan;
   const attemptId = `${run.intent.invocationId}:entry:${entryId}`;
@@ -68,17 +95,5 @@ export async function recoverPlanEntry(store: RunStore, run: RunRecord): Promise
   if (intent.stage !== intakeStage || intent.status !== IntentStatus.succeeded) {
     return;
   }
-  if (await store.findEntryDispatch(run.runId, intent.invocationId)) {
-    return;
-  }
-  const { intake } = intakeObserverInput(run);
-  const successor = await preparePlanEntry(run, intake);
-  if (successor === undefined) {
-    return;
-  }
-  const stored: unknown = JSON.parse(intent.resultJson);
-  if (!isDeepStrictEqual(stored, { kind: RoleOutcomeKind.Succeeded, observation: intake })) {
-    throw new Error("The stored intake observation does not match the sealed intake");
-  }
-  await store.ensureEntryDispatch(run.runId, intent.invocationId, successor);
+  await store.reconcileEntryDispatch(run.runId, intent.invocationId, resolvePlanEntry);
 }

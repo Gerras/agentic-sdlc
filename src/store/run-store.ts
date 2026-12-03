@@ -11,8 +11,9 @@ import {
   acquireRunLease,
   completeInitialIntent,
   type EntryDispatch,
-  ensureEntryDispatch,
   findEntryDispatch,
+  type ResolveEntryDispatch,
+  reconcileEntryDispatch,
   releaseRunLease,
 } from "./run-intents.js";
 import {
@@ -34,7 +35,7 @@ import {
 
 export { IntentStatus } from "../generated/prisma/enums.js";
 export { PolicyVersionConflictError } from "./policy-events.js";
-export type { EntryDispatch } from "./run-intents.js";
+export type { EntryDispatch, ResolveEntryDispatch } from "./run-intents.js";
 export type {
   ChangeIdentity,
   RunLease,
@@ -194,7 +195,7 @@ export class RunStore {
   complete(
     lease: RunLease,
     completion: IntentCompletion,
-    successor?: EntryDispatch,
+    successor?: EntryDispatch | ResolveEntryDispatch,
   ): Promise<boolean> {
     return this.database.write((db) => completeInitialIntent(db, lease, completion, successor));
   }
@@ -203,13 +204,23 @@ export class RunStore {
     return this.database.read((db) => findEntryDispatch(db, runId, causeInvocationId));
   }
 
-  ensureEntryDispatch(
+  async ensureEntryDispatch(
     runId: string,
     causeInvocationId: string,
     successor: EntryDispatch,
   ): Promise<void> {
+    await this.database.write((db) =>
+      reconcileEntryDispatch(db, runId, causeInvocationId, successor),
+    );
+  }
+
+  reconcileEntryDispatch(
+    runId: string,
+    causeInvocationId: string,
+    resolve: ResolveEntryDispatch,
+  ): Promise<EntryDispatch | undefined> {
     return this.database.write((db) =>
-      ensureEntryDispatch(db, runId, causeInvocationId, successor),
+      reconcileEntryDispatch(db, runId, causeInvocationId, resolve),
     );
   }
 }

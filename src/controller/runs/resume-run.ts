@@ -3,7 +3,7 @@ import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/int
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { AcquireOutcomeKind, IntentStatus, type RunStore } from "../../store/run-store.js";
 import { openExistingRun } from "./local-state.js";
-import { intakeObserverInput, preparePlanEntry, recoverPlanEntry } from "./plan-entry.js";
+import { intakeObserverInput, recoverPlanEntry, resolvePlanEntry } from "./plan-entry.js";
 import { publishReports } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
@@ -49,14 +49,10 @@ async function advanceFixture(
       await store.release(lease);
       return ResumeTransition.Interrupted;
     }
-    const successor =
-      result.kind === RoleOutcomeKind.Succeeded
-        ? await preparePlanEntry(run, result.observation)
-        : undefined;
     const accepted = await store.complete(
       lease,
       { status: result.kind, resultJson: JSON.stringify(result) },
-      successor,
+      resolvePlanEntry,
     );
     return accepted ? ResumeTransition.Committed : ResumeTransition.Busy;
   } catch (error) {
