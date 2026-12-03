@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { createFixturePlanner } from "../src/adapters/fixture-planner.js";
+import { advancePlan } from "../src/controller/runs/advance-plan.js";
+import { digestBytes } from "../src/controller/runs/manifest-digest.js";
+import { inspectRunPolicy } from "../src/controller/runs/policy-command.js";
+import { RunStore } from "../src/store/run-store.js";
+import { resumeRun, runRows } from "./fixtures/run-cli.js";
+import { assertPlanCheckpoint, planCheckpointRows, queuePlan } from "./fixtures/run-plan.js";
+
+test("identical Plan result replay is idempotent and conflicting replay preserves the accepted result", async (t) => {
+  const queued = await queuePlan(t, "replay-plan-result");
+  const { fixture, started, invocation } = queued;
+  assert.equal((await resumeRun(fixture, started.runId)).transition, "committed");
+  const { checkpoint } = assertPlanCheckpoint(queued);
+  const runs = runRows(fixture);
+  const store = await RunStore.open(join(fixture.stateDir, "runs.sqlite"));
+  try {
+    const saved = await store.findPlan(invocation);
+    assert.ok(saved);
+    const oldLease = {
+      runId: started.runId,
+      attemptId: invocation.attemptId,
+      generation: 2,
+      ownerId: "retired-planner",
+      ownerPid: process.pid,
+    };
+    const projectPolicy = () => assert.fail("Accepted replays must use the committed disposition");
+    assert.equal(await store.completePlan(oldLease, saved, projectPolicy), "replayed");
+
+    const artifactBytes = Buffer.from(JSON.stringify({ requirementsDigest: "different" }));
+    const plan = { type: "plan@1", digest: digestBytes(artifactBytes) };
+    const conflict = {
+      artifactBytes,
+      result: { ...saved.result, outputs: { plan } },
+      successor: { ...saved.successor, inputs: { ...saved.successor.inputs, plan } },
+    };
+    await assert.rejects(
+      store.completePlan(oldLease, conflict, projectPolicy),
+      /conflicting plan result replay/iu,
+    );
+    assert.deepEqual(await store.findPlan(invocation), saved);
+  } finally {
+    await store.close();
+  }
+  assert.deepEqual(planCheckpointRows(fixture), checkpoint);
+  assert.deepEqual(runRows(fixture), runs);
+  assert.equal((await resumeRun(fixture, started.runId)).transition, "finished");
+});
+
+test("a failed Implement insert rolls back the Plan acceptance and artifact", async (t) => {
+  const queued = await queuePlan(t, "rollback-plan-result");
+  const { fixture, started, pending } = queued;
+  const path = join(fixture.stateDir, "runs.sqlite");
+  {
+    using database = new DatabaseSync(path);
+    database.exec(`
+      CREATE TRIGGER reject_implement BEFORE INSERT ON workflow_dispatch_intents
+      WHEN NEW.node_id = 'implement'
+      BEGIN
+        SELECT RAISE(ABORT, 'test Implement insert failure');
+      END;
+    `);
+  }
+  await assert.rejects(resumeRun(fixture, started.runId), /workflowDispatchIntent\.create\(\)/u);
+  assert.deepEqual(planCheckpointRows(fixture), pending);
+  assert.partialDeepStrictEqual(runRows(fixture)[0], { owner_id: null, owner_pid: null });
+  {
+    using database = new DatabaseSync(path);
+    database.exec("DROP TRIGGER reject_implement");
+  }
+  assert.equal((await resumeRun(fixture, started.runId)).transition, "committed");
+  assertPlanCheckpoint(queued);
+});
+
+test("an escalation while the planner runs prevents it from accepting the result", async (t) => {
+  const { fixture, started, pending } = await queuePlan(t, "escalate-during-plan");
+  const store = await RunStore.open(join(fixture.stateDir, "runs.sqlite"));
+  try {
+    const observed = await store.findRun(started.runId);
+    assert.ok(observed);
+    const fixturePlanner = createFixturePlanner();
+    const transition = await advancePlan(store, observed, undefined, {
+      async invoke(invocation, signal) {
+        const result = await fixturePlanner.invoke(invocation, signal);
+        await inspectRunPolicy(started.runId, fixture.stateDir, {
+          kind: "escalate",
+          taskId: "1.1",
+          reason: "Review the scope before accepting the plan",
+        });
+        return result;
+      },
+    });
+    assert.equal(transition, "blocked");
+    assert.deepEqual(planCheckpointRows(fixture), pending);
+    assert.equal((await store.findRun(started.runId))?.lease, null);
+  } finally {
+    await store.close();
+  }
+});
+
+test("a populated schema 3 ledger retains and executes its original pending Plan", async (t) => {
+  const queued = await queuePlan(t, "upgrade-pending-plan");
+  const { fixture, started, entry } = queued;
+  const before = runRows(fixture)[0];
+  const path = join(fixture.stateDir, "runs.sqlite");
+  {
+    using database = new DatabaseSync(path);
+    // A pending Plan has no schema 4 rows. Restore the schema 3 layout around the existing run.
+    database.exec(`
+      DROP TABLE workflow_plan_results;
+      DROP TABLE workflow_artifacts;
+      PRAGMA user_version = 3;
+    `);
+  }
+  const resumed = await resumeRun(fixture, started.runId);
+  assert.equal(resumed.transition, "committed");
+  assert.equal(resumed.runId, started.runId);
+  assert.partialDeepStrictEqual(resumed.output, { deliveryEntry: entry });
+  assertPlanCheckpoint(queued);
+  assert.deepEqual({ ...runRows(fixture)[0] }, { ...before, generation: 2 });
+  using database = new DatabaseSync(path);
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 4 });
+});

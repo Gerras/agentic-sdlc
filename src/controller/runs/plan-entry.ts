@@ -35,14 +35,18 @@ export function intakeObserverInput(run: RunRecord) {
 }
 
 const unavailable = () => Promise.resolve(undefined);
-const emptyDispatchHistory: DispatchReader = {
+export const emptyDispatchHistory: DispatchReader = {
   readArtifact: unavailable,
   readAcceptedAttempt: unavailable,
   readImport: unavailable,
 };
 
 /** A shared Plan covers the whole change, including tasks whose dependencies are still open. */
-function admitsSharedPlan(run: RunRecord, initialTaskIds: readonly string[]): boolean {
+export function admitsSharedPlan(run: RunRecord): boolean {
+  const { status, initialTaskIds } = intakeObserverInput(run).intake;
+  if (status !== IntakeStatus.Ready || initialTaskIds.length === 0) {
+    return false;
+  }
   const policy = runPolicyStatus(run);
   const eligible = new Set(policy.eligibleTaskIds);
   if (!policy.policyPinned || !initialTaskIds.every((id) => eligible.has(id))) {
@@ -76,7 +80,7 @@ export async function resolvePlanEntry(
   }
   // Reconstruct a committed handoff against its seal. New admissions use every current decision.
   const policyRun = existing === undefined ? run : { ...run, policyEvents: [] };
-  if (!admitsSharedPlan(policyRun, intake.initialTaskIds)) {
+  if (!admitsSharedPlan(policyRun)) {
     return undefined;
   }
   const stored: unknown = JSON.parse(run.intent.resultJson);
@@ -90,10 +94,10 @@ export async function resolvePlanEntry(
   return { entryId, invocation };
 }
 
-export async function recoverPlanEntry(store: RunStore, run: RunRecord): Promise<void> {
+export async function recoverPlanEntry(store: RunStore, run: RunRecord) {
   const { intent } = run;
   if (intent.stage !== intakeStage || intent.status !== IntentStatus.succeeded) {
-    return;
+    return undefined;
   }
-  await store.reconcileEntryDispatch(run.runId, intent.invocationId, resolvePlanEntry);
+  return store.reconcileEntryDispatch(run.runId, intent.invocationId, resolvePlanEntry);
 }

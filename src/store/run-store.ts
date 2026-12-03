@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { StageInvocation } from "../controller/workflow/messages.js";
 import { appendPolicyEvent } from "./policy-events.js";
 import {
   openRunConnection,
@@ -17,25 +18,33 @@ import {
   releaseRunLease,
 } from "./run-intents.js";
 import {
+  acquirePlanLease,
+  completePlan,
+  findPlanCompletion,
+  type PlanAdmission,
+  type PlanCompletion,
+  type PlanLease,
+} from "./run-plan.js";
+import {
   type AcquireOutcome,
   type ChangeIdentity,
   type IntentCompletion,
   includeRunDetails,
-  isRunId,
-  RequestConflictError,
   type RunLease,
   type RunOwner,
   type RunRecord,
   readRun,
   type StartIdentity,
   type StartOutcome,
-  StartOutcomeKind,
   type StartRecord,
 } from "./run-record.js";
+
+import { lookupStart, startRun } from "./run-start.js";
 
 export { IntentStatus } from "../generated/prisma/enums.js";
 export { PolicyVersionConflictError } from "./policy-events.js";
 export type { EntryDispatch, ResolveEntryDispatch } from "./run-intents.js";
+export { type PlanCompletion, PlanCompletionKind, type PlanLease } from "./run-plan.js";
 export type {
   ChangeIdentity,
   RunLease,
@@ -44,31 +53,6 @@ export type {
   StartRecord,
 } from "./run-record.js";
 export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
-
-const initialInvocationSuffix = "initial";
-const maxRunIdAllocationAttempts = 16;
-
-async function lookupStart(db: RunQueries, { requestKey, fingerprint }: StartIdentity) {
-  const row = await db.run.findUnique({ where: { requestKey }, include: includeRunDetails });
-  if (row && row.fingerprint !== fingerprint) {
-    throw new RequestConflictError();
-  }
-  return row ? readRun(row) : undefined;
-}
-
-async function allocateRunId(db: RunQueries, generateUuid: () => string) {
-  for (let attempt = 0; attempt < maxRunIdAllocationAttempts; attempt++) {
-    const runId = generateUuid();
-    if (!isRunId(runId)) {
-      throw new Error("Run ID generator must return a lowercase UUIDv4");
-    }
-    const collision = await db.run.findUnique({ where: { runId }, select: { runId: true } });
-    if (!collision) {
-      return runId;
-    }
-  }
-  throw new Error("Unable to allocate a unique run UUID");
-}
 
 async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
   const rows = await db.run.findMany({
@@ -129,34 +113,7 @@ export class RunStore {
   }
 
   start(input: StartRecord, generateUuid: () => string = randomUUID): Promise<StartOutcome> {
-    return this.database.write(async (db) => {
-      const existing = await lookupStart(db, input);
-      if (existing) {
-        return { kind: StartOutcomeKind.Replayed, run: existing };
-      }
-
-      const runId = await allocateRunId(db, generateUuid);
-      const row = await db.run.create({
-        data: {
-          runId,
-          requestKey: input.requestKey,
-          fingerprint: input.fingerprint,
-          project: input.project,
-          specRoot: input.specRoot,
-          changeId: input.change,
-          intakeJson: input.intakeJson,
-          manifestJson: input.manifestJson,
-        },
-      });
-      const intent = await db.initialIntent.create({
-        data: {
-          runId,
-          invocationId: `${runId}:${initialInvocationSuffix}`,
-          stage: input.initialStage,
-        },
-      });
-      return { kind: StartOutcomeKind.Created, run: readRun({ ...row, intent, policyEvents: [] }) };
-    });
+    return this.database.write((db) => startRun(db, input, generateUuid));
   }
 
   findRun(runId: string): Promise<RunRecord | undefined> {
@@ -222,5 +179,22 @@ export class RunStore {
     return this.database.write((db) =>
       reconcileEntryDispatch(db, runId, causeInvocationId, resolve),
     );
+  }
+
+  acquirePlan(
+    entry: EntryDispatch,
+    owner: RunOwner,
+    replace: RunLease | undefined,
+    admits: PlanAdmission,
+  ) {
+    return this.database.write((db) => acquirePlanLease(db, entry, owner, replace, admits));
+  }
+
+  completePlan(lease: PlanLease, completion: PlanCompletion, admits: PlanAdmission) {
+    return this.database.write((db) => completePlan(db, lease, completion, admits));
+  }
+
+  findPlan(invocation: StageInvocation) {
+    return this.database.read((db) => findPlanCompletion(db, invocation));
   }
 }

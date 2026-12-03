@@ -9,7 +9,12 @@ const pending = new Map<string, Promise<void>>();
 
 export type RunQueries = Pick<
   Prisma.TransactionClient,
-  "run" | "initialIntent" | "policyEvent" | "workflowDispatchIntent"
+  | "run"
+  | "initialIntent"
+  | "policyEvent"
+  | "workflowDispatchIntent"
+  | "workflowPlanResult"
+  | "workflowArtifact"
 >;
 
 export interface RunConnection {

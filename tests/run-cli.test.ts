@@ -100,8 +100,16 @@ test("replay and concurrent resume use the pinned intake while report order foll
     resumeRun(fixture, first.runId),
   ]);
   const transitions = resumes.map((resume) => resume.transition);
-  assert.equal(transitions.filter((transition) => transition === "committed").length, 1);
-  assert.ok(transitions.includes("busy") || transitions.includes("finished"));
+  const dispatches = deliveryEntryRows(fixture);
+  assert.equal(dispatches.filter(({ node_id }) => node_id === "plan").length, 1);
+  const plansCommitted = dispatches.filter(({ node_id }) => node_id === "implement").length;
+  assert.ok(plansCommitted <= 1);
+  // A peer that opens the run after intake commits can advance the queued Plan.
+  const stagesCommitted = 1 + plansCommitted;
+  assert.equal(
+    transitions.filter((transition) => transition === "committed").length,
+    stagesCommitted,
+  );
   for (const resume of resumes) {
     assert.equal(resume.runId, first.runId);
     assert.equal(resume.reportPath, first.reportPath);
@@ -114,7 +122,7 @@ test("replay and concurrent resume use the pinned intake while report order foll
   assert.ok(completed && latest);
   assert.partialDeepStrictEqual(completed, {
     run_id: first.runId,
-    generation: 1,
+    generation: stagesCommitted,
     owner_id: null,
     owner_pid: null,
     manifest_json: pinned.manifest_json,
@@ -142,10 +150,7 @@ test("replay and concurrent resume use the pinned intake while report order foll
   const withoutInitialTasks = await resumeRun(fixture, second.runId);
   assert.equal(withoutInitialTasks.dispatchStatus, "succeeded");
   assert.equal(Object.hasOwn(withoutInitialTasks.output, "deliveryEntry"), false);
-  assert.deepEqual(
-    deliveryEntryRows(fixture).map(({ run_id }) => run_id),
-    [first.runId],
-  );
+  assert.deepEqual(deliveryEntryRows(fixture), dispatches);
 });
 
 test("start and resume reject a ledger moved into the project even through a linked state directory", async (context) => {

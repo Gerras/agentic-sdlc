@@ -13,7 +13,7 @@ import { restoreDeliveryWorkflow } from "../workflow/restore.js";
 import { digestBytes } from "./manifest-digest.js";
 import { verifiedManifest } from "./sealed-inputs.js";
 
-function readRunStageInputs(run: RunRecord) {
+export function readRunStageInputs(run: RunRecord) {
   const { manifest, baseRevision } = verifiedManifest(run);
   if (
     !isRecord(manifest.base) ||

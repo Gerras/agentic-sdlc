@@ -52,17 +52,38 @@ model InitialIntent {
 }
 
 model WorkflowDispatchIntent {
-  runId             String  @map("run_id")
-  causeInvocationId String  @map("cause_invocation_id")
-  entryId           String? @map("entry_id")
-  nodeId            String  @map("node_id")
-  attemptId         String  @map("attempt_id")
-  invocationJson    String  @map("invocation_json")
-  run               Run     @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+  runId             String              @map("run_id")
+  causeInvocationId String              @map("cause_invocation_id")
+  entryId           String?             @map("entry_id")
+  nodeId            String              @map("node_id")
+  attemptId         String              @map("attempt_id")
+  invocationJson    String              @map("invocation_json")
+  run               Run                 @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+  planResult        WorkflowPlanResult?
 
   @@id([runId, attemptId])
   @@unique([runId, causeInvocationId], map: "workflow_dispatch_intents_run_cause")
   @@map("workflow_dispatch_intents")
+}
+
+model WorkflowPlanResult {
+  runId          String                 @map("run_id")
+  attemptId      String                 @map("attempt_id")
+  resultJson     String                 @map("result_json")
+  artifactDigest String                 @map("artifact_digest")
+  dispatch       WorkflowDispatchIntent @relation(fields: [runId, attemptId], references: [runId, attemptId], onDelete: NoAction, onUpdate: NoAction)
+  artifact       WorkflowArtifact       @relation(fields: [artifactDigest], references: [digest], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, attemptId])
+  @@map("workflow_plan_results")
+}
+
+model WorkflowArtifact {
+  digest      String               @id
+  bytes       Bytes
+  planResults WorkflowPlanResult[]
+
+  @@map("workflow_artifacts")
 }
 
 model PolicyEvent {

@@ -9,6 +9,8 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     run.intent.status === IntentStatus.succeeded
       ? await store.findEntryDispatch(run.runId, run.intent.invocationId)
       : undefined;
+  const plan =
+    deliveryEntry === undefined ? undefined : await store.findPlan(deliveryEntry.invocation);
 
   return {
     runId: run.runId,
@@ -19,5 +21,8 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     baseRevision: inputs.baseRevision,
     policy: runPolicyStatus(run, inputs),
     ...(deliveryEntry === undefined ? {} : { deliveryEntry }),
+    ...(plan === undefined
+      ? {}
+      : { deliveryPlan: { result: plan.result, successor: plan.successor } }),
   };
 }
