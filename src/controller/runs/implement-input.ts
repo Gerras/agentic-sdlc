@@ -19,6 +19,7 @@ import {
 import { GitFileMode, TrackedChange, type WorkingInput } from "./manifest-files.js";
 import { intakeObserverInput } from "./plan-entry.js";
 import { verifiedManifest } from "./sealed-inputs.js";
+import { readSealedTaskFile, taskDefinitionChanged } from "./sealed-task-file.js";
 import { readTrackedChanges } from "./sealed-tracked-changes.js";
 
 const gitObjectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -94,7 +95,13 @@ export async function sealedImplementInput(
     throw new Error("The Implement fixture blob does not match its pinned content");
   }
   const changes = readTrackedChanges(base.trackedChanges);
-  if (!(await matchesSealedTree(project, tree, changes.values()))) {
+  const taskFile = readSealedTaskFile(run, base.taskFile, manifest.planningFiles);
+  const taskEntry = tree.get(taskFile.path);
+  if (
+    taskEntry === undefined ||
+    !(await matchesSealedTree(project, tree, changes.values())) ||
+    (await taskDefinitionChanged(project, taskFile, taskEntry, taskEntry))
+  ) {
     return undefined;
   }
   return { implementation: { ...inputs, source }, task };

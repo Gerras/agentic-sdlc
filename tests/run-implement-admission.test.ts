@@ -141,3 +141,43 @@ test("two ready tasks matching the fixture leave the original Implement pending"
   assert.equal(held.transition, "finished");
   assert.deepEqual(checkpointRows(fixture), pending);
 });
+
+test("a captured write-scope edit in the selected tasks file holds Implement against the older tree", async (t) => {
+  const edited = tasksDocument(
+    {
+      "1.1": { ...taskOne, writeScope: [exportPath, "src/format.ts"] },
+      "1.2": taskTwo,
+    },
+    false,
+  );
+  const { fixture, started, capturedBase, planReceipt } = await queueImplement(
+    t,
+    "implement-dirty-task-definition",
+    { checkoutTasks: edited },
+  );
+  assert.deepEqual(capturedBase.trackedChanges, []);
+  const pending = checkpointRows(fixture);
+  const unclaimed = runRows(fixture);
+  const held = await resumeRun(fixture, started.runId);
+  assert.equal(held.transition, "finished");
+  assert.partialDeepStrictEqual(held.output, { deliveryPlan: planReceipt });
+  assert.deepEqual(checkpointRows(fixture), pending);
+  assert.deepEqual(runRows(fixture), unclaimed);
+});
+
+test("selected task checkout conversion and progress preserve the equivalent Git base", async (t) => {
+  const tasks = tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false);
+  const progress = tasks.replace("- [ ] 1.2", "- [x] 1.2").replaceAll("\n", "\r\n");
+  const queued = await queueImplement(t, "implement-task-progress-crlf", {
+    tasks,
+    normalizeTaskCrLf: true,
+    checkoutTasks: progress,
+  });
+  const { fixture, started, capturedBase } = queued;
+  assert.partialDeepStrictEqual(capturedBase, {
+    taskFile: { mode: "100644", normalizeLineEndings: true },
+  });
+  const implemented = await resumeRun(fixture, started.runId);
+  assert.equal(implemented.transition, "committed");
+  assertCheckpoint(queued, implemented.output);
+});

@@ -25,6 +25,8 @@ type ImplementFixtureOptions = {
   source?: string;
   tasks?: string;
   normalizeCrLf?: boolean;
+  normalizeTaskCrLf?: boolean;
+  checkoutTasks?: string;
   checkoutSource?: string;
   checkoutExecutable?: boolean;
 };
@@ -62,18 +64,31 @@ export async function queueImplement(
   init();
   const specRoot = join(project, "openspec");
   const changeRoot = join(specRoot, "changes", change);
+  const tasksPath = `openspec/changes/${change}/tasks.md`;
+  const eolPaths: string[] = [];
+  if (options.normalizeCrLf) {
+    eolPaths.push(exportPath);
+  }
+  if (options.normalizeTaskCrLf) {
+    eolPaths.push(tasksPath);
+  }
   writeFixture(project, {
     [exportPath]: options.source ?? baseSource,
-    ...(options.normalizeCrLf ? { ".gitattributes": `${exportPath} text eol=crlf\n` } : {}),
+    ...(eolPaths.length > 0
+      ? { ".gitattributes": eolPaths.map((path) => `${path} text eol=crlf\n`).join("") }
+      : {}),
   });
   if (options.tasks !== undefined) {
     writeFixture(changeRoot, { "tasks.md": options.tasks });
   }
   git("add", ".");
   const revision = commit();
-  if (options.normalizeCrLf) {
-    unlinkSync(join(project, exportPath));
-    git("checkout-index", "--force", "--index", "--", exportPath);
+  for (const path of eolPaths) {
+    unlinkSync(join(project, path));
+    git("checkout-index", "--force", "--index", "--", path);
+  }
+  if (options.checkoutTasks !== undefined) {
+    writeFixture(changeRoot, { "tasks.md": options.checkoutTasks });
   }
   if (options.checkoutSource !== undefined) {
     writeFixture(project, { [exportPath]: options.checkoutSource });
