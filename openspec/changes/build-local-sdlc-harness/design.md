@@ -106,11 +106,13 @@ node dist/cli/index.js start --project ../shop --change fix-export --request-key
 node dist/cli/index.js resume --run <returned-uuid>
 ```
 
-`start` returns the intake, UUID, report path, base revision, manifest digest and pending invocation ID. `resume` runs the deterministic intake fixture against that saved input. An interrupted fixture remains pending.
+`start` returns the intake, UUID, report path, base revision, manifest digest and pending invocation ID. Each `resume` advances at most one qualified deterministic stage from that saved run. An interrupted fixture remains pending.
 
 When intake succeeds, the controller checks the effective policy under the same SQLite writer lock that commits the observation and admits the first delivery invocation. The built-in `Plan` entry covers the entire change. It can be queued when intake offers at least one task, all initially ready tasks have current grants, and every unfinished task starts with Plan under the pinned policy. Architecture-first work and outstanding decisions hold this shared entry. The policy status still shows the route and eligibility of each task.
 
 The Plan invocation binds the sealed requirements and records the initial intent as its cause. On explicit resume, a missing entry goes through the same admission check. For an existing entry, resume reconstructs the invocation from the original seal and compares the complete receipt. A conflict preserves the stored row. A later policy decision can block execution of a previously admitted entry. The receipt remains inspectable, and the dispatcher must check current policy again before running the stage. Start-key replay and status only read the recorded entry.
+
+The first Implement fixture accepts the zero/blank export scenarios, an eligible task with scope for `src/export.ts`, and the exact known source blob in a clean captured Git base. The controller reads the blob from the sealed tree. The adapter returns an in-memory replacement with no tool access. It produces candidate A with the stored-zero behavior and the missing-value defect required by the review fixture. The controller binds the current grant at claim and checks it again at acceptance. It records a `candidate@1` replacement with the base and Plan identities and the original file digest. The result and the pinned graph's Verify invocation commit together. Resume revalidates the committed handoff from the ledger. Verify remains pending at this checkpoint.
 
 The local controller holds an OS-released SQLite lock for each run from ownership acquisition through dispatch and result commit. When a new controller acquires that lock, it can replace a previous owner that used the same protocol even if its PID now belongs to another process. A legacy owner without a lock can be replaced only when its PID is gone. The persisted generation still fences late results.
 

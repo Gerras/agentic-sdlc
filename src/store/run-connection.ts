@@ -2,19 +2,21 @@ import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Prisma } from "../generated/prisma/client.js";
 import { connectRunDatabase, createRunDatabaseClient, openRunDatabase } from "./run-database.js";
+import type { ChangeIdentity } from "./run-record.js";
 
 // SQLite can wait up to ten seconds at either end of a write transaction.
 const transactionTimeoutMs = 30_000;
 const pending = new Map<string, Promise<void>>();
 
+/** Limits normal transactions to the ledger's mutable and readable models. */
 export type RunQueries = Pick<
   Prisma.TransactionClient,
   | "run"
   | "initialIntent"
   | "policyEvent"
   | "workflowDispatchIntent"
-  | "workflowPlanResult"
-  | "workflowPlanFailure"
+  | "workflowStageResult"
+  | "workflowStageFailure"
   | "workflowArtifact"
 >;
 
@@ -95,6 +97,28 @@ export function readRunLocation(path: string, runId: string) {
       throw new Error("Run store has no ledger ID");
     }
     return { project: run.project, ledgerId: ledger.ledgerId };
+  });
+}
+
+/** Checks for a run without altering the ledger layout and verifies its original identity. */
+export function hasCommittedRun(
+  databasePath: string,
+  ledgerId: string,
+  { specRoot, change }: ChangeIdentity,
+): Promise<boolean> {
+  return readOnlyRunConnection(databasePath, async (db) => {
+    const ledger = await db.runStore.findUnique({
+      where: { singleton: 1n },
+      select: { ledgerId: true },
+    });
+    if (ledger?.ledgerId !== ledgerId) {
+      throw new Error("The original ledger identity changed");
+    }
+    const run = await db.run.findFirst({
+      where: { specRoot, changeId: change },
+      select: { runId: true },
+    });
+    return run !== null;
   });
 }
 

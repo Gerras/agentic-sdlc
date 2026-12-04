@@ -31,6 +31,9 @@ export const RoleOutcomeKind = {
   Failed: "failed",
 } as const;
 
+/** Classifies an adapter response after identity, cancellation and output validation. */
+export type RoleOutcomeKind = (typeof RoleOutcomeKind)[keyof typeof RoleOutcomeKind];
+
 type RoleOutcome<Output> =
   | { kind: typeof RoleOutcomeKind.Succeeded; output: Output }
   | { kind: typeof RoleOutcomeKind.InvalidOutput }

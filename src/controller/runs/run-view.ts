@@ -1,9 +1,26 @@
 import { IntentStatus, type RunRecord, type RunStore } from "../../store/run-store.js";
-import { maxPlanFailures } from "./plan-retry.js";
+import { maxFixtureFailures } from "./fixture-retry.js";
 import { reportPath } from "./reports.js";
 import { runPolicyStatus } from "./run-policy.js";
 import { verifiedManifest } from "./sealed-inputs.js";
 
+/** Reports previously observed failures and the budget left on a pending fixture attempt. */
+function retrySummary(
+  failures: readonly { generation: number; status: string }[],
+  completed: boolean,
+  blocker: string,
+) {
+  if (failures.length === 0) {
+    return undefined;
+  }
+  return {
+    failures,
+    ...(completed ? {} : { attemptsRemaining: maxFixtureFailures - failures.length }),
+    ...(failures.length >= maxFixtureFailures ? { blocker } : {}),
+  };
+}
+
+/** Projects the run's sealed inputs and committed delivery receipts for CLI readers. */
 export async function runSummary(store: RunStore, run: RunRecord) {
   const inputs = verifiedManifest(run);
   const deliveryEntry =
@@ -14,6 +31,15 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     deliveryEntry === undefined
       ? { plan: undefined, failures: [] }
       : await store.readPlanHistory(deliveryEntry.invocation);
+  const implementHistory =
+    plan === undefined ? undefined : await store.readImplementHistory(plan.successor);
+  const implementation = implementHistory?.implementation;
+  const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
+  const implementationRetry = retrySummary(
+    implementHistory?.failures ?? [],
+    implementation !== undefined,
+    "Implementer retry limit reached",
+  );
 
   return {
     runId: run.runId,
@@ -27,16 +53,15 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     ...(plan === undefined
       ? {}
       : { deliveryPlan: { result: plan.result, successor: plan.successor } }),
-    ...(failures.length === 0
+    ...(implementation === undefined
       ? {}
       : {
-          planRetry: {
-            failures,
-            ...(plan === undefined ? { attemptsRemaining: maxPlanFailures - failures.length } : {}),
-            ...(failures.length >= maxPlanFailures
-              ? { blocker: "Planner retry limit reached" }
-              : {}),
+          deliveryImplementation: {
+            result: implementation.result,
+            successor: implementation.successor,
           },
         }),
+    ...(planRetry === undefined ? {} : { planRetry }),
+    ...(implementationRetry === undefined ? {} : { implementationRetry }),
   };
 }

@@ -60,7 +60,7 @@ test("a fresh CLI resume runs Plan once and queues exactly one Implement", async
 test("a fresh CLI resume recovers the committed Plan after its reply is lost", async (t) => {
   const queued = await queuePlan(t, "interrupted-plan-reply");
   const { fixture, started } = queued;
-  const preload = new URL("./fixtures/plan-commit-fault.js", import.meta.url).href;
+  const preload = new URL("./fixtures/stage-commit-fault.js", import.meta.url).href;
   unlinkSync(started.reportPath);
   const interrupted = spawnSync(
     process.execPath,

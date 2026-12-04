@@ -71,7 +71,8 @@ function sharedPlanPolicy(run: RunRecord) {
   return planFirst ? policy : undefined;
 }
 
-export function bindPlanGrant(run: RunRecord, tasks: readonly ReadyIntakeTask[]) {
+/** Binds the current edit grants that cover the sealed, initially runnable task scopes. */
+export function bindDeliveryGrants(run: RunRecord, tasks: readonly ReadyIntakeTask[]) {
   const policy = sharedPlanPolicy(run);
   if (policy === undefined) {
     return undefined;

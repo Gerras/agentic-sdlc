@@ -10,11 +10,14 @@ import { createRunFixture, deliveryEntryRows, resumeRun, runRows, startRun } fro
 
 export type RunFixture = ReturnType<typeof createRunFixture>;
 
+/** Reads the delivery checkpoint rows for comparing durable state across resumes. */
 export function planCheckpointRows(fixture: RunFixture) {
   using database = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"), { readOnly: true });
   return {
     results: database
-      .prepare("SELECT run_id, attempt_id, result_json, artifact_digest FROM workflow_plan_results")
+      .prepare(
+        "SELECT run_id, attempt_id, result_json, artifact_digest FROM workflow_stage_results",
+      )
       .all(),
     artifacts: database.prepare("SELECT digest, bytes FROM workflow_artifacts").all(),
     dispatches: deliveryEntryRows(fixture),

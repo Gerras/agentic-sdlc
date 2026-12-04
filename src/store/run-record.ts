@@ -1,11 +1,28 @@
 import type { InitialIntent, Prisma } from "../generated/prisma/client.js";
 import { IntentStatus } from "../generated/prisma/enums.js";
+import type { RunQueries } from "./run-connection.js";
 
 export { isRunId } from "../run-id.js";
 
 export interface ChangeIdentity {
   readonly specRoot: string;
   readonly change: string;
+}
+
+/** Reads a change's existing runs in reverse committed start order. */
+export async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
+  const rows = await db.run.findMany({
+    where: { specRoot, changeId: change },
+    orderBy: { startSequence: "desc" },
+    include: includeRunDetails,
+  });
+  return rows.map(readRun);
+}
+
+/** Loads one run with its initial receipt and current policy events. */
+export async function findRun(db: RunQueries, runId: string) {
+  const row = await db.run.findUnique({ where: { runId }, include: includeRunDetails });
+  return row ? readRun(row) : undefined;
 }
 
 export interface StartIdentity {
