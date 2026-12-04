@@ -44,18 +44,12 @@ async function matchesSealedTree(
   return true;
 }
 
-/** Qualifies the deterministic fixture and reads its tracked blob from the sealed Git tree. */
-export async function sealedImplementInput(
+/** Selects the single initial fixture task from the sealed plan and requirements. */
+export function selectFixtureTask(
   run: RunRecord,
   inputs: Omit<ImplementInput, "source">,
-): Promise<{ implementation: ImplementInput; task: ReadyIntakeTask } | undefined> {
-  const { manifest } = verifiedManifest(run);
-  const { base } = manifest;
-  if (
-    !isRecord(base) ||
-    base.kind !== BaseManifestKind.Git ||
-    !matchesExportFixture(inputs.scenarios)
-  ) {
+): ReadyIntakeTask | undefined {
+  if (!matchesExportFixture(inputs.scenarios)) {
     return undefined;
   }
 
@@ -69,8 +63,18 @@ export async function sealedImplementInput(
         scopeContains(path, fixtureExportPath),
       ),
   );
-  const [task] = matched;
-  if (task === undefined || matched.length !== 1) {
+  return matched.length === 1 ? matched[0] : undefined;
+}
+
+/** Qualifies the deterministic fixture and reads its tracked blob from the sealed Git tree. */
+export async function sealedImplementInput(
+  run: RunRecord,
+  inputs: Omit<ImplementInput, "source">,
+): Promise<{ implementation: ImplementInput; task: ReadyIntakeTask } | undefined> {
+  const { manifest } = verifiedManifest(run);
+  const { base } = manifest;
+  const task = selectFixtureTask(run, inputs);
+  if (!isRecord(base) || base.kind !== BaseManifestKind.Git || task === undefined) {
     return undefined;
   }
   if (typeof base.tree !== "string" || !gitObjectId.test(base.tree)) {

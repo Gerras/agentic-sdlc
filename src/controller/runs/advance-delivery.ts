@@ -1,6 +1,7 @@
 import { createFixturePlanner } from "../../adapters/fixture-planner.js";
 import { type PlanRoleAdapter, runPlanRoleAdapter } from "../../adapters/plan-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
+import type { FixtureCheckTarget } from "../../runner/fixture-check.js";
 import {
   AcquireOutcomeKind,
   IntentStatus,
@@ -22,6 +23,7 @@ export async function advanceDelivery(
   observed: RunRecord,
   signal?: AbortSignal,
   adapter: PlanRoleAdapter = createFixturePlanner(),
+  check?: FixtureCheckTarget,
 ): Promise<ResumeTransition> {
   if (observed.intent.status !== IntentStatus.succeeded) {
     return ResumeTransition.Finished;
@@ -56,6 +58,7 @@ export async function advanceDelivery(
       { plan: artifact, scenarios },
       saved.artifactBytes,
       signal,
+      check,
     );
   }
 

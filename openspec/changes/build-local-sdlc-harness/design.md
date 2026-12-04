@@ -205,6 +205,10 @@ $image = & $docker --context desktop-linux image inspect node:24.22.3-bookworm -
 node scripts/qualify-docker-check.ts $docker desktop-linux $image
 ```
 
+The first CLI Verify route runs the built-in `unit` check for candidate A of the zero/blank fixture. After Implement commits, pass `--docker-cli <absolute-executable> --docker-context <local-context>` to `resume`. This route pins the qualified Docker CLI and engine version and the local Node image ID. It binds only the accepted replacement source and the supervisor-owned test. The test checks stored zero. The separate missing-value scenario remains for independent review. The check must exit successfully with one observed passing test and zero skips. Verify snapshots the current task grant on claim, checks it again on acceptance and stores the check definition, toolchain, outcome, times and input digests with the passing result. Raw check output stays private. Each attempt's Docker name and ownership label permit cleanup when a fresh process retries that attempt on the same daemon.
+
+A passing result and exactly one Review invocation commit together in the stage ledger. Restart restores the committed evidence and successor with no Docker arguments required. A nonpassing check uses the fixture attempt failure allowance and leaves Verify pending or blocked. An unavailable profile releases the lease and leaves the check allowance available. Review execution and richer failed-check evidence belong to later checkpoints.
+
 ### Decision 4 — Model completion as a transaction over evidence
 
 #### Fence worker ownership during takeover

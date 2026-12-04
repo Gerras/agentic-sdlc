@@ -27,18 +27,28 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     run.intent.status === IntentStatus.succeeded
       ? await store.findEntryDispatch(run.runId, run.intent.invocationId)
       : undefined;
-  const { plan, failures } =
+  const { completion: plan, failures } =
     deliveryEntry === undefined
-      ? { plan: undefined, failures: [] }
-      : await store.readPlanHistory(deliveryEntry.invocation);
+      ? { completion: undefined, failures: [] }
+      : await store.readDeliveryStageHistory(deliveryEntry.invocation);
   const implementHistory =
-    plan === undefined ? undefined : await store.readImplementHistory(plan.successor);
-  const implementation = implementHistory?.implementation;
+    plan === undefined ? undefined : await store.readDeliveryStageHistory(plan.successor);
+  const implementation = implementHistory?.completion;
+  const verifyHistory =
+    implementation === undefined
+      ? undefined
+      : await store.readDeliveryStageHistory(implementation.successor);
+  const verification = verifyHistory?.completion;
   const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
   const implementationRetry = retrySummary(
     implementHistory?.failures ?? [],
     implementation !== undefined,
     "Implementer retry limit reached",
+  );
+  const verifyRetry = retrySummary(
+    verifyHistory?.failures ?? [],
+    verification !== undefined,
+    "Verify check retry limit reached",
   );
 
   return {
@@ -63,5 +73,11 @@ export async function runSummary(store: RunStore, run: RunRecord) {
         }),
     ...(planRetry === undefined ? {} : { planRetry }),
     ...(implementationRetry === undefined ? {} : { implementationRetry }),
+    ...(verification === undefined
+      ? {}
+      : {
+          deliveryVerification: { result: verification.result, successor: verification.successor },
+        }),
+    ...(verifyRetry === undefined ? {} : { verifyRetry }),
   };
 }

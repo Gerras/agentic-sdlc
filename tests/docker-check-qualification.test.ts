@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { type DockerReply, type RunDocker, runDocker } from "../scripts/docker-check-command.js";
 import { qualifyDockerCheck } from "../scripts/docker-check-profile.js";
+import { type DockerReply, type RunDocker, runDocker } from "../src/runner/docker-check-command.js";
 
 const endpoint = "unix:///var/run/docker.sock";
 const id = "a".repeat(64);

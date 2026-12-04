@@ -7,10 +7,12 @@ import {
   PolicyAction,
   type PolicyDecision,
   type PolicyEvent,
+  PolicyStage,
   projectPolicy,
   readPolicyEvent,
   readSealedRiskPolicy,
 } from "../policy/routing.js";
+import { digestRecord } from "./manifest-digest.js";
 import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
 
 /** Returns the edit grant only when it covers every path in the sealed task scope. */
@@ -23,6 +25,22 @@ export function editGrantCovering(grant: PolicyDecision | undefined, task: Ready
     return undefined;
   }
   return grant;
+}
+
+/** Binds fixture work to the current task grant for the sealed manifest or equivalent Git base. */
+export function bindFixtureGrant(run: RunRecord, task: ReadyIntakeTask) {
+  const inputs = verifiedManifest(run);
+  const { manifestDigest, baseRevision } = inputs;
+  const status = runPolicyStatus(run, inputs).tasks.find(({ id }) => id === task.id);
+  const grant = editGrantCovering(status?.prospectiveGrant, task);
+  if (
+    status?.stages[0] !== PolicyStage.Plan ||
+    grant === undefined ||
+    (grant.revision !== manifestDigest && grant.revision !== baseRevision)
+  ) {
+    return undefined;
+  }
+  return digestRecord({ taskId: task.id, grant });
 }
 
 function strings(value: unknown, field: string): string[] {

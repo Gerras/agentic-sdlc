@@ -44,10 +44,28 @@ export const stageCheckpoints = {
     nextLabel: "Verify",
     carryInputs: [DeliveryPort.Requirements, DeliveryPort.Plan],
   },
+  [DeliveryNode.Verify]: {
+    node: DeliveryNode.Verify,
+    label: "Verify",
+    outcome: DeliveryOutcome.Passed,
+    artifactType: DeliveryArtifactType.CheckEvidence,
+    port: DeliveryPort.Evidence,
+    next: DeliveryNode.Review,
+    nextLabel: "Review",
+    carryInputs: [DeliveryPort.Requirements, DeliveryPort.Plan, DeliveryPort.Candidate],
+  },
 } as const;
 
 /** Persists the stage's declared artifact, outcome and successor identity. */
 export type StageCheckpoint = (typeof stageCheckpoints)[keyof typeof stageCheckpoints];
+
+/** Resolves the checkpoint for a stage reached through an accepted predecessor. */
+export function successorCheckpoint(nodeId: string) {
+  if (nodeId !== DeliveryNode.Implement && nodeId !== DeliveryNode.Verify) {
+    throw new Error("Unsupported delivery successor checkpoint");
+  }
+  return stageCheckpoints[nodeId];
+}
 
 /** Validates the ledger identities and digest bindings before persisting or reading a result. */
 export function checkedCompletion(

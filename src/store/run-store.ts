@@ -45,6 +45,7 @@ import {
   findStageCompletion,
   type StageCompletion,
   stageCheckpoints,
+  successorCheckpoint,
 } from "./run-stage-results.js";
 import { lookupStart, startRun } from "./run-start.js";
 
@@ -69,7 +70,6 @@ export {
 export type { StageCompletion, StageCompletion as PlanCompletion } from "./run-stage-results.js";
 
 const planCheckpoint = stageCheckpoints[DeliveryNode.Plan];
-const implementCheckpoint = stageCheckpoints[DeliveryNode.Implement];
 
 export class RunStore {
   private constructor(private readonly database: RunConnection) {}
@@ -196,21 +196,8 @@ export class RunStore {
     return this.database.read((db) => findStageCompletion(db, planCheckpoint, invocation));
   }
 
-  /** Records a failed Plan call using the same generation fence as other stages. */
-  recordPlanFailure(lease: StageLease, status: StageFailureStatus) {
-    return this.recordStageFailure(lease, status);
-  }
-
-  /** Reads Plan acceptance and observed failures from the same ledger snapshot. */
-  readPlanHistory(invocation: StageInvocation) {
-    return this.database.read(async (db) => ({
-      plan: await findStageCompletion(db, planCheckpoint, invocation),
-      failures: await listStageFailures(db, invocation),
-    }));
-  }
-
-  /** Claims the accepted Plan successor and snapshots its current edit grant. */
-  acquireImplement(
+  /** Claims the accepted predecessor's successor and snapshots its current policy grant. */
+  acquireDeliverySuccessor(
     invocation: StageInvocation,
     owner: RunOwner,
     replace: RunLease | undefined,
@@ -219,20 +206,25 @@ export class RunStore {
   ) {
     const claim = { owner, replace, readGrant, maxFailures };
     return this.database.write((db) =>
-      acquireStageLease(db, implementCheckpoint, invocation, claim),
+      acquireStageLease(db, successorCheckpoint(invocation.nodeId), invocation, claim),
     );
   }
 
-  /** Accepts the candidate and queues Verify in the same writer transaction. */
-  completeImplement(lease: StageLease, completion: StageCompletion, readGrant: ReadStageGrant) {
+  /** Accepts a delivery successor result and queues its next invocation in the same transaction. */
+  completeDeliverySuccessor(
+    lease: StageLease,
+    completion: StageCompletion,
+    readGrant: ReadStageGrant,
+  ) {
     return this.database.write((db) =>
-      completeStage(db, implementCheckpoint, lease, completion, readGrant),
+      completeStage(
+        db,
+        successorCheckpoint(completion.result.nodeId),
+        lease,
+        completion,
+        readGrant,
+      ),
     );
-  }
-
-  /** Reads the accepted Implement result and its queued Verify, if committed. */
-  findImplement(invocation: StageInvocation) {
-    return this.database.read((db) => findStageCompletion(db, implementCheckpoint, invocation));
   }
 
   /** Records a failed stage call for the current generation and releases its lease. */
@@ -240,10 +232,14 @@ export class RunStore {
     return this.database.write((db) => recordStageFailure(db, lease, status));
   }
 
-  /** Reads Implement acceptance and observed failures from the same ledger snapshot. */
-  readImplementHistory(invocation: StageInvocation) {
+  /** Reads acceptance and observed failures for the requested delivery stage in one snapshot. */
+  readDeliveryStageHistory(invocation: StageInvocation) {
+    const checkpoint =
+      invocation.nodeId === DeliveryNode.Plan
+        ? planCheckpoint
+        : successorCheckpoint(invocation.nodeId);
     return this.database.read(async (db) => ({
-      implementation: await findStageCompletion(db, implementCheckpoint, invocation),
+      completion: await findStageCompletion(db, checkpoint, invocation),
       failures: await listStageFailures(db, invocation),
     }));
   }

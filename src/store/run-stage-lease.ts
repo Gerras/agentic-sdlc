@@ -49,7 +49,7 @@ type StageClaim = {
   readonly maxFailures: number;
 };
 
-/** Resolves Plan from the entry receipt and Implement from the accepted Plan receipt. */
+/** Resolves the exact queued attempt from the entry and its accepted predecessor chain. */
 async function requireStageInvocation(
   db: RunQueries,
   run: RunRecord,
@@ -69,10 +69,20 @@ async function requireStageInvocation(
     plan?.nodeId === DeliveryNode.Plan
       ? await findStageCompletion(db, stageCheckpoints[DeliveryNode.Plan], plan)
       : undefined;
-  if (previous?.successor.attemptId !== attemptId) {
-    throw new Error(`No accepted Plan successor for Implement attempt "${attemptId}"`);
+  if (checkpoint.node === DeliveryNode.Implement) {
+    if (previous?.successor.attemptId !== attemptId) {
+      throw new Error(`No accepted Plan successor for Implement attempt "${attemptId}"`);
+    }
+    return previous.successor;
   }
-  return previous.successor;
+  const implementation =
+    previous === undefined
+      ? undefined
+      : await findStageCompletion(db, stageCheckpoints[DeliveryNode.Implement], previous.successor);
+  if (implementation?.successor.attemptId !== attemptId) {
+    throw new Error(`No accepted Implement successor for Verify attempt "${attemptId}"`);
+  }
+  return implementation.successor;
 }
 
 /** Claims the exact durable invocation when its grant and failure allowance remain available. */

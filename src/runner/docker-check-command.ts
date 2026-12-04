@@ -1,7 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 
 const metadataTimeoutMs = 10_000;
 const maxOutputBytes = 256 * 1024;
+const exec = promisify(execFile);
 
 /** Captures both Docker streams for validation before any diagnostics are published. */
 export type DockerReply = { stdout: string; stderr: string; succeeded: boolean };
@@ -75,12 +77,36 @@ export function isolatedDocker(
   executable: string,
   endpoint: string,
   configDir: string,
-): DockerCommand {
+) {
   // The absolute executable needs no PATH. Windows may need SystemRoot to start the process.
   const env =
     process.platform === "win32" && process.env.SystemRoot
       ? { SystemRoot: process.env.SystemRoot }
       : {};
-  return (args, timeoutMs) =>
-    run(executable, ["--config", configDir, "--host", endpoint, ...args], env, timeoutMs);
+  const flags = ["--config", configDir, "--host", endpoint];
+  return {
+    command: (args: readonly string[], timeoutMs?: number) =>
+      run(executable, [...flags, ...args], env, timeoutMs),
+    /** Holds the attached check open until exit, abort or timeout and keeps raw output private. */
+    async attach(
+      containerId: string,
+      timeoutMs: number,
+      signal?: AbortSignal,
+    ): Promise<DockerReply> {
+      try {
+        const output = await exec(executable, [...flags, "start", "--attach", containerId], {
+          encoding: "utf8",
+          timeout: timeoutMs,
+          maxBuffer: maxOutputBytes,
+          windowsHide: true,
+          ...(signal === undefined ? {} : { signal }),
+          // Match the environment of create and inspect.
+          env,
+        });
+        return { ...output, succeeded: true };
+      } catch {
+        return { stdout: "", stderr: "", succeeded: false };
+      }
+    },
+  };
 }
