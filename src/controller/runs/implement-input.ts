@@ -7,42 +7,69 @@ import {
 import type { ImplementInput } from "../../adapters/implement-role.js";
 import type { RunRecord } from "../../store/run-store.js";
 import { isRecord } from "../intake/openspec.js";
+import type { ReadyIntakeTask } from "../intake/tasks.js";
 import { canonicalScope, scopeContains } from "../policy/policy-paths.js";
-import { readGitText } from "./git-reader.js";
-import { BaseManifestKind, isGitProjectRoot, readGitTree } from "./manifest-base.js";
-import { GitFileMode } from "./manifest-files.js";
+import { digestGitBlob, readGitText } from "./git-reader.js";
+import {
+  BaseManifestKind,
+  isGitProjectRoot,
+  readGitTree,
+  type TrackedInput,
+} from "./manifest-base.js";
+import { GitFileMode, TrackedChange, type WorkingInput } from "./manifest-files.js";
 import { intakeObserverInput } from "./plan-entry.js";
 import { verifiedManifest } from "./sealed-inputs.js";
+import { readTrackedChanges } from "./sealed-tracked-changes.js";
 
 const gitObjectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+/** Confirms that applying the captured overlay would preserve the sealed tree in Git form. */
+async function matchesSealedTree(
+  project: string,
+  tree: ReadonlyMap<string, TrackedInput>,
+  changes: Iterable<WorkingInput>,
+): Promise<boolean> {
+  for (const change of changes) {
+    const base = tree.get(change.path);
+    if (
+      change.change !== TrackedChange.Present ||
+      change.gitDigest === undefined ||
+      base?.mode !== change.mode ||
+      (await digestGitBlob(project, base.object)) !== change.gitDigest
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** Qualifies the deterministic fixture and reads its tracked blob from the sealed Git tree. */
 export async function sealedImplementInput(
   run: RunRecord,
   inputs: Omit<ImplementInput, "source">,
-): Promise<ImplementInput | undefined> {
+): Promise<{ implementation: ImplementInput; task: ReadyIntakeTask } | undefined> {
   const { manifest } = verifiedManifest(run);
   const { base } = manifest;
   if (
     !isRecord(base) ||
     base.kind !== BaseManifestKind.Git ||
-    !Array.isArray(base.trackedChanges) ||
-    base.trackedChanges.length > 0 ||
     !matchesExportFixture(inputs.scenarios)
   ) {
     return undefined;
   }
 
   const { initialTaskIds } = intakeObserverInput(run).intake;
-  const task = inputs.plan.tasks.find(({ id }) => id === initialTaskIds[0]);
-  if (
-    initialTaskIds.length !== 1 ||
-    task === undefined ||
-    !task.scenarios.includes(fixtureZeroScenarioId) ||
-    !canonicalScope(task.writeScope, `Task ${task.id} writeScope`).some((path) =>
-      scopeContains(path, fixtureExportPath),
-    )
-  ) {
+  const ready = new Set(initialTaskIds);
+  const matched = inputs.plan.tasks.filter(
+    (task) =>
+      ready.has(task.id) &&
+      task.scenarios.includes(fixtureZeroScenarioId) &&
+      canonicalScope(task.writeScope, `Task ${task.id} writeScope`).some((path) =>
+        scopeContains(path, fixtureExportPath),
+      ),
+  );
+  const [task] = matched;
+  if (task === undefined || matched.length !== 1) {
     return undefined;
   }
   if (typeof base.tree !== "string" || !gitObjectId.test(base.tree)) {
@@ -57,9 +84,8 @@ export async function sealedImplementInput(
   const expected = (
     await readGitText(project, ["hash-object", "--stdin"], fixtureExportBase)
   ).trim();
-  const file = (await readGitTree(project, base.tree)).find(
-    ({ path }) => path === fixtureExportPath,
-  );
+  const tree = new Map((await readGitTree(project, base.tree)).map((entry) => [entry.path, entry]));
+  const file = tree.get(fixtureExportPath);
   if (file?.mode !== GitFileMode.Regular || file.object !== expected) {
     return undefined;
   }
@@ -67,5 +93,9 @@ export async function sealedImplementInput(
   if (source !== fixtureExportBase) {
     throw new Error("The Implement fixture blob does not match its pinned content");
   }
-  return { ...inputs, source };
+  const changes = readTrackedChanges(base.trackedChanges);
+  if (!(await matchesSealedTree(project, tree, changes.values()))) {
+    return undefined;
+  }
+  return { implementation: { ...inputs, source }, task };
 }

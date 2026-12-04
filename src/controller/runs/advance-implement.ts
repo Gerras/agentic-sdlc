@@ -2,15 +2,34 @@ import { createFixtureImplementer } from "../../adapters/fixture-implementer.js"
 import { type ImplementInput, runImplementRoleAdapter } from "../../adapters/implement-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { AcquireOutcomeKind, type RunRecord, type RunStore } from "../../store/run-store.js";
+import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { PolicyStage } from "../policy/contracts.js";
 import type { StageInvocation } from "../workflow/messages.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { sealedImplementInput } from "./implement-input.js";
 import { prepareImplementCompletion, verifyImplementCompletion } from "./implement-result.js";
 import { digestRecord } from "./manifest-digest.js";
-import { bindDeliveryGrants } from "./plan-entry.js";
 import { ResumeTransition } from "./resume-transition.js";
+import { editGrantCovering, runPolicyStatus } from "./run-policy.js";
 import { abandonedRunOwner, localRunOwner } from "./run-writer-lock.js";
+import { verifiedManifest } from "./sealed-inputs.js";
 import { settleFixtureAttempt } from "./settle-fixture-attempt.js";
+
+/** Binds the selected task's edit grant only to the sealed manifest or its equivalent Git base. */
+function bindImplementGrant(run: RunRecord, task: ReadyIntakeTask): string | undefined {
+  const inputs = verifiedManifest(run);
+  const { manifestDigest, baseRevision } = inputs;
+  const status = runPolicyStatus(run, inputs).tasks.find(({ id }) => id === task.id);
+  const grant = editGrantCovering(status?.prospectiveGrant, task);
+  if (
+    status?.stages[0] !== PolicyStage.Plan ||
+    grant === undefined ||
+    (grant.revision !== manifestDigest && grant.revision !== baseRevision)
+  ) {
+    return undefined;
+  }
+  return digestRecord({ taskId: task.id, grant });
+}
 
 /** Under the caller's run lock, verifies history or runs the fixture with a current edit grant. */
 export async function advanceImplement(
@@ -26,13 +45,14 @@ export async function advanceImplement(
     await verifyImplementCompletion(run, invocation, saved, planBytes);
     return ResumeTransition.Finished;
   }
-  const implementation = await sealedImplementInput(run, inputs);
-  if (implementation === undefined) {
+  const qualified = await sealedImplementInput(run, inputs);
+  if (qualified === undefined) {
     return ResumeTransition.Finished;
   }
+  const { implementation, task } = qualified;
 
   /** Recomputes the grant for the sealed task under the ledger writer lock. */
-  const readGrant = (current: RunRecord) => bindDeliveryGrants(current, inputs.plan.tasks);
+  const readGrant = (current: RunRecord) => bindImplementGrant(current, task);
   const acquired = await store.acquireImplement(
     invocation,
     localRunOwner(),

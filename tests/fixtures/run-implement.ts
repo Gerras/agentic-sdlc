@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
@@ -14,9 +15,19 @@ import type { RunFixture } from "./run-plan.js";
 
 const cli = fileURLToPath(new URL("../../src/cli/index.js", import.meta.url));
 export const exportPath = "src/export.ts";
-const baseSource = 'export function formatQuantity(quantity?: number): string {\n  return "";\n}\n';
+export const baseSource =
+  'export function formatQuantity(quantity?: number): string {\n  return "";\n}\n';
 const candidateSource = baseSource.replace('return "";', "return String(quantity ?? 0);");
 const cliTimeoutMs = 30_000;
+
+/** Controls the committed Git base and the checkout captured by start. */
+type ImplementFixtureOptions = {
+  source?: string;
+  tasks?: string;
+  normalizeCrLf?: boolean;
+  checkoutSource?: string;
+  checkoutExecutable?: boolean;
+};
 
 /** Runs the compiled CLI with the supplied arguments against the current test ledger. */
 export function runCli(
@@ -37,22 +48,44 @@ export function runCli(
 }
 
 /** Hashes fixture and ledger bytes independently of the production artifact writer. */
-function sha256(bytes: string | Uint8Array) {
+export function sha256(bytes: string | Uint8Array) {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
 /** Starts a fresh Git-backed run and commits intake and Plan in separate CLI processes. */
-export async function queueImplement(t: TestContext, key: string, source = baseSource) {
+export async function queueImplement(
+  t: TestContext,
+  key: string,
+  options: ImplementFixtureOptions = {},
+) {
   const { project, git, init, commit } = gitFixture(t);
   init();
-  writeFixture(project, { [exportPath]: source });
+  const specRoot = join(project, "openspec");
+  const changeRoot = join(specRoot, "changes", change);
+  writeFixture(project, {
+    [exportPath]: options.source ?? baseSource,
+    ...(options.normalizeCrLf ? { ".gitattributes": `${exportPath} text eol=crlf\n` } : {}),
+  });
+  if (options.tasks !== undefined) {
+    writeFixture(changeRoot, { "tasks.md": options.tasks });
+  }
   git("add", ".");
   const revision = commit();
-  const specRoot = join(project, "openspec");
+  if (options.normalizeCrLf) {
+    unlinkSync(join(project, exportPath));
+    git("checkout-index", "--force", "--index", "--", exportPath);
+  }
+  if (options.checkoutSource !== undefined) {
+    writeFixture(project, { [exportPath]: options.checkoutSource });
+  }
+  if (options.checkoutExecutable) {
+    git("config", "--local", "core.filemode", "false");
+    git("update-index", "--chmod=+x", "--", exportPath);
+  }
   const fixture = {
     project,
     specRoot,
-    changeRoot: join(specRoot, "changes", change),
+    changeRoot,
     stateDir: join(dirname(project), "harness state"),
   };
   const started = await startRun(fixture, key);
@@ -81,9 +114,11 @@ export async function queueImplement(t: TestContext, key: string, source = baseS
   return {
     fixture,
     git,
+    commit,
     started,
     revision,
     baseDigest: manifest.base.digest,
+    capturedBase: manifest.base,
     planReceipt,
     implement,
   };

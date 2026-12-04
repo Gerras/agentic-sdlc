@@ -9,61 +9,17 @@ import {
   readGitTree,
   type SelectedTaskFile,
   type TrackedInput,
-  type WorkingInput,
 } from "../runs/manifest-base.js";
 import { digestBytes, digestTasks } from "../runs/manifest-digest.js";
 import { GitFileMode, isRegularGitMode, TrackedChange } from "../runs/manifest-files.js";
 import { verifiedManifest } from "../runs/sealed-inputs.js";
+import {
+  isSha256Digest,
+  readTrackedChanges,
+  requireScopePath,
+} from "../runs/sealed-tracked-changes.js";
 
 const gitOid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
-const sha256Digest = /^sha256:[0-9a-f]{64}$/u;
-
-function isSha256Digest(value: unknown): value is string {
-  return typeof value === "string" && sha256Digest.test(value);
-}
-
-function requireScopePath(path: string): void {
-  if (
-    /[\\:\p{Cc}]/u.test(path) ||
-    path.split("/").some((part) => !part || part.endsWith(".") || part !== part.trimEnd())
-  ) {
-    throw new Error(`Cannot observe an unsafe candidate path: ${JSON.stringify(path)}`);
-  }
-}
-
-function readTrackedChanges(value: unknown): Map<string, WorkingInput> {
-  if (!Array.isArray(value)) {
-    throw new Error("Invalid tracked changes in the sealed Git base");
-  }
-  const changes = new Map<string, WorkingInput>();
-  for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.path !== "string" || changes.has(entry.path)) {
-      throw new Error("Invalid tracked change in the sealed Git base");
-    }
-    const { path, change, mode, digest, gitDigest } = entry;
-    requireScopePath(path);
-    if (change === TrackedChange.Deleted) {
-      changes.set(path, { path, change });
-    } else if (
-      change === TrackedChange.Present &&
-      Object.values(GitFileMode).some((supported) => supported === mode) &&
-      typeof mode === "string" &&
-      isSha256Digest(digest) &&
-      (gitDigest === undefined || (isRegularGitMode(mode) && isSha256Digest(gitDigest)))
-    ) {
-      changes.set(path, {
-        path,
-        change,
-        mode,
-        digest,
-        ...(gitDigest === undefined ? {} : { gitDigest }),
-      });
-    } else {
-      throw new Error("Invalid tracked change in the sealed Git base");
-    }
-  }
-  return changes;
-}
 
 function readSelectedTaskFile(value: unknown): SelectedTaskFile | null | undefined {
   if (value === null || value === undefined) {

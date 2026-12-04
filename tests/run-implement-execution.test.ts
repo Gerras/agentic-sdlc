@@ -105,11 +105,9 @@ test("escalation after Plan commits holds Implement and preserves the accepted P
 });
 
 test("an unsupported Git base keeps the original Implement pending without producing a candidate", async (t) => {
-  const { fixture, started, planReceipt } = await queueImplement(
-    t,
-    "unsupported-implement-base",
-    "export const unrelated = true;\n",
-  );
+  const { fixture, started, planReceipt } = await queueImplement(t, "unsupported-implement-base", {
+    source: "export const unrelated = true;\n",
+  });
   const pending = checkpointRows(fixture);
   assert.equal(pending.results.length, 0);
   assert.equal(pending.artifacts.length, 1);
