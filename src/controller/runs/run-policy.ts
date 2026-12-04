@@ -1,13 +1,29 @@
 import type { RunRecord } from "../../store/run-store.js";
 import { IntakeStatus } from "../intake/intake-status.js";
 import { isRecord } from "../intake/openspec.js";
+import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { canonicalScope, scopeContains } from "../policy/policy-paths.js";
 import {
+  PolicyAction,
+  type PolicyDecision,
   type PolicyEvent,
   projectPolicy,
   readPolicyEvent,
   readSealedRiskPolicy,
 } from "../policy/routing.js";
 import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
+
+/** Returns the edit grant only when it covers every path in the sealed task scope. */
+export function editGrantCovering(grant: PolicyDecision | undefined, task: ReadyIntakeTask) {
+  const requiredScope = canonicalScope(task.writeScope, `Task ${task.id} writeScope`);
+  if (
+    grant?.action !== PolicyAction.Edit ||
+    !requiredScope.every((path) => grant.scope.some((bound) => scopeContains(bound, path)))
+  ) {
+    return undefined;
+  }
+  return grant;
+}
 
 function strings(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || !value.every((item): item is string => typeof item === "string")) {

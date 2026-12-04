@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createFixturePlanner } from "../src/adapters/fixture-planner.js";
-import { advancePlan } from "../src/controller/runs/advance-plan.js";
+import { advanceDelivery } from "../src/controller/runs/advance-delivery.js";
 import { inspectRunPolicy } from "../src/controller/runs/policy-command.js";
 import { RunStore } from "../src/store/run-store.js";
 import { taskOne } from "./fixtures/intake-export.js";
@@ -45,7 +45,7 @@ test("reapproval during Plan execution changes the grant and requires a fresh ca
     assert.ok(initial);
     const planner = createFixturePlanner();
     let reapproved = false;
-    const transition = await advancePlan(store, observed, undefined, {
+    const transition = await advanceDelivery(store, observed, undefined, {
       async invoke(invocation, signal) {
         const result = await planner.invoke(invocation, signal);
         const { policy } = await inspectRunPolicy(runId, state, {

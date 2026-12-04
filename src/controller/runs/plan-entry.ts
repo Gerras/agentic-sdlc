@@ -10,12 +10,11 @@ import {
 import { IntakeStatus } from "../intake/intake-status.js";
 import { isRecord } from "../intake/openspec.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
-import { PolicyAction, type PolicyDecision, PolicyStage } from "../policy/contracts.js";
-import { canonicalScope, scopeContains } from "../policy/policy-paths.js";
+import { type PolicyDecision, PolicyStage } from "../policy/contracts.js";
 import { DeliveryEntry } from "../workflow/delivery.js";
 import type { DispatchReader } from "../workflow/dispatch-state.js";
 import { digestRecord } from "./manifest-digest.js";
-import { runPolicyStatus } from "./run-policy.js";
+import { editGrantCovering, runPolicyStatus } from "./run-policy.js";
 import { storedIntake, verifiedManifest } from "./sealed-inputs.js";
 import { prepareRunEntry } from "./stage-dispatch.js";
 
@@ -71,7 +70,8 @@ function sharedPlanPolicy(run: RunRecord) {
   return planFirst ? policy : undefined;
 }
 
-export function bindPlanGrant(run: RunRecord, tasks: readonly ReadyIntakeTask[]) {
+/** Binds the current edit grants that cover the sealed, initially runnable task scopes. */
+export function bindDeliveryGrants(run: RunRecord, tasks: readonly ReadyIntakeTask[]) {
   const policy = sharedPlanPolicy(run);
   if (policy === undefined) {
     return undefined;
@@ -83,12 +83,11 @@ export function bindPlanGrant(run: RunRecord, tasks: readonly ReadyIntakeTask[])
     if (!eligible.has(task.id)) {
       continue;
     }
-    const grant = policy.tasks.find(({ id }) => id === task.id)?.prospectiveGrant;
-    const requiredScope = canonicalScope(task.writeScope, `Task ${task.id} writeScope`);
-    if (
-      grant?.action !== PolicyAction.Edit ||
-      !requiredScope.every((path) => grant.scope.some((bound) => scopeContains(bound, path)))
-    ) {
+    const grant = editGrantCovering(
+      policy.tasks.find(({ id }) => id === task.id)?.prospectiveGrant,
+      task,
+    );
+    if (grant === undefined) {
       return undefined;
     }
     grants.push({ taskId: task.id, grant });

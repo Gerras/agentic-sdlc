@@ -2,10 +2,11 @@ import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js
 import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { AcquireOutcomeKind, IntentStatus, type RunStore } from "../../store/run-store.js";
-import { advancePlan, ResumeTransition } from "./advance-plan.js";
+import { advanceDelivery } from "./advance-delivery.js";
 import { openExistingRun } from "./local-state.js";
 import { intakeObserverInput, resolvePlanEntry } from "./plan-entry.js";
 import { publishReports } from "./reports.js";
+import { ResumeTransition } from "./resume-transition.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
 import { assertSupportedRunWorkflow } from "./sealed-inputs.js";
@@ -54,6 +55,7 @@ async function advanceFixture(
   }
 }
 
+/** Reopens the run by UUID and advances one stage from its last durable checkpoint. */
 export async function resumeRun(
   runId: string,
   configuredState?: string,
@@ -66,7 +68,7 @@ export async function resumeRun(
     const transition =
       run.intent.status === IntentStatus.pending
         ? await advanceFixture(store, runId, adapter, signal)
-        : await advancePlan(store, run, signal);
+        : await advanceDelivery(store, run, signal);
     const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);

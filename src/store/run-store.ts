@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { DeliveryNode } from "../controller/workflow/delivery-contracts.js";
 import type { StageInvocation } from "../controller/workflow/messages.js";
 import { appendPolicyEvent } from "./policy-events.js";
 import {
+  hasCommittedRun,
   openRunConnection,
   type RunConnection,
-  type RunQueries,
-  readOnlyRunConnection,
   readRunLocation,
 } from "./run-connection.js";
 import {
@@ -18,38 +18,39 @@ import {
   releaseRunLease,
 } from "./run-intents.js";
 import {
-  acquirePlanLease,
-  completePlan,
-  findPlanCompletion,
-  type PlanCompletion,
-  type PlanLease,
-  type ReadPlanGrant,
-} from "./run-plan.js";
-import {
-  listPlanFailures,
-  type PlanFailureStatus,
-  recordPlanFailure,
-} from "./run-plan-failures.js";
-import {
   type AcquireOutcome,
   type ChangeIdentity,
+  findRun,
   type IntentCompletion,
-  includeRunDetails,
+  listRuns,
   type RunLease,
   type RunOwner,
   type RunRecord,
-  readRun,
   type StartIdentity,
   type StartOutcome,
   type StartRecord,
 } from "./run-record.js";
-
+import {
+  listStageFailures,
+  recordStageFailure,
+  type StageFailureStatus,
+} from "./run-stage-failures.js";
+import {
+  acquireStageLease,
+  completeStage,
+  type ReadStageGrant,
+  type StageLease,
+} from "./run-stage-lease.js";
+import {
+  findStageCompletion,
+  type StageCompletion,
+  stageCheckpoints,
+} from "./run-stage-results.js";
 import { lookupStart, startRun } from "./run-start.js";
 
 export { IntentStatus } from "../generated/prisma/enums.js";
 export { PolicyVersionConflictError } from "./policy-events.js";
 export type { EntryDispatch, ResolveEntryDispatch } from "./run-intents.js";
-export { type PlanCompletion, PlanCompletionKind, type PlanLease } from "./run-plan.js";
 export type {
   ChangeIdentity,
   RunLease,
@@ -58,15 +59,17 @@ export type {
   StartRecord,
 } from "./run-record.js";
 export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
+export {
+  type ReadStageGrant,
+  StageCompletionKind,
+  StageCompletionKind as PlanCompletionKind,
+  type StageLease,
+  type StageLease as PlanLease,
+} from "./run-stage-lease.js";
+export type { StageCompletion, StageCompletion as PlanCompletion } from "./run-stage-results.js";
 
-async function listRuns(db: RunQueries, { specRoot, change }: ChangeIdentity) {
-  const rows = await db.run.findMany({
-    where: { specRoot, changeId: change },
-    orderBy: { startSequence: "desc" },
-    include: includeRunDetails,
-  });
-  return rows.map(readRun);
-}
+const planCheckpoint = stageCheckpoints[DeliveryNode.Plan];
+const implementCheckpoint = stageCheckpoints[DeliveryNode.Implement];
 
 export class RunStore {
   private constructor(private readonly database: RunConnection) {}
@@ -79,26 +82,9 @@ export class RunStore {
     return readRunLocation(databasePath, runId);
   }
 
-  static hasCommittedRun(
-    databasePath: string,
-    ledgerId: string,
-    { specRoot, change }: ChangeIdentity,
-  ): Promise<boolean> {
-    return readOnlyRunConnection(databasePath, async (db) => {
-      const ledger = await db.runStore.findUnique({
-        where: { singleton: 1n },
-        select: { ledgerId: true },
-      });
-      if (ledger?.ledgerId !== ledgerId) {
-        throw new Error("The original ledger identity changed");
-      }
-
-      const run = await db.run.findFirst({
-        where: { specRoot, changeId: change },
-        select: { runId: true },
-      });
-      return run !== null;
-    });
+  /** Confirms the change has a run in the original ledger without upgrading it. */
+  static hasCommittedRun(databasePath: string, ledgerId: string, change: ChangeIdentity) {
+    return hasCommittedRun(databasePath, ledgerId, change);
   }
 
   get ledgerId(): string {
@@ -121,11 +107,9 @@ export class RunStore {
     return this.database.write((db) => startRun(db, input, generateUuid));
   }
 
+  /** Reads the requested run with its initial receipt and current policy events. */
   findRun(runId: string): Promise<RunRecord | undefined> {
-    return this.database.read(async (db) => {
-      const row = await db.run.findUnique({ where: { runId }, include: includeRunDetails });
-      return row ? readRun(row) : undefined;
-    });
+    return this.database.read((db) => findRun(db, runId));
   }
 
   listRuns(change: ChangeIdentity): Promise<RunRecord[]> {
@@ -186,34 +170,81 @@ export class RunStore {
     );
   }
 
+  /** Claims the queued Plan and snapshots its effective grant for acceptance. */
   acquirePlan(
     entry: EntryDispatch,
     owner: RunOwner,
     replace: RunLease | undefined,
-    readGrant: ReadPlanGrant,
+    readGrant: ReadStageGrant,
     maxFailures: number,
   ) {
+    const claim = { owner, replace, readGrant, maxFailures };
     return this.database.write((db) =>
-      acquirePlanLease(db, entry, owner, replace, readGrant, maxFailures),
+      acquireStageLease(db, planCheckpoint, entry.invocation, claim),
     );
   }
 
-  completePlan(lease: PlanLease, completion: PlanCompletion, readGrant: ReadPlanGrant) {
-    return this.database.write((db) => completePlan(db, lease, completion, readGrant));
+  /** Accepts the Plan artifact and queues Implement in the same writer transaction. */
+  completePlan(lease: StageLease, completion: StageCompletion, readGrant: ReadStageGrant) {
+    return this.database.write((db) =>
+      completeStage(db, planCheckpoint, lease, completion, readGrant),
+    );
   }
 
+  /** Reads the accepted Plan result and its queued Implement, if committed. */
   findPlan(invocation: StageInvocation) {
-    return this.database.read((db) => findPlanCompletion(db, invocation));
+    return this.database.read((db) => findStageCompletion(db, planCheckpoint, invocation));
   }
 
-  recordPlanFailure(lease: PlanLease, status: PlanFailureStatus) {
-    return this.database.write((db) => recordPlanFailure(db, lease, status));
+  /** Records a failed Plan call using the same generation fence as other stages. */
+  recordPlanFailure(lease: StageLease, status: StageFailureStatus) {
+    return this.recordStageFailure(lease, status);
   }
 
+  /** Reads Plan acceptance and observed failures from the same ledger snapshot. */
   readPlanHistory(invocation: StageInvocation) {
     return this.database.read(async (db) => ({
-      plan: await findPlanCompletion(db, invocation),
-      failures: await listPlanFailures(db, invocation),
+      plan: await findStageCompletion(db, planCheckpoint, invocation),
+      failures: await listStageFailures(db, invocation),
+    }));
+  }
+
+  /** Claims the accepted Plan successor and snapshots its current edit grant. */
+  acquireImplement(
+    invocation: StageInvocation,
+    owner: RunOwner,
+    replace: RunLease | undefined,
+    readGrant: ReadStageGrant,
+    maxFailures: number,
+  ) {
+    const claim = { owner, replace, readGrant, maxFailures };
+    return this.database.write((db) =>
+      acquireStageLease(db, implementCheckpoint, invocation, claim),
+    );
+  }
+
+  /** Accepts the candidate and queues Verify in the same writer transaction. */
+  completeImplement(lease: StageLease, completion: StageCompletion, readGrant: ReadStageGrant) {
+    return this.database.write((db) =>
+      completeStage(db, implementCheckpoint, lease, completion, readGrant),
+    );
+  }
+
+  /** Reads the accepted Implement result and its queued Verify, if committed. */
+  findImplement(invocation: StageInvocation) {
+    return this.database.read((db) => findStageCompletion(db, implementCheckpoint, invocation));
+  }
+
+  /** Records a failed stage call for the current generation and releases its lease. */
+  recordStageFailure(lease: StageLease, status: StageFailureStatus) {
+    return this.database.write((db) => recordStageFailure(db, lease, status));
+  }
+
+  /** Reads Implement acceptance and observed failures from the same ledger snapshot. */
+  readImplementHistory(invocation: StageInvocation) {
+    return this.database.read(async (db) => ({
+      implementation: await findStageCompletion(db, implementCheckpoint, invocation),
+      failures: await listStageFailures(db, invocation),
     }));
   }
 }

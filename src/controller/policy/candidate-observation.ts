@@ -1,106 +1,21 @@
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute } from "node:path";
 import type { RunRecord } from "../../store/run-record.js";
 import { isRecord } from "../intake/openspec.js";
-import { digestGitBlob, readGitBlobText, readGitText } from "../runs/git-reader.js";
+import { digestGitBlob, readGitText } from "../runs/git-reader.js";
 import {
   BaseManifestKind,
   isGeneratedReportPath,
   isGitProjectRoot,
   readGitTree,
-  type SelectedTaskFile,
   type TrackedInput,
-  type WorkingInput,
 } from "../runs/manifest-base.js";
-import { digestBytes, digestTasks } from "../runs/manifest-digest.js";
-import { GitFileMode, isRegularGitMode, TrackedChange } from "../runs/manifest-files.js";
+import { digestBytes } from "../runs/manifest-digest.js";
+import { GitFileMode, TrackedChange } from "../runs/manifest-files.js";
 import { verifiedManifest } from "../runs/sealed-inputs.js";
+import { readSealedTaskFile, taskDefinitionChanged } from "../runs/sealed-task-file.js";
+import { readTrackedChanges, requireScopePath } from "../runs/sealed-tracked-changes.js";
 
 const gitOid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
-const sha256Digest = /^sha256:[0-9a-f]{64}$/u;
-
-function isSha256Digest(value: unknown): value is string {
-  return typeof value === "string" && sha256Digest.test(value);
-}
-
-function requireScopePath(path: string): void {
-  if (
-    /[\\:\p{Cc}]/u.test(path) ||
-    path.split("/").some((part) => !part || part.endsWith(".") || part !== part.trimEnd())
-  ) {
-    throw new Error(`Cannot observe an unsafe candidate path: ${JSON.stringify(path)}`);
-  }
-}
-
-function readTrackedChanges(value: unknown): Map<string, WorkingInput> {
-  if (!Array.isArray(value)) {
-    throw new Error("Invalid tracked changes in the sealed Git base");
-  }
-  const changes = new Map<string, WorkingInput>();
-  for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.path !== "string" || changes.has(entry.path)) {
-      throw new Error("Invalid tracked change in the sealed Git base");
-    }
-    const { path, change, mode, digest, gitDigest } = entry;
-    requireScopePath(path);
-    if (change === TrackedChange.Deleted) {
-      changes.set(path, { path, change });
-    } else if (
-      change === TrackedChange.Present &&
-      Object.values(GitFileMode).some((supported) => supported === mode) &&
-      typeof mode === "string" &&
-      isSha256Digest(digest) &&
-      (gitDigest === undefined || (isRegularGitMode(mode) && isSha256Digest(gitDigest)))
-    ) {
-      changes.set(path, {
-        path,
-        change,
-        mode,
-        digest,
-        ...(gitDigest === undefined ? {} : { gitDigest }),
-      });
-    } else {
-      throw new Error("Invalid tracked change in the sealed Git base");
-    }
-  }
-  return changes;
-}
-
-function readSelectedTaskFile(value: unknown): SelectedTaskFile | null | undefined {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  if (isRecord(value)) {
-    const { mode, digest, normalizeLineEndings } = value;
-    if (isRegularGitMode(mode) && typeof normalizeLineEndings === "boolean") {
-      return { mode, normalizeLineEndings };
-    }
-    if (mode === GitFileMode.Symlink && isSha256Digest(digest)) {
-      return { mode, digest };
-    }
-  }
-  throw new Error("Invalid selected task file in the sealed Git base");
-}
-
-function planningTaskDigest(
-  value: unknown,
-  change: string,
-  canonical: boolean,
-): string | undefined {
-  if (!Array.isArray(value)) {
-    throw new Error("Invalid planning files in the sealed manifest");
-  }
-  const taskPath = `changes/${change}/tasks.md`;
-  for (const file of value) {
-    if (isRecord(file) && file.path === taskPath) {
-      const digest = canonical ? file.gitDigest : file.digest;
-      if (!isSha256Digest(digest)) {
-        throw new Error("Invalid selected task digest in the sealed planning files");
-      }
-      return digest;
-    }
-  }
-  return undefined;
-}
 
 async function treeByPath(project: string, revision: string): Promise<Map<string, TrackedInput>> {
   const entries = await readGitTree(project, revision);
@@ -119,27 +34,7 @@ async function candidateDigest(project: string, { mode, object }: TrackedInput):
   return digestGitBlob(project, object);
 }
 
-async function taskFileChanged(
-  project: string,
-  selected: SelectedTaskFile | null,
-  digest: string | undefined,
-  after: TrackedInput | undefined,
-): Promise<boolean> {
-  if (selected === null) {
-    return after !== undefined;
-  }
-  if (after?.mode !== selected.mode) {
-    return true;
-  }
-  if ("digest" in selected) {
-    return (await candidateDigest(project, after)) !== selected.digest;
-  }
-  if (digest === undefined) {
-    throw new Error("Missing selected task digest in the sealed planning files");
-  }
-  return digestTasks(await readGitBlobText(project, after.object)) !== digest;
-}
-
+/** Compares a committed candidate with the sealed checkout to determine its policy scope. */
 export async function observeCandidate(
   run: RunRecord,
   candidate: string,
@@ -189,19 +84,8 @@ export async function observeCandidate(
     treeByPath(project, base.tree),
     treeByPath(project, revision),
   ]);
-  const changeRoot = relative(project, join(run.specRoot, "changes", run.change))
-    .split(sep)
-    .join("/");
-  const taskPath = `${changeRoot}/tasks.md`;
-  const taskFile = readSelectedTaskFile(base.taskFile);
-  const taskDigest = planningTaskDigest(
-    manifest.planningFiles,
-    run.change,
-    taskFile !== null &&
-      taskFile !== undefined &&
-      "normalizeLineEndings" in taskFile &&
-      taskFile.normalizeLineEndings,
-  );
+  const taskFile = readSealedTaskFile(run, base.taskFile, manifest.planningFiles);
+  const { changeRoot, path: taskPath } = taskFile;
   const paths = new Set([...baseline.keys(), ...proposed.keys(), ...dirty.keys(), taskPath]);
   const scope: string[] = [];
   for (const path of paths) {
@@ -225,18 +109,8 @@ export async function observeCandidate(
       changed =
         after?.mode !== captured.mode ||
         (await candidateDigest(project, after)) !== (captured.gitDigest ?? captured.digest);
-    } else if (path === taskPath && taskFile !== undefined) {
-      changed = await taskFileChanged(project, taskFile, taskDigest, after);
-    } else if (
-      path === taskPath &&
-      taskDigest !== undefined &&
-      before?.mode === after?.mode &&
-      after !== undefined &&
-      isRegularGitMode(after.mode)
-    ) {
-      // Older manifests pin task content separately and have only the HEAD mode.
-      const tasks = await readGitBlobText(project, after.object);
-      changed = digestTasks(tasks) !== taskDigest;
+    } else if (path === taskPath) {
+      changed = await taskDefinitionChanged(project, taskFile, before, after);
     }
     if (changed) {
       requireScopePath(path);

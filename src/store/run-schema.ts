@@ -10,6 +10,7 @@ const upgrades = [
   new URL("./migrations/003-workflow-dispatch-intents.sql", import.meta.url),
   new URL("./migrations/004-workflow-plan-results.sql", import.meta.url),
   new URL("./migrations/005-workflow-plan-failures.sql", import.meta.url),
+  new URL("./migrations/006-workflow-stage-results.sql", import.meta.url),
 ];
 const currentSchemaVersion = initialSchemaVersion + upgrades.length;
 

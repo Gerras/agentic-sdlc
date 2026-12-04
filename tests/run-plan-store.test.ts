@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createFixturePlanner } from "../src/adapters/fixture-planner.js";
-import { advancePlan } from "../src/controller/runs/advance-plan.js";
+import { advanceDelivery } from "../src/controller/runs/advance-delivery.js";
 import { digestBytes } from "../src/controller/runs/manifest-digest.js";
 import { inspectRunPolicy } from "../src/controller/runs/policy-command.js";
 import { RunStore } from "../src/store/run-store.js";
@@ -83,7 +83,7 @@ test("an escalation while the planner runs prevents it from accepting the result
     const observed = await store.findRun(started.runId);
     assert.ok(observed);
     const fixturePlanner = createFixturePlanner();
-    const transition = await advancePlan(store, observed, undefined, {
+    const transition = await advanceDelivery(store, observed, undefined, {
       async invoke(invocation, signal) {
         const result = await fixturePlanner.invoke(invocation, signal);
         await inspectRunPolicy(started.runId, fixture.stateDir, {
@@ -111,9 +111,9 @@ test("a populated schema 3 ledger retains and executes its original pending Plan
     using database = new DatabaseSync(path);
     // A pending Plan has no schema 4 or 5 rows. Restore the schema 3 layout around the run.
     database.exec(`
-      DROP TABLE workflow_plan_results;
+      DROP TABLE workflow_stage_results;
       DROP TABLE workflow_artifacts;
-      DROP TABLE workflow_plan_failures;
+      DROP TABLE workflow_stage_failures;
       PRAGMA user_version = 3;
     `);
   }
@@ -124,10 +124,10 @@ test("a populated schema 3 ledger retains and executes its original pending Plan
   assertPlanCheckpoint(queued);
   assert.deepEqual({ ...runRows(fixture)[0] }, { ...before, generation: 2 });
   using database = new DatabaseSync(path);
-  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 5 });
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 6 });
 });
 
-test("schema 5 upgrades a ledger with an accepted Plan and its successor", async (t) => {
+test("schema 6 upgrades a schema 4 ledger with an accepted Plan and its successor", async (t) => {
   const queued = await queuePlan(t, "upgrade-accepted-plan");
   const { fixture, started } = queued;
   const { runId } = started;
@@ -137,7 +137,11 @@ test("schema 5 upgrades a ledger with an accepted Plan and its successor", async
   const path = join(fixture.stateDir, "runs.sqlite");
   {
     using database = new DatabaseSync(path);
-    database.exec("DROP TABLE workflow_plan_failures; PRAGMA user_version = 4;");
+    database.exec(`
+      ALTER TABLE workflow_stage_results RENAME TO workflow_plan_results;
+      DROP TABLE workflow_stage_failures;
+      PRAGMA user_version = 4;
+    `);
   }
 
   const resumed = await resumeRun(fixture, runId);
@@ -146,5 +150,57 @@ test("schema 5 upgrades a ledger with an accepted Plan and its successor", async
   assert.deepEqual(planCheckpointRows(fixture), checkpoint);
   assert.deepEqual(runRows(fixture), runs);
   using database = new DatabaseSync(path);
-  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 5 });
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 6 });
+});
+
+test("schema 6 preserves accepted Plan receipts and earlier failures from schema 5", async (t) => {
+  const queued = await queuePlan(t, "upgrade-plan-history");
+  const { fixture, started, invocation } = queued;
+  const { runId } = started;
+  const path = join(fixture.stateDir, "runs.sqlite");
+  const store = await RunStore.open(path);
+  try {
+    const run = await store.findRun(runId);
+    assert.ok(run);
+    const transition = await advanceDelivery(store, run, undefined, {
+      /** Injects a transient planner exception before the successful retry. */
+      invoke() {
+        return Promise.reject(new Error("Test planner failure"));
+      },
+    });
+    assert.equal(transition, "failed");
+  } finally {
+    await store.close();
+  }
+  assert.equal((await resumeRun(fixture, runId)).transition, "committed");
+  const { checkpoint, receipt } = assertPlanCheckpoint(queued);
+  const runs = runRows(fixture);
+  const failures = [{ generation: 2, status: "failed" }];
+  {
+    using database = new DatabaseSync(path);
+    database.exec(`
+      ALTER TABLE workflow_stage_results RENAME TO workflow_plan_results;
+      ALTER TABLE workflow_stage_failures RENAME TO workflow_plan_failures;
+      PRAGMA user_version = 5;
+    `);
+  }
+
+  const resumed = await resumeRun(fixture, runId);
+  assert.equal(resumed.transition, "finished");
+  assert.partialDeepStrictEqual(resumed.output, {
+    runId,
+    deliveryPlan: receipt,
+    planRetry: { failures },
+  });
+  assert.deepEqual(planCheckpointRows(fixture), checkpoint);
+  assert.deepEqual(runRows(fixture), runs);
+  const reopened = await RunStore.open(path);
+  try {
+    assert.deepEqual((await reopened.readPlanHistory(invocation)).failures, failures);
+  } finally {
+    await reopened.close();
+  }
+  using database = new DatabaseSync(path);
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 6 });
+  assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
 });
