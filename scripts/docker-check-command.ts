@@ -1,0 +1,86 @@
+import { spawnSync } from "node:child_process";
+
+const metadataTimeoutMs = 10_000;
+const maxOutputBytes = 256 * 1024;
+
+/** Captures both Docker streams for validation before any diagnostics are published. */
+export type DockerReply = { stdout: string; stderr: string; succeeded: boolean };
+
+/** Invokes the local Docker CLI with an explicit set of child environment values. */
+export type RunDocker = (
+  executable: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs?: number,
+) => DockerReply;
+
+/** Reports a qualification failure with a launcher-owned message safe to print. */
+export class QualificationError extends Error {}
+
+/** Bounds the CLI and captures both streams even on timeout, overflow or a failed exit. */
+export const runDocker: RunDocker = (executable, args, env, timeoutMs = metadataTimeoutMs) => {
+  const result = spawnSync(executable, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: timeoutMs,
+    maxBuffer: maxOutputBytes,
+    windowsHide: true,
+    env,
+  });
+  return {
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    succeeded: result.error === undefined && result.status === 0,
+  };
+};
+
+/** Names a qualification command against one resolved daemon and private CLI configuration. */
+export type DockerCommand = (args: readonly string[], timeoutMs?: number) => DockerReply;
+
+/** Returns metadata from a successful Docker operation or reports its safe operation label. */
+export function dockerMetadata(reply: DockerReply, operation: string) {
+  if (!reply.succeeded) {
+    throw new QualificationError(`Docker could not ${operation}`);
+  }
+  return reply.stdout.trim();
+}
+
+/** Resolves the named local socket once using the operator's read-only context lookup. */
+export function localDockerEndpoint(run: RunDocker, executable: string, context: string) {
+  const endpoint = dockerMetadata(
+    run(
+      executable,
+      [
+        "--context",
+        context,
+        "context",
+        "inspect",
+        context,
+        "--format",
+        "{{.Endpoints.docker.Host}}",
+      ],
+      process.env,
+    ),
+    "resolve the selected context",
+  );
+  if (!/^(?:npipe:\/\/\/\/\.\/pipe\/|unix:\/\/\/)[^\r\n\0]+$/u.test(endpoint)) {
+    throw new QualificationError("Select a local Docker socket");
+  }
+  return endpoint;
+}
+
+/** Binds all qualification operations to the resolved socket and a fresh Docker CLI config. */
+export function isolatedDocker(
+  run: RunDocker,
+  executable: string,
+  endpoint: string,
+  configDir: string,
+): DockerCommand {
+  // The absolute executable needs no PATH. Windows may need SystemRoot to start the process.
+  const env =
+    process.platform === "win32" && process.env.SystemRoot
+      ? { SystemRoot: process.env.SystemRoot }
+      : {};
+  return (args, timeoutMs) =>
+    run(executable, ["--config", configDir, "--host", endpoint, ...args], env, timeoutMs);
+}
