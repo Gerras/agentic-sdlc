@@ -1,5 +1,6 @@
 import type { RunRecord } from "../../store/run-store.js";
 import { isRecord } from "../intake/openspec.js";
+import type { EffectiveScenario } from "../intake/scenarios.js";
 import { BindingSourceKind } from "../workflow/definition.js";
 import { DeliveryArtifactType, DeliveryPort } from "../workflow/delivery.js";
 import { prepareWorkflowDispatch } from "../workflow/dispatch.js";
@@ -13,7 +14,19 @@ import { restoreDeliveryWorkflow } from "../workflow/restore.js";
 import { digestBytes } from "./manifest-digest.js";
 import { verifiedManifest } from "./sealed-inputs.js";
 
-function readRunStageInputs(run: RunRecord) {
+function isEffectiveScenario(value: unknown): value is EffectiveScenario {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.capability === "string" &&
+    typeof value.requirement === "string" &&
+    typeof value.requirementText === "string" &&
+    typeof value.scenario === "string" &&
+    typeof value.text === "string"
+  );
+}
+
+export function readRunStageInputs(run: RunRecord) {
   const { manifest, baseRevision } = verifiedManifest(run);
   if (
     !isRecord(manifest.base) ||
@@ -40,22 +53,17 @@ function readRunStageInputs(run: RunRecord) {
     baseDigest: manifest.base.digest,
   };
   const workflow = restoreDeliveryWorkflow(manifest.workflow);
-  if (
-    !Array.isArray(manifest.scenarios) ||
-    !manifest.scenarios.every(
-      (scenario: unknown) =>
-        isRecord(scenario) && typeof scenario.id === "string" && typeof scenario.text === "string",
-    )
-  ) {
+  const { scenarios } = manifest;
+  if (!Array.isArray(scenarios) || !scenarios.every(isEffectiveScenario)) {
     throw new Error("Invalid requirements in the sealed run manifest");
   }
-  const bytes = Buffer.from(JSON.stringify({ scenarios: manifest.scenarios }));
+  const bytes = Buffer.from(JSON.stringify({ scenarios }));
   const requirements = {
     bytes,
     scope,
     ref: { type: DeliveryArtifactType.Requirements, digest: digestBytes(bytes) },
   };
-  return { runId: run.runId, scope, workflow, requirements };
+  return { runId: run.runId, scope, workflow, requirements, scenarios };
 }
 
 function prepareSealedRunStage(

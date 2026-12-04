@@ -85,7 +85,7 @@ test("a populated v2 ledger preserves prior rows and can recover an entry on exp
   assert.deepEqual(await peer.listRuns(entryStart), [pending, completed]);
 
   using database = new DatabaseSync(path);
-  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 3 });
+  assert.partialDeepStrictEqual(database.prepare("PRAGMA user_version").get(), { user_version: 5 });
   const insert = database.prepare(`
     INSERT INTO workflow_dispatch_intents (run_id, cause_invocation_id, node_id, attempt_id,
       invocation_json) VALUES (?, ?, ?, ?, ?)

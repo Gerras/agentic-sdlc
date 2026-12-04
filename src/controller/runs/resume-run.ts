@@ -2,20 +2,13 @@ import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js
 import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { AcquireOutcomeKind, IntentStatus, type RunStore } from "../../store/run-store.js";
+import { advancePlan, ResumeTransition } from "./advance-plan.js";
 import { openExistingRun } from "./local-state.js";
-import { intakeObserverInput, recoverPlanEntry, resolvePlanEntry } from "./plan-entry.js";
+import { intakeObserverInput, resolvePlanEntry } from "./plan-entry.js";
 import { publishReports } from "./reports.js";
 import { runSummary } from "./run-view.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
 import { assertSupportedRunWorkflow } from "./sealed-inputs.js";
-
-const ResumeTransition = {
-  Committed: "committed",
-  Interrupted: RoleOutcomeKind.Interrupted,
-  Finished: AcquireOutcomeKind.Finished,
-  Busy: AcquireOutcomeKind.Busy,
-} as const;
-type ResumeTransition = (typeof ResumeTransition)[keyof typeof ResumeTransition];
 
 async function advanceFixture(
   store: RunStore,
@@ -73,13 +66,10 @@ export async function resumeRun(
     const transition =
       run.intent.status === IntentStatus.pending
         ? await advanceFixture(store, runId, adapter, signal)
-        : ResumeTransition.Finished;
+        : await advancePlan(store, run, signal);
     const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);
-    }
-    if (transition === ResumeTransition.Finished) {
-      await recoverPlanEntry(store, current);
     }
     await publishReports(store, current);
     return { ...(await runSummary(store, current)), transition };

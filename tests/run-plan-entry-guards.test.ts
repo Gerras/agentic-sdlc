@@ -124,8 +124,16 @@ test("a Plan-first run waits for its current approval before queuing Plan", asyn
   const entries = deliveryEntryRows(fixture);
   assert.equal(entries.length, 1);
   assert.partialDeepStrictEqual({ ...entries[0] }, { cause_invocation_id: invocationId });
-  assert.deepEqual((await resumeRun(fixture, runId)).output, admitted.output);
-  assert.deepEqual(deliveryEntryRows(fixture), entries);
+  const executed = await resumeRun(fixture, runId);
+  assert.equal(executed.transition, "committed");
+  assert.partialDeepStrictEqual(executed.output, {
+    deliveryEntry: { entryId: "plan" },
+    deliveryPlan: { result: { outcome: "planned" } },
+  });
+  assert.deepEqual(
+    deliveryEntryRows(fixture).filter(({ entry_id }) => entry_id === "plan"),
+    entries,
+  );
 });
 
 test("a later escalation preserves the receipt of a legitimately queued Plan", async (t) => {
@@ -143,7 +151,7 @@ test("a later escalation preserves the receipt of a legitimately queued Plan", a
   const escalated = decide(fixture, runId, "--kind", "escalate", "--reason", reason);
   const status = await statusRun(fixture, runId);
   const repeated = await resumeRun(fixture, runId);
-  assert.equal(repeated.transition, "finished");
+  assert.equal(repeated.transition, "blocked");
   for (const output of [escalated, status.output, repeated.output]) {
     const { policy, task } = firstTaskPolicy(output);
     assert.deepEqual(policy.eligibleTaskIds, []);

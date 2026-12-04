@@ -100,13 +100,24 @@ test("a fresh CLI resume commits a Plan entry from the sealed requirements", asy
     statusRun(fixture, runId),
     resumeRun(fixture, runId),
   ]);
-  assert.equal(repeated.transition, "finished");
+  assert.equal(repeated.transition, "committed");
   for (const response of [replay, status, repeated]) {
     assert.equal(response.runId, runId);
     assert.equal(response.invocationId, invocationId);
     assert.deepEqual(deliveryEntry(response.output), receipt);
   }
-  assert.deepEqual(deliveryEntryRows(fixture), rows);
+  const dispatched = deliveryEntryRows(fixture);
+  assert.deepEqual(
+    dispatched.filter(({ entry_id }) => entry_id === "plan"),
+    rows,
+  );
+  assert.partialDeepStrictEqual(
+    dispatched.find(({ node_id }) => node_id === "implement"),
+    {
+      cause_invocation_id: attemptId,
+      entry_id: null,
+    },
+  );
   assert.equal(runRows(fixture)[0]?.manifest_json, pending.manifest_json);
 });
 
@@ -145,13 +156,22 @@ test("only explicit resume repairs a missing Plan entry for an observed intake",
   const resumes = await Promise.all([resumeRun(fixture, runId), resumeRun(fixture, runId)]);
   const receipt = deliveryEntry(resumes[0].output);
   for (const resume of resumes) {
-    assert.equal(resume.transition, "finished");
+    assert.ok(resume.transition === "finished" || resume.transition === "committed");
     assert.equal(resume.invocationId, invocationId);
     assert.deepEqual(deliveryEntry(resume.output), receipt);
   }
-  assert.equal(deliveryEntryRows(fixture).length, 1);
+  const dispatches = deliveryEntryRows(fixture);
+  assert.equal(dispatches.filter(({ entry_id }) => entry_id === "plan").length, 1);
+  const plansCommitted = dispatches.filter(({ node_id }) => node_id === "implement").length;
+  assert.equal(
+    resumes.filter(({ transition }) => transition === "committed").length,
+    plansCommitted,
+  );
   assert.deepEqual(deliveryEntry((await statusRun(fixture, runId)).output), receipt);
-  assert.deepEqual(runRows(fixture), completed);
+  assert.deepEqual(
+    runRows(fixture).map((row) => ({ ...row })),
+    [{ ...completed[0], generation: 1 + plansCommitted }],
+  );
 });
 
 test("a ready run without sealed risk rules still completes intake without a Plan entry", async (t) => {

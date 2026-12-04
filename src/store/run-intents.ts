@@ -154,8 +154,17 @@ export async function acquireRunLease(
   if (run.intent.status !== IntentStatus.pending) {
     return { kind: AcquireOutcomeKind.Finished };
   }
-  if (run.lease && !sameLease(run.lease, replace)) {
-    return { kind: AcquireOutcomeKind.Busy, lease: run.lease };
+  return claimRunLease(db, run, owner, replace);
+}
+
+export async function claimRunLease(
+  db: RunQueries,
+  { runId, lease }: RunRecord,
+  owner: RunOwner,
+  replace: RunLease | undefined,
+): Promise<Exclude<AcquireOutcome, { kind: typeof AcquireOutcomeKind.Finished }>> {
+  if (lease && !sameLease(lease, replace)) {
+    return { kind: AcquireOutcomeKind.Busy, lease };
   }
 
   const { generation } = await db.run.update({
