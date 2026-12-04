@@ -193,6 +193,14 @@ The trusted base consists of the controller binary, effective host policy, broke
 
 Qualification records identify the tested binary version and effective configuration. For the actual Codex reviewer profile, demonstrate an allowed candidate read, a denied write and a denied read of a synthetic credential outside its grants through its normal tools. Record an unsupported profile if it permits the credential read. Windows sandbox modes differ in read enforcement. For both Docker worker and check profiles, exercise child processes, permitted and protected mounts (including links), denied egress and credential isolation. Record a successful permitted edit or check as the control for its profile. Make protected mounts explicitly read-only, since a Docker bind mount is writable by default. [Codex Windows sandbox](https://developers.openai.com/codex/windows/) · [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#considerations-and-constraints)
 
+The check-profile qualification uses a fixed Node test fixture and temporary host inputs. It requires an absolute Docker executable, a local context and an installed image ID, with pulls disabled. On Windows with the qualified image already installed, rerun it with the following commands. The [task 0.3 record](tasks.md#0-qualify-the-runtime-and-the-trust-boundary) lists the observed controls and remaining worker qualification.
+
+```powershell
+$docker = (Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source
+$image = & $docker --context desktop-linux image inspect node:24.22.3-bookworm --format '{{.Id}}'
+node scripts/qualify-docker-check.ts $docker desktop-linux $image
+```
+
 ### Decision 4 — Model completion as a transaction over evidence
 
 #### Fence worker ownership during takeover
