@@ -9,6 +9,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
+    "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmitOnError": true
   },

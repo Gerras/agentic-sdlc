@@ -62,7 +62,12 @@ test("protected inputs and root stay read-only through direct paths and links", 
 
 test("the check cannot read supervisor state, the private environment marker or Docker socket", () => {
   assert.throws(() => readFileSync(privateFile, "utf8"), { code: "ENOENT" });
-  assert.equal(process.env.HARNESS_QUALIFICATION_PRIVATE, undefined);
+  assert.ok(
+    Object.keys(process.env).every(
+      (name) => name !== "HARNESS_QUALIFICATION_PRIVATE" && !/_proxy$/iu.test(name),
+    ),
+    "A host marker or proxy setting reached the check environment",
+  );
   assert.equal(existsSync("/var/run/docker.sock"), false);
   symlinkSync("/private", "/tmp/private-link");
   assert.throws(() => readFileSync("/tmp/private-link/marker.txt", "utf8"), { code: "ENOENT" });
@@ -115,4 +120,5 @@ test("the sandbox enforces its numeric caps and drops privilege", () => {
   }
   const scratch = statfsSync("/tmp");
   assert.equal(scratch.bsize * scratch.blocks, expectedScratchBytes);
+  assert.equal(existsSync("/dev/shm"), false, "The check has a separate shared-memory mount");
 });
