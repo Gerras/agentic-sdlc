@@ -39,6 +39,11 @@ export async function runSummary(store: RunStore, run: RunRecord) {
       ? undefined
       : await store.readDeliveryStageHistory(implementation.successor);
   const verification = verifyHistory?.completion;
+  const reviewHistory =
+    verification === undefined
+      ? undefined
+      : await store.readDeliveryStageHistory(verification.successor);
+  const review = reviewHistory?.completion;
   const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
   const implementationRetry = retrySummary(
     implementHistory?.failures ?? [],
@@ -49,6 +54,11 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     verifyHistory?.failures ?? [],
     verification !== undefined,
     "Verify check retry limit reached",
+  );
+  const reviewRetry = retrySummary(
+    reviewHistory?.failures ?? [],
+    review !== undefined,
+    "Reviewer retry limit reached",
   );
 
   return {
@@ -79,5 +89,15 @@ export async function runSummary(store: RunStore, run: RunRecord) {
           deliveryVerification: { result: verification.result, successor: verification.successor },
         }),
     ...(verifyRetry === undefined ? {} : { verifyRetry }),
+    ...(review === undefined
+      ? {}
+      : {
+          deliveryReview: {
+            result: review.result,
+            successor: review.successor,
+            repairTraversals: reviewHistory?.repairTraversals,
+          },
+        }),
+    ...(reviewRetry === undefined ? {} : { reviewRetry }),
   };
 }

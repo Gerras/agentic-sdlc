@@ -30,11 +30,7 @@ import {
   type StartOutcome,
   type StartRecord,
 } from "./run-record.js";
-import {
-  listStageFailures,
-  recordStageFailure,
-  type StageFailureStatus,
-} from "./run-stage-failures.js";
+import { recordStageFailure, type StageFailureStatus } from "./run-stage-failures.js";
 import {
   acquireStageLease,
   completeStage,
@@ -43,6 +39,7 @@ import {
 } from "./run-stage-lease.js";
 import {
   findStageCompletion,
+  readStageHistory,
   type StageCompletion,
   stageCheckpoints,
   successorCheckpoint,
@@ -232,15 +229,8 @@ export class RunStore {
     return this.database.write((db) => recordStageFailure(db, lease, status));
   }
 
-  /** Reads acceptance and observed failures for the requested delivery stage in one snapshot. */
+  /** Reads the stage receipt, observed failures and any spent repair allowance in one snapshot. */
   readDeliveryStageHistory(invocation: StageInvocation) {
-    const checkpoint =
-      invocation.nodeId === DeliveryNode.Plan
-        ? planCheckpoint
-        : successorCheckpoint(invocation.nodeId);
-    return this.database.read(async (db) => ({
-      completion: await findStageCompletion(db, checkpoint, invocation),
-      failures: await listStageFailures(db, invocation),
-    }));
+    return this.database.read((db) => readStageHistory(db, invocation));
   }
 }

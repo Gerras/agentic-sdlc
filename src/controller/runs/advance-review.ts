@@ -1,0 +1,92 @@
+import { createFixtureReviewer } from "../../adapters/fixture-reviewer.js";
+import type { ImplementEdit } from "../../adapters/implement-role.js";
+import { runReviewRoleAdapter } from "../../adapters/review-role.js";
+import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
+import { AcquireOutcomeKind, type RunRecord, type RunStore } from "../../store/run-store.js";
+import type { ReadyIntakeTask } from "../intake/tasks.js";
+import type { StageInvocation } from "../workflow/messages.js";
+import { maxFixtureFailures } from "./fixture-retry.js";
+import { digestRecord } from "./manifest-digest.js";
+import { ResumeTransition } from "./resume-transition.js";
+import {
+  prepareReviewCompletion,
+  type ReviewArtifacts,
+  sealedReviewInput,
+  verifyReviewCompletion,
+} from "./review-result.js";
+import { bindFixtureGrant } from "./run-policy.js";
+import { abandonedRunOwner, localRunOwner } from "./run-writer-lock.js";
+import { settleFixtureAttempt } from "./settle-fixture-attempt.js";
+
+/** Supplies the accepted inputs and their task scope after Verify's receipt passes validation. */
+type QueuedReview = {
+  readonly invocation: StageInvocation;
+  readonly edit: ImplementEdit;
+  readonly task: ReadyIntakeTask;
+  readonly artifacts: ReviewArtifacts;
+};
+
+/** Runs a queued fixture Review under current policy, stopping at its durable repair invocation. */
+export async function advanceReview(
+  store: RunStore,
+  run: RunRecord,
+  { invocation, edit, task, artifacts }: QueuedReview,
+  signal?: AbortSignal,
+): Promise<ResumeTransition> {
+  const review = sealedReviewInput(run, invocation, edit, artifacts);
+  const { completion: accepted } = await store.readDeliveryStageHistory(invocation);
+  if (accepted !== undefined) {
+    await verifyReviewCompletion(run, invocation, accepted, review, artifacts);
+    return ResumeTransition.Finished;
+  }
+
+  /** Reads the current task grant for both admission and acceptance. */
+  const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
+  const acquired = await store.acquireDeliverySuccessor(
+    invocation,
+    localRunOwner(),
+    abandonedRunOwner(run.lease),
+    readGrant,
+    maxFixtureFailures,
+  );
+  if (acquired.kind !== AcquireOutcomeKind.Acquired) {
+    return acquired.kind;
+  }
+  const { lease } = acquired;
+  return settleFixtureAttempt(
+    store,
+    lease,
+    {
+      /** Runs the reviewer on the sealed inputs and prepares a graph-bound repair. */
+      async invoke() {
+        const result = await runReviewRoleAdapter(
+          createFixtureReviewer(),
+          {
+            runId: run.runId,
+            attemptId: lease.attemptId,
+            generation: lease.generation,
+            inputDigest: digestRecord(review),
+            review,
+          },
+          signal,
+        );
+        if (result.kind !== RoleOutcomeKind.Succeeded) {
+          return result;
+        }
+        const completion = await prepareReviewCompletion(
+          run,
+          invocation,
+          review,
+          result.output,
+          artifacts,
+        );
+        return { kind: result.kind, completion };
+      },
+      /** Commits the findings and queues repair only while the claimed grant still applies. */
+      accept(completion) {
+        return store.completeDeliverySuccessor(lease, completion, readGrant);
+      },
+    },
+    signal,
+  );
+}

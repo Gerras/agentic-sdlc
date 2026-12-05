@@ -15,8 +15,8 @@ import {
   runCli,
   sha256,
 } from "./fixtures/run-implement.js";
+import { checkFlags } from "./fixtures/verify-cli-fault.js";
 
-const substitute = new URL("./fixtures/verify-check-loader.js", import.meta.url).href;
 const loseReply = new URL("./fixtures/stage-commit-fault.js", import.meta.url).href;
 
 /** Commits Implement and restores the pending Verify receipt from its normal CLI response. */
@@ -29,32 +29,6 @@ async function queueVerify(t: TestContext, key: string) {
   assert.equal(successor.message, "invoke");
   assert.equal(successor.nodeId, "verify");
   return { ...queued, verification: successor };
-}
-
-/** Allows the success/restart case to run against the qualified Docker engine on demand. */
-function checkFlags(forcedContext?: string) {
-  const live = forcedContext === undefined && process.env.SDLC_TEST_DOCKER_CLI;
-  return live
-    ? {
-        command: [
-          "resume",
-          "--docker-cli",
-          live,
-          "--docker-context",
-          process.env.SDLC_TEST_DOCKER_CONTEXT ?? "default",
-        ],
-        preload: [],
-      }
-    : {
-        command: [
-          "resume",
-          "--docker-cli",
-          process.execPath,
-          "--docker-context",
-          forcedContext ?? "fixture-pass",
-        ],
-        preload: ["--import", substitute],
-      };
 }
 
 /** Validates the Verify result and Review invocation returned by the CLI. */
@@ -80,7 +54,7 @@ test("a fresh CLI restores passing Verify evidence and one Review after the comm
   assert.equal(interrupted.stdout, "");
 
   const recovered = await resumeRun(fixture, started.runId);
-  assert.equal(recovered.transition, "finished");
+  assert.equal(recovered.transition, "committed");
   assert.equal(recovered.runId, started.runId);
   assert.equal(recovered.reportPath, started.reportPath);
   const { result, successor } = verificationReceipt(recovered.output);
@@ -93,7 +67,7 @@ test("a fresh CLI restores passing Verify evidence and one Review after the comm
     { ...verification.inputs, evidence: result.outputs.evidence },
   );
   const dispatches = deliveryEntryRows(fixture);
-  assert.equal(dispatches.length, 4);
+  assert.equal(dispatches.length, 5);
   assert.equal(dispatches.filter((row) => row.node_id === "review").length, 1);
 
   using database = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"), { readOnly: true });

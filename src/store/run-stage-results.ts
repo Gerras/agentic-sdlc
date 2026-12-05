@@ -15,6 +15,8 @@ import {
 } from "../controller/workflow/messages.js";
 import type { WorkflowDispatchIntent } from "../generated/prisma/client.js";
 import type { RunQueries } from "./run-connection.js";
+import { countRepairTraversals } from "./run-repair-traversals.js";
+import { listStageFailures } from "./run-stage-failures.js";
 
 /** A successful single-artifact stage result and the invocation it queues. */
 export interface StageCompletion {
@@ -54,6 +56,17 @@ export const stageCheckpoints = {
     nextLabel: "Review",
     carryInputs: [DeliveryPort.Requirements, DeliveryPort.Plan, DeliveryPort.Candidate],
   },
+  [DeliveryNode.Review]: {
+    node: DeliveryNode.Review,
+    label: "Review",
+    outcome: DeliveryOutcome.ChangesRequested,
+    artifactType: DeliveryArtifactType.Findings,
+    port: DeliveryPort.Findings,
+    successorPort: DeliveryPort.Feedback,
+    next: DeliveryNode.Implement,
+    nextLabel: "repair Implement",
+    carryInputs: [DeliveryPort.Requirements, DeliveryPort.Plan, DeliveryPort.Candidate],
+  },
 } as const;
 
 /** Persists the stage's declared artifact, outcome and successor identity. */
@@ -61,7 +74,11 @@ export type StageCheckpoint = (typeof stageCheckpoints)[keyof typeof stageCheckp
 
 /** Resolves the checkpoint for a stage reached through an accepted predecessor. */
 export function successorCheckpoint(nodeId: string) {
-  if (nodeId !== DeliveryNode.Implement && nodeId !== DeliveryNode.Verify) {
+  if (
+    nodeId !== DeliveryNode.Implement &&
+    nodeId !== DeliveryNode.Verify &&
+    nodeId !== DeliveryNode.Review
+  ) {
     throw new Error("Unsupported delivery successor checkpoint");
   }
   return stageCheckpoints[nodeId];
@@ -90,12 +107,14 @@ export function checkedCompletion(
       `Invalid ${checkpoint.label} result or artifact for attempt "${invocation.attemptId}"`,
     );
   }
+  const successorPort =
+    checkpoint.node === DeliveryNode.Review ? checkpoint.successorPort : checkpoint.port;
   if (
     successor.message !== StageMessageKind.Invoke ||
     successor.runId !== result.runId ||
     successor.nodeId !== checkpoint.next ||
     successor.attemptId === result.attemptId ||
-    !isDeepStrictEqual(successor.inputs[checkpoint.port], artifactRef) ||
+    !isDeepStrictEqual(successor.inputs[successorPort], artifactRef) ||
     checkpoint.carryInputs.some(
       (port) =>
         invocation.inputs[port] === undefined ||
@@ -168,6 +187,19 @@ export async function findStageCompletion(
     throw new Error(`Stored ${checkpoint.label} artifact does not match its ledger digest`);
   }
   return completion;
+}
+
+/** Reads the requested checkpoint, retry history and committed repair charges in one snapshot. */
+export async function readStageHistory(db: RunQueries, invocation: StageInvocation) {
+  const { nodeId, runId } = invocation;
+  const checkpoint =
+    nodeId === DeliveryNode.Plan ? stageCheckpoints[nodeId] : successorCheckpoint(nodeId);
+  return {
+    completion: await findStageCompletion(db, checkpoint, invocation),
+    failures: await listStageFailures(db, invocation),
+    repairTraversals:
+      nodeId === DeliveryNode.Review ? await countRepairTraversals(db, runId) : undefined,
+  };
 }
 
 /** Inserts an accepted stage receipt atomically under the caller's writer transaction. */

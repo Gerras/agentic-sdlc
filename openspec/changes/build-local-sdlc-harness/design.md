@@ -209,7 +209,11 @@ The first CLI Verify route runs the built-in `unit` check for candidate A of the
 
 Before starting the check, Verify inspects the daemon's retained CPU, memory, swap, PID and scratch limits. A daemon that discarded a limit is unavailable. Verify keeps the container until it can compare the attached CLI's exit with the daemon's observed exit and confirm the Node TAP summary is complete. Only an observed nonpassing check spends the fixture allowance. A refused start or an unconfirmed exit releases the lease with the allowance intact.
 
-A passing result and exactly one Review invocation commit together in the stage ledger. Restart validates the recorded `check-evidence@1` definition and runner metadata, artifact digest, sealed inputs and successor without using the installed runner's current definition. Review execution and richer failed-check evidence belong to later checkpoints.
+A passing result and exactly one Review invocation commit together in the stage ledger. Restart validates the recorded `check-evidence@1` definition and runner metadata, artifact digest, sealed inputs and successor without using the installed runner's current definition.
+
+The next resume runs the deterministic reviewer on the sealed edit and scenarios with the accepted Plan and Verify evidence identities. The controller checks the task grant when claiming Review and again in the acceptance transaction. The `review-findings@1` artifact keeps the typed supporting observation with the finding. The repair dispatch resolves that attachment under the originating Review attempt and checks its digest, scenario and candidate against the selected inputs.
+
+The Prisma writer transaction commits the Review result and its unique repair successor together. For the fixture's single active repair loop, each committed Review-to-Implement receipt spends one traversal against the pinned limit. Resume verifies the saved handoff and exposes the pending repair through the CLI, where subsequent resumes stop at this checkpoint. Repair execution, the loop's exhaustion route and richer failed-check evidence are later checkpoints.
 
 Verify publishes a private staging owner record beside the ledger before writing any check inputs. It publishes a separate socket record immediately before asking Docker to create the container. Both records become visible only after their full contents have been written, and a previous unpublished temporary can be reclaimed. A failed lookup on a fresh attempt leaves no socket claim, so a later resume can select a healthy local context. After create could have been issued, recovery under the writer lock reconciles the matching container on the recorded socket before replacing its old bind sources. Foreign ownership and a different claimed socket leave staging intact. Docker's CSV mount arguments preserve commas in the absolute ledger path while keeping both binds read-only. [Docker CLI mount parser](https://github.com/docker/cli/blob/v29.4.1/opts/mount.go#L24-L49)
 
@@ -392,7 +396,7 @@ For example, this review result returns one findings artifact. The digest illust
 }
 ```
 
-The repair invocation below reuses the exact findings reference. Its other inputs come from the accepted plan and the sealed candidate that review examined. The broker resolves the full artifacts when the implementation stage reads its inputs.
+The repair invocation below reuses the exact findings reference. It also carries the sealed requirements, accepted plan and reviewed candidate. The broker resolves the full artifacts when the implementation stage reads its inputs.
 
 ```json
 {
@@ -402,6 +406,10 @@ The repair invocation below reuses the exact findings reference. Its other input
   "nodeId": "implement",
   "attemptId": "implement-2",
   "inputs": {
+    "requirements": {
+      "type": "requirements@1",
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    },
     "plan": {
       "type": "plan@1",
       "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"

@@ -17,7 +17,7 @@ import { ResumeTransition } from "./resume-transition.js";
 import { abandonedRunOwner, localRunOwner, lockRunWriter } from "./run-writer-lock.js";
 import { settleFixtureAttempt } from "./settle-fixture-attempt.js";
 
-/** Revalidates the queued receipt and advances one qualified delivery stage under the run lock. */
+/** Restores accepted delivery receipts and advances at most one queued stage under the run lock. */
 export async function advanceDelivery(
   store: RunStore,
   observed: RunRecord,

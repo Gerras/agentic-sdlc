@@ -12,6 +12,7 @@ import {
   type StageCompletion,
 } from "../../store/run-store.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { advanceReview } from "./advance-review.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { digestRecord } from "./manifest-digest.js";
 import { ResumeTransition } from "./resume-transition.js";
@@ -28,7 +29,7 @@ type VerifyInput = {
   readonly planBytes: Uint8Array;
 };
 
-/** Runs the queued fixture check with a current grant and accepts one bound Review successor. */
+/** Advances a queued fixture check, or restores its receipt and advances Review. */
 export async function advanceVerify(
   store: RunStore,
   run: RunRecord,
@@ -41,7 +42,17 @@ export async function advanceVerify(
   const { completion: accepted } = await store.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
     await verifyCheckCompletion(run, invocation, accepted, planBytes, candidateBytes);
-    return ResumeTransition.Finished;
+    return advanceReview(
+      store,
+      run,
+      {
+        invocation: accepted.successor,
+        edit,
+        task,
+        artifacts: { planBytes, candidateBytes, checkBytes: accepted.artifactBytes },
+      },
+      signal,
+    );
   }
   if (target === undefined) {
     return ResumeTransition.Finished;
