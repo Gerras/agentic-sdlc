@@ -163,9 +163,11 @@ The workflow author declares each placement's question, available outcomes, sour
 
 A workflow author can place the same gate wherever a decision is needed and the graph can supply its request and evidence. For example, a workflow that defines a Merge step can wire `Review → HITL gate → Merge`.
 
+**Operator feedback.** The operator can submit free-text feedback alongside any choice. Store the optional `feedback` field in the same immutable `operator-decision@1` artifact as the outcome. On a route that requests another pass, bind the gate's `decision` output to a declared input on the returning node. Intake requires that binding on re-entry, even if first entry needs no decision. On its next attempt the node reads the operator's words alongside the plan or candidate being revised. For a model-backed node the adapter includes both in that attempt's context. The text guides the work within the existing scope and grants. A terminal choice retains the feedback in the decision record.
+
 | Placement | What the operator sees | Example routing |
 | --- | --- | --- |
-| After Plan | Whether to implement this plan, its digest, requirements revision and task scope | `approved` releases that plan to Implement. `declined` stops this path. |
+| After Plan | Whether to implement this plan, its digest, requirements revision and task scope | `approved` releases the plan to Implement. `replan_requested` sends the reviewed plan and the operator's feedback back to Plan. `declined` stops this path. |
 | Repair allowance spent | Whether to replan for B's outstanding finding, with B's digest, Verify evidence and the attempts on A and B | `replan_requested` takes the enclosing loop's back edge to Plan if both budgets and current policy allow it. `declined` records a stop with the finding open. |
 | Before Accept | Whether to submit this candidate and its existing check evidence and Review approval to Accept | `approved` releases the named submission to Accept, which evaluates its own evidence requirements. |
 | Before Merge | “Approve merging commit `abc123` into `main`?” with the diff, check results and Review decision for that commit | `approved` lets Merge proceed for that commit and target under repository policy and the applicable grant. `declined` stops the merge. A different candidate or target needs a fresh decision. |

@@ -67,7 +67,7 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 ### Requirement: A human-in-the-loop gate resolves one scoped request
 
-The HITL gate SHALL take a versioned request and evidence and return a versioned decision. Before waiting, the controller SHALL persist one request per run and gate invocation with the action, scope, subject revision or candidate, choices, evidence and prior attempts. Only an operator response to that current request may resolve it. The controller SHALL persist the typed outcome and route it under the pinned graph, current policy and remaining budgets.
+The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with the action, scope, revision or candidate, choices, evidence and prior attempts. Only the operator may resolve a current request. The controller SHALL persist the outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
 
 #### Scenario: An operator resumes a pending decision after a restart
 
@@ -78,5 +78,5 @@ The HITL gate SHALL take a versioned request and evidence and return a versioned
 
 #### Scenario: Conflicting and stale gate responses preserve the accepted decision
 
-- **WHEN** a decline arrives for an already approved request, or an operator submits the old approval for a new invocation or a superseded revision
-- **THEN** the controller rejects the conflict or stale response, preserves the accepted decision and its sole continuation, and leaves any newer request awaiting its own response
+- **WHEN** a reply changes the accepted outcome or its feedback for the same request, or an operator submits the old approval for a new invocation or a superseded revision
+- **THEN** the controller rejects the conflict or stale response, preserves the original outcome, feedback and sole continuation, and leaves any newer request awaiting its own response

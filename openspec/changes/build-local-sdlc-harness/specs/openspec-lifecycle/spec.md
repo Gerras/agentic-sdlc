@@ -134,6 +134,16 @@ Before any dispatch, intake SHALL validate every supported entry and outcome pat
 - **WHEN** a gate placement lacks a source for its scoped request or cites Review evidence available only on another path, or two sources can supply the same required port
 - **THEN** intake rejects that graph before dispatch and identifies the placement, incoming path and missing, incompatible or ambiguous binding
 
+### Requirement: Operator feedback reaches the node revising the work
+
+The gate SHALL accept optional written feedback with any outcome. On a route that returns work for another pass, the controller SHALL bind the accepted decision and the work to revise to the target node's next invocation. That node SHALL consume the supplied feedback as input to its next attempt.
+
+#### Scenario: Plan uses the operator's feedback on its next attempt
+
+- **WHEN** the operator returns a plan for rework with the feedback “Give the missing-value check its own task” and the run restarts after the permitted replan commits but before dispatch
+- **THEN** the next Plan attempt receives the reviewed plan and that exact feedback from the committed decision, and replaying the response leaves one attempt and one replan charge
+- **AND** the planner produces a revised plan with a separate task for the missing-value check
+
 ### Requirement: Feedback creates bounded, recoverable attempts
 
 The controller SHALL follow the pinned graph's declared outcome routes under current policy. Each committed repair or replan back edge SHALL charge its finite loop allowance and the run-wide budget once and create a distinct attempt with the original work references and causal evidence. Recovery and duplicate, stale or conflicting results SHALL preserve that charge and successor. Exhausting either budget SHALL commit the declared escalation or stop with the finding, evidence and attempt history.
