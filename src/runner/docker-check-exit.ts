@@ -12,8 +12,13 @@ const dockerUnsetTime = "0001-01-01T00:00:00Z";
 const completedTap =
   /(?:^|\r?\n)# tests \d+\r?\n# suites \d+\r?\n# pass \d+\r?\n# fail \d+\r?\n# cancelled \d+\r?\n# skipped \d+\r?\n# todo \d+\r?\n# duration_ms \d+(?:\.\d+)?\r?\n?$/u;
 
-/** Counts a pass or failure only when Docker confirms an exited container and TAP completed. */
-export function observedCheckPass(docker: DockerCommand, id: string, reply: AttachedCheck) {
+/** Requires a confirmed Docker exit and the named fixture's complete, passing test count. */
+export function observedCheckPass(
+  docker: DockerCommand,
+  id: string,
+  reply: AttachedCheck,
+  tests: number,
+) {
   const state: unknown = JSON.parse(
     dockerMetadata(
       docker(["container", "inspect", "--format", "{{json .State}}", id]),
@@ -33,5 +38,5 @@ export function observedCheckPass(docker: DockerCommand, id: string, reply: Atta
   ) {
     throw new QualificationError("Docker did not establish a completed Verify check");
   }
-  return reply.exitCode === 0 && observedFixturePass(reply.stdout);
+  return reply.exitCode === 0 && observedFixturePass(reply.stdout, tests);
 }

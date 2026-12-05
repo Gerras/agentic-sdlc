@@ -39,6 +39,7 @@ export function sealedReviewInput(
   invocation: StageInvocation,
   edit: ImplementEdit,
   { planBytes, candidateBytes, checkBytes }: ReviewArtifacts,
+  repaired: boolean,
 ): ReviewInput {
   const { requirements, scenarios } = readRunStageInputs(run);
   const plan = { type: DeliveryArtifactType.Plan, digest: digestBytes(planBytes) };
@@ -59,6 +60,7 @@ export function sealedReviewInput(
     requirementsDigest: requirements.ref.digest,
     planDigest: plan.digest,
     checkEvidenceDigest: evidence.digest,
+    repaired,
     scenarios,
   };
 }

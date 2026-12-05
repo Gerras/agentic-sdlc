@@ -1,11 +1,16 @@
 import { dirname } from "node:path";
-import { fixtureExportCandidate } from "../../adapters/fixture-implementer.js";
+import { fixtureExportCandidate, fixtureExportRepair } from "../../adapters/fixture-implementer.js";
 import type { ImplementEdit } from "../../adapters/implement-role.js";
 import type { PlanArtifact } from "../../adapters/plan-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { QualificationError } from "../../runner/docker-check-command.js";
 import { runFixtureCheck } from "../../runner/docker-fixture-check.js";
-import { type FixtureCheckTarget, fixtureCheckId } from "../../runner/fixture-check.js";
+import {
+  type FixtureCheckTarget,
+  fixtureCheckId,
+  preReviewCheck,
+  repairedCandidateCheck,
+} from "../../runner/fixture-check.js";
 import {
   AcquireOutcomeKind,
   type RunRecord,
@@ -13,6 +18,7 @@ import {
   type StageCompletion,
 } from "../../store/run-store.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { PolicyStage } from "../policy/routing.js";
 import { advanceReview } from "./advance-review.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { digestRecord } from "./manifest-digest.js";
@@ -29,22 +35,31 @@ type VerifyInput = {
   readonly task: ReadyIntakeTask;
   readonly plan: PlanArtifact;
   readonly planBytes: Uint8Array;
+  readonly repaired?: true;
 };
 
-/** Advances a queued fixture check, or restores its receipt and advances Review. */
+/** Advances Verify and Review from durable receipts, using fresh checks for the repaired candidate. */
 export async function advanceVerify(
   store: RunStore,
   run: RunRecord,
-  { saved, edit, task, plan, planBytes }: VerifyInput,
+  { saved, edit, task, plan, planBytes, repaired }: VerifyInput,
   signal?: AbortSignal,
   target?: FixtureCheckTarget,
 ): Promise<ResumeTransition> {
   const invocation = saved.successor;
   const { artifactBytes: candidateBytes } = saved;
+  const check = repaired ? repairedCandidateCheck : preReviewCheck;
   const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
-    await verifyCheckCompletion(run, invocation, accepted, planBytes, candidateBytes);
-    return advanceReview(
+    await verifyCheckCompletion(
+      run,
+      invocation,
+      accepted,
+      planBytes,
+      candidateBytes,
+      repaired ? check.tests : undefined,
+    );
+    const outcome = await advanceReview(
       store,
       run,
       {
@@ -52,23 +67,35 @@ export async function advanceVerify(
         edit,
         task,
         plan,
+        repaired: repaired === true,
         artifacts: { planBytes, candidateBytes, checkBytes: accepted.artifactBytes },
       },
       signal,
+    );
+    if (typeof outcome === "string") {
+      return outcome;
+    }
+    return advanceVerify(
+      store,
+      run,
+      { ...outcome, task, plan, planBytes, repaired: true },
+      signal,
+      target,
     );
   }
   if (target === undefined) {
     return ResumeTransition.Finished;
   }
+  const expectedSource = repaired ? fixtureExportRepair : fixtureExportCandidate;
   if (
-    edit.contents !== fixtureExportCandidate ||
+    edit.contents !== expectedSource ||
     task.checks.length !== 1 ||
     task.checks[0] !== fixtureCheckId
   ) {
     return ResumeTransition.Blocked;
   }
   /** Takes the current policy snapshot for both claim and commit. */
-  const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
+  const readGrant = (current: RunRecord) => bindFixtureGrant(current, task, PolicyStage.Verify);
   const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
@@ -92,7 +119,7 @@ export async function advanceVerify(
           attemptId: invocation.attemptId,
         }).slice("sha256:".length);
         const staging = { directory: dirname(store.databasePath), key, ledgerId: store.ledgerId };
-        const passed = await runFixtureCheck(target, staging, edit.contents, signal).catch(
+        const passed = await runFixtureCheck(target, staging, edit.contents, check, signal).catch(
           (error: unknown) => {
             if (error instanceof QualificationError) {
               throw error;
@@ -108,6 +135,7 @@ export async function advanceVerify(
           invocation,
           planBytes,
           candidateBytes,
+          check,
           {
             policyDigest: lease.grantDigest,
             startedAt,

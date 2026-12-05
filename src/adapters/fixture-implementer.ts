@@ -10,6 +10,10 @@ export const fixtureBlankScenarioId = "export#Write%20blank/Missing%20quantity";
 const missingValueReturn = "return String(quantity ?? 0);";
 const blankPreservingReturn = 'return quantity === undefined ? "" : String(quantity);';
 export const fixtureExportCandidate = fixtureExportBase.replace('return "";', missingValueReturn);
+export const fixtureExportRepair = fixtureExportCandidate.replace(
+  missingValueReturn,
+  blankPreservingReturn,
+);
 
 /** Identifies the sealed zero and missing-value requirements for the built-in export fixture. */
 export function matchesExportFixture(scenarios: readonly Readonly<EffectiveScenario>[]): boolean {

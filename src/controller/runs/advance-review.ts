@@ -4,7 +4,12 @@ import type { ImplementEdit } from "../../adapters/implement-role.js";
 import type { PlanArtifact } from "../../adapters/plan-role.js";
 import { runReviewRoleAdapter } from "../../adapters/review-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
-import { AcquireOutcomeKind, type RunRecord, type RunStore } from "../../store/run-store.js";
+import {
+  AcquireOutcomeKind,
+  type RunRecord,
+  type RunStore,
+  type StageCompletion,
+} from "../../store/run-store.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
 import { PolicyStage } from "../policy/routing.js";
 import { DeliveryOutcome } from "../workflow/delivery-contracts.js";
@@ -13,6 +18,7 @@ import { maxFixtureFailures } from "./fixture-retry.js";
 import { verifyImplementCompletion } from "./implement-result.js";
 import { digestRecord } from "./manifest-digest.js";
 import { ResumeTransition } from "./resume-transition.js";
+import { prepareReviewApproval, verifyReviewApproval } from "./review-approval.js";
 import {
   prepareReviewCompletion,
   type ReviewArtifacts,
@@ -31,25 +37,35 @@ type QueuedReview = {
   readonly task: ReadyIntakeTask;
   readonly plan: PlanArtifact;
   readonly artifacts: ReviewArtifacts;
+  readonly repaired: boolean;
 };
 
-/** Runs a policy-selected Review or resumes its accepted repair from sealed inputs. */
+/** Supplies the restored repair candidate to its own Verify attempt. */
+type RepairedCandidate = { readonly saved: StageCompletion; readonly edit: ImplementEdit };
+
+/** Runs Review, advances its pending repair, or restores a repaired candidate for fresh Verify. */
 export async function advanceReview(
   store: RunStore,
   run: RunRecord,
-  { invocation, edit, task, plan, artifacts }: QueuedReview,
+  { invocation, edit, task, plan, artifacts, repaired }: QueuedReview,
   signal?: AbortSignal,
-): Promise<ResumeTransition> {
-  const review = sealedReviewInput(run, invocation, edit, artifacts);
+): Promise<ResumeTransition | RepairedCandidate> {
+  const review = sealedReviewInput(run, invocation, edit, artifacts, repaired);
   const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
+    if (accepted.result.outcome === DeliveryOutcome.Approved) {
+      await verifyReviewApproval(run, invocation, accepted, review, artifacts);
+      return ResumeTransition.Finished;
+    }
     const feedback = await verifyReviewCompletion(run, invocation, accepted, review, artifacts);
     const repair = accepted.successor;
     const { planBytes } = artifacts;
     const { completion } = await store.stages.readDeliveryStageHistory(repair);
     if (completion !== undefined) {
-      await verifyImplementCompletion(run, repair, completion, planBytes);
-      return ResumeTransition.Finished;
+      return {
+        saved: completion,
+        edit: await verifyImplementCompletion(run, repair, completion, planBytes),
+      };
     }
     return runQueuedImplement(
       store,
@@ -82,7 +98,7 @@ export async function advanceReview(
     store,
     lease,
     {
-      /** Runs the reviewer on the sealed inputs and prepares a graph-bound repair. */
+      /** Runs the reviewer on the sealed inputs and prepares the selected successor. */
       async invoke() {
         const result = await runReviewRoleAdapter(
           createFixtureReviewer(),
@@ -101,16 +117,13 @@ export async function advanceReview(
         if (result.output.outcome === DeliveryOutcome.Blocked) {
           return { kind: ResumeTransition.Blocked };
         }
-        const completion = await prepareReviewCompletion(
-          run,
-          invocation,
-          review,
-          result.output,
-          artifacts,
-        );
+        const completion =
+          result.output.outcome === DeliveryOutcome.Approved
+            ? await prepareReviewApproval(run, invocation, review, result.output, artifacts)
+            : await prepareReviewCompletion(run, invocation, review, result.output, artifacts);
         return { kind: result.kind, completion };
       },
-      /** Commits the findings and queues repair only while the claimed grant still applies. */
+      /** Commits the assessment and its successor while the claimed Review grant still applies. */
       accept(completion) {
         return store.stages.completeDeliverySuccessor(lease, completion, readGrant);
       },

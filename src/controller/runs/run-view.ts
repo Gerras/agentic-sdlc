@@ -1,4 +1,5 @@
 import { IntentStatus, type RunRecord, type RunStore } from "../../store/run-store.js";
+import { DeliveryOutcome } from "../workflow/delivery-contracts.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { reportPath } from "./reports.js";
 import { runPolicyStatus } from "./run-policy.js";
@@ -45,10 +46,20 @@ export async function runSummary(store: RunStore, run: RunRecord) {
       : await store.stages.readDeliveryStageHistory(verification.successor);
   const review = reviewHistory?.completion;
   const repairHistory =
-    review === undefined
+    review?.result.outcome !== DeliveryOutcome.ChangesRequested
       ? undefined
       : await store.stages.readDeliveryStageHistory(review.successor);
   const repair = repairHistory?.completion;
+  const repairVerifyHistory =
+    repair === undefined
+      ? undefined
+      : await store.stages.readDeliveryStageHistory(repair.successor);
+  const repairVerification = repairVerifyHistory?.completion;
+  const repairReviewHistory =
+    repairVerification === undefined
+      ? undefined
+      : await store.stages.readDeliveryStageHistory(repairVerification.successor);
+  const repairReview = repairReviewHistory?.completion;
   const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
   const implementationRetry = retrySummary(
     implementHistory?.failures ?? [],
@@ -69,6 +80,16 @@ export async function runSummary(store: RunStore, run: RunRecord) {
     repairHistory?.failures ?? [],
     repair !== undefined,
     "Repair retry limit reached",
+  );
+  const repairVerifyRetry = retrySummary(
+    repairVerifyHistory?.failures ?? [],
+    repairVerification !== undefined,
+    "Repaired candidate Verify check retry limit reached",
+  );
+  const repairReviewRetry = retrySummary(
+    repairReviewHistory?.failures ?? [],
+    repairReview !== undefined,
+    "Repaired candidate reviewer retry limit reached",
   );
 
   return {
@@ -113,5 +134,20 @@ export async function runSummary(store: RunStore, run: RunRecord) {
       ? {}
       : { deliveryRepair: { result: repair.result, successor: repair.successor } }),
     ...(repairRetry === undefined ? {} : { repairRetry }),
+    ...(repairVerification === undefined
+      ? {}
+      : {
+          deliveryRepairVerification: {
+            result: repairVerification.result,
+            successor: repairVerification.successor,
+          },
+        }),
+    ...(repairVerifyRetry === undefined ? {} : { repairVerifyRetry }),
+    ...(repairReview === undefined
+      ? {}
+      : {
+          deliveryRepairReview: { result: repairReview.result, successor: repairReview.successor },
+        }),
+    ...(repairReviewRetry === undefined ? {} : { repairReviewRetry }),
   };
 }

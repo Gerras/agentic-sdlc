@@ -23,15 +23,14 @@ import {
   openCheckStaging,
 } from "./docker-check-staging.js";
 import {
+  type FixtureCheck,
   type FixtureCheckTarget,
   fixtureCheckEngine,
-  fixtureCheckFile,
   fixtureCheckImage,
-  fixtureCheckSource,
 } from "./fixture-check.js";
 
 /** Projects only the accepted source and supervisor-owned check into the two read-only binds. */
-function prepareCheck(root: string, source: string) {
+function prepareCheck(root: string, source: string, check: FixtureCheck) {
   const candidate = join(root, "candidate");
   const checks = join(root, "checks");
   for (const path of [candidate, join(candidate, "src"), checks]) {
@@ -40,7 +39,7 @@ function prepareCheck(root: string, source: string) {
   }
   const files = [
     { path: join(candidate, fixtureExportPath), contents: source },
-    { path: join(checks, fixtureCheckFile), contents: fixtureCheckSource },
+    { path: join(checks, check.file), contents: check.source },
   ];
   for (const { path, contents } of files) {
     writeFileSync(path, contents);
@@ -49,11 +48,12 @@ function prepareCheck(root: string, source: string) {
   return { candidate, checks };
 }
 
-/** Reconciles an interrupted check and tests the staged source under the caller's writer lock. */
+/** Reconciles an interrupted check and runs the selected script under the caller's writer lock. */
 export async function runFixtureCheck(
   target: FixtureCheckTarget,
   staging: FixtureCheckStaging,
   source: string,
+  check: FixtureCheck,
   signal?: AbortSignal,
 ): Promise<boolean> {
   if (signal?.aborted) {
@@ -92,23 +92,17 @@ export async function runFixtureCheck(
       throw new QualificationError("The Docker check engine differs from the qualified profile");
     }
     staged.resetInputs();
-    const { candidate, checks } = prepareCheck(staged.root, source);
-    const args = checkArguments(
-      fixtureCheckImage,
-      name,
-      key,
-      candidate,
-      checks,
-      fixtureCheckFile,
-      false,
-    );
+    const { candidate, checks } = prepareCheck(staged.root, source, check);
+    const args = checkArguments(fixtureCheckImage, name, key, candidate, checks, check.file, false);
     staged.claimContainer();
     needsReconciliation = true;
     const id = dockerMetadata(docker(args), "create the check container");
     assert.match(id, containerIdPattern);
     inspectProfile(docker, id);
     const reply = await attach(id, checkTimeoutMs, signal);
-    return reply !== undefined && !signal?.aborted && observedCheckPass(docker, id, reply);
+    return (
+      reply !== undefined && !signal?.aborted && observedCheckPass(docker, id, reply, check.tests)
+    );
   } finally {
     // Leave the claim and inputs recoverable if Docker cannot confirm container removal.
     if (needsReconciliation) {

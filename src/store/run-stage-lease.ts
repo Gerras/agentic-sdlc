@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { DeliveryNode } from "../controller/workflow/delivery-contracts.js";
+import { DeliveryNode, DeliveryOutcome } from "../controller/workflow/delivery-contracts.js";
 import type { StageInvocation } from "../controller/workflow/messages.js";
 import type { RunQueries } from "./run-connection.js";
 import { claimRunLease, findEntryDispatch, releaseRunLease } from "./run-intents.js";
@@ -15,6 +15,7 @@ import {
 import { canQueueRepair } from "./run-repair-traversals.js";
 import {
   checkedCompletion,
+  resultCheckpoint,
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
@@ -122,7 +123,8 @@ export async function completeStage(
     await db.run.findUniqueOrThrow({ where: { runId }, include: includeRunDetails }),
   );
   const invocation = await requireStageInvocation(db, run, checkpoint, attemptId);
-  const checked = checkedCompletion(checkpoint, invocation, submitted);
+  const selected = resultCheckpoint(checkpoint, submitted.result.outcome);
+  const checked = checkedCompletion(selected, invocation, submitted);
   const saved = await findStageCompletion(db, checkpoint, invocation);
   if (saved !== undefined) {
     const { digest: _digest, ...completion } = checked;
@@ -138,10 +140,14 @@ export async function completeStage(
   if (grantDigest === undefined || grantDigest !== lease.grantDigest) {
     return StageCompletionKind.Blocked;
   }
-  if (checkpoint.node === DeliveryNode.Review && !(await canQueueRepair(db, run))) {
+  if (
+    selected.node === DeliveryNode.Review &&
+    selected.outcome === DeliveryOutcome.ChangesRequested &&
+    !(await canQueueRepair(db, run))
+  ) {
     return StageCompletionKind.Blocked;
   }
 
-  await insertStageCompletion(db, checkpoint, checked);
+  await insertStageCompletion(db, selected, checked);
   return StageCompletionKind.Accepted;
 }

@@ -1,11 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  type FixtureCheck,
   fixtureCheckEngine,
-  fixtureCheckFile,
   fixtureCheckId,
   fixtureCheckImage,
-  fixtureCheckPass,
-  fixtureCheckSource,
 } from "../../runner/fixture-check.js";
 import type { RunRecord, StageCompletion } from "../../store/run-store.js";
 import { isRecord } from "../intake/openspec.js";
@@ -55,19 +53,23 @@ export function prepareVerifyCompletion(
   invocation: StageInvocation,
   planBytes: Uint8Array,
   candidateBytes: Uint8Array,
+  check: FixtureCheck,
   observation: CheckObservation,
 ): Promise<StageCompletion> {
   const { candidate, plan, requirements } = verifyBindings(invocation);
   const artifactBytes = Buffer.from(
     JSON.stringify({
       check: fixtureCheckId,
-      definition: { file: fixtureCheckFile, digest: digestBytes(fixtureCheckSource) },
+      definition: { file: check.file, digest: digestBytes(check.source) },
       runner: { engine: fixtureCheckEngine, image: fixtureCheckImage },
       candidateDigest: candidate.digest,
       planDigest: plan.digest,
       requirementsDigest: requirements.digest,
       ...observation,
-      ...fixtureCheckPass,
+      exitCode: 0,
+      tests: check.tests,
+      passed: check.tests,
+      skipped: 0,
     }),
   );
   return evidenceHandoff(run, invocation, planBytes, candidateBytes, artifactBytes);
@@ -117,7 +119,11 @@ function recordedDigest(value: unknown): value is string {
 }
 
 /** Validates the historical check-evidence@1 format without using today's runner definition. */
-function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
+function validateRecordedEvidence(
+  value: unknown,
+  invocation: StageInvocation,
+  requiredTests?: number,
+) {
   const { candidate, plan, requirements } = verifyBindings(invocation);
   if (
     !isRecord(value) ||
@@ -143,6 +149,7 @@ function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
     typeof value.tests !== "number" ||
     !Number.isSafeInteger(value.tests) ||
     value.tests <= 0 ||
+    (requiredTests !== undefined && value.tests !== requiredTests) ||
     value.passed !== value.tests ||
     value.skipped !== 0
   ) {
@@ -150,16 +157,17 @@ function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
   }
 }
 
-/** Verifies a saved check and Review handoff without rerunning Docker or rebinding policy history. */
+/** Verifies a saved check and Review handoff, requiring both passing tests for a repaired candidate. */
 export async function verifyCheckCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   saved: StageCompletion,
   planBytes: Uint8Array,
   candidateBytes: Uint8Array,
+  requiredTests?: number,
 ): Promise<void> {
   const value: unknown = JSON.parse(Buffer.from(saved.artifactBytes).toString("utf8"));
-  validateRecordedEvidence(value, invocation);
+  validateRecordedEvidence(value, invocation, requiredTests);
   const expected = await evidenceHandoff(
     run,
     invocation,

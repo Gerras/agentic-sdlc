@@ -65,8 +65,34 @@ export const stageCheckpoints = {
   },
 } as const;
 
-/** Persists the stage's declared artifact, outcome and successor identity. */
-export type StageCheckpoint = (typeof stageCheckpoints)[keyof typeof stageCheckpoints];
+const reviewApprovalCheckpoint = {
+  node: DeliveryNode.Review,
+  label: "Review",
+  outcome: DeliveryOutcome.Approved,
+  artifactType: DeliveryArtifactType.Approval,
+  port: DeliveryPort.Approval,
+  successorPort: DeliveryPort.Approval,
+  next: DeliveryNode.Accept,
+  nextLabel: "Accept",
+  carryInputs: [
+    DeliveryPort.Requirements,
+    DeliveryPort.Plan,
+    DeliveryPort.Candidate,
+    DeliveryPort.Evidence,
+  ],
+} as const;
+
+/** Defines a stage outcome's required result and successor bindings. */
+export type StageCheckpoint =
+  | (typeof stageCheckpoints)[keyof typeof stageCheckpoints]
+  | typeof reviewApprovalCheckpoint;
+
+/** Chooses the approved Review checkpoint when the submitted or saved outcome is approval. */
+export function resultCheckpoint(checkpoint: StageCheckpoint, outcome: string): StageCheckpoint {
+  return checkpoint.node === DeliveryNode.Review && outcome === DeliveryOutcome.Approved
+    ? reviewApprovalCheckpoint
+    : checkpoint;
+}
 
 /** Resolves the checkpoint for a stage reached through an accepted predecessor. */
 export function successorCheckpoint(nodeId: string) {
