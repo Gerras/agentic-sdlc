@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { isAbsolute } from "node:path";
-import { type DockerCommand, dockerMetadata, QualificationError } from "./docker-check-command.ts";
+import {
+  type DockerCommand,
+  dockerMetadata,
+  dockerRecord,
+  QualificationError,
+} from "./docker-check-command.ts";
 
 export const checkTimeoutMs = 30_000;
 const memoryLimitBytes = 256 * 1024 * 1024;
 const scratchLimitBytes = 16 * 1024 * 1024;
 const processLimit = 48;
+const cpuLimit = 1;
+const nanocpusPerCpu = 1_000_000_000;
+const scratchOptions = `rw,noexec,nosuid,nodev,size=${scratchLimitBytes},mode=1777`;
 const environment = [
   "NODE_VERSION=24.22.3",
   "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -24,7 +32,7 @@ function bind(source: string, destination: string) {
   return `type=bind,source=${source},target=${destination},readonly`;
 }
 
-/** Starts from an immutable image with only the fixture binds and bounded writable scratch. */
+/** Builds the bounded container definition, retaining the container when Verify needs its exit state. */
 export function checkArguments(
   image: string,
   name: string,
@@ -32,10 +40,11 @@ export function checkArguments(
   candidate: string,
   checks: string,
   probeFile: string,
+  autoRemove = true,
 ) {
   return [
     "create",
-    "--rm",
+    ...(autoRemove ? ["--rm"] : []),
     `--name=${name}`,
     `--label=${ownershipLabel}=${owner}`,
     "--pull=never",
@@ -45,11 +54,11 @@ export function checkArguments(
     "--user=65534:65534",
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges",
-    "--cpus=1",
+    `--cpus=${cpuLimit}`,
     `--memory=${memoryLimitBytes}`,
     `--memory-swap=${memoryLimitBytes}`,
     `--pids-limit=${processLimit}`,
-    `--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=${scratchLimitBytes},mode=1777`,
+    `--tmpfs=/tmp:${scratchOptions}`,
     `--mount=${bind(candidate, "/candidate")}`,
     `--mount=${bind(checks, "/checks")}`,
     "--workdir=/candidate",
@@ -61,8 +70,31 @@ export function checkArguments(
   ];
 }
 
-/** Checks the effective environment and filesystem before the test process is allowed to start. */
+/** Rejects a daemon that drops any required container limit during creation. */
+function inspectResourceLimits(docker: DockerCommand, containerId: string) {
+  const config: unknown = JSON.parse(
+    dockerMetadata(
+      docker(["container", "inspect", "--format", "{{json .HostConfig}}", containerId]),
+      "inspect the check resource limits",
+    ),
+  );
+  if (
+    !dockerRecord(config) ||
+    config.Memory !== memoryLimitBytes ||
+    config.MemorySwap !== memoryLimitBytes ||
+    config.NanoCpus !== cpuLimit * nanocpusPerCpu ||
+    config.PidsLimit !== processLimit ||
+    !dockerRecord(config.Tmpfs) ||
+    Object.keys(config.Tmpfs).length !== 1 ||
+    config.Tmpfs["/tmp"] !== scratchOptions
+  ) {
+    throw new QualificationError("Docker did not retain the qualified check resource limits");
+  }
+}
+
+/** Checks the effective limits, environment and mounts before the test process may start. */
 export function inspectProfile(docker: DockerCommand, containerId: string) {
+  inspectResourceLimits(docker, containerId);
   const env: unknown = JSON.parse(
     dockerMetadata(
       docker(["container", "inspect", "--format", "{{json .Config.Env}}", containerId]),

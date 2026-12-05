@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { fixtureExportCandidate } from "../../adapters/fixture-implementer.js";
 import type { ImplementEdit } from "../../adapters/implement-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
@@ -72,11 +73,12 @@ export async function advanceVerify(
       /** Executes the read-only fixture check and prepares evidence only on an observed pass. */
       async invoke() {
         const startedAt = new Date().toISOString();
-        const attemptKey = digestRecord({
+        const key = digestRecord({
           runId: run.runId,
           attemptId: invocation.attemptId,
         }).slice("sha256:".length);
-        const passed = await runFixtureCheck(target, attemptKey, edit.contents, signal).catch(
+        const staging = { directory: dirname(store.databasePath), key, ledgerId: store.ledgerId };
+        const passed = await runFixtureCheck(target, staging, edit.contents, signal).catch(
           (error: unknown) => {
             if (error instanceof QualificationError) {
               throw error;
