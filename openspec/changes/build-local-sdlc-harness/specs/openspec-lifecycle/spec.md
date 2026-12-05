@@ -91,6 +91,13 @@ A workflow SHALL compose registered stages through a common versioned invocation
 - **AND** the second binds the unresolved finding, reviewed candidate, check evidence and repair history, and routes a request to replan to Plan when policy and both traversal budgets permit it
 - **AND** both placements consume the ordinary Plan and Review results through their declared bindings
 
+#### Scenario: Place the gate before Merge
+
+- **WHEN** a workflow places the registered HITL gate between Review and Merge and binds the reviewed commit, its diff, check results and target branch to the request
+- **THEN** Merge waits for the operator's decision. Approval releases that commit for that target if repository policy and the merge grant permit it. A decline stops the merge.
+- **WHEN** the candidate commit or target branch changes before Merge acts
+- **THEN** the controller requires a fresh decision for the revised merge request
+
 ### Requirement: Each stage input has an unambiguous source on every reachable path
 
 Before any dispatch, intake SHALL validate every supported entry and outcome path, including loop re-entry. Each required input SHALL have one type-compatible source on that path and an optional input at most one. An outcome transition MAY require an otherwise optional port and specify its source. On `Review.changes_requested` the repair SHALL receive the accepted review's findings and reviewed candidate. Dispatch SHALL verify their provenance and matching digest.
