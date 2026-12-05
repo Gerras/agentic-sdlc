@@ -47,7 +47,7 @@ async function matchesSealedTree(
 /** Selects the single initial fixture task from the sealed plan and requirements. */
 export function selectFixtureTask(
   run: RunRecord,
-  inputs: Omit<ImplementInput, "source">,
+  inputs: Omit<ImplementInput, "source" | "feedback">,
 ): ReadyIntakeTask | undefined {
   if (!matchesExportFixture(inputs.scenarios)) {
     return undefined;
@@ -69,7 +69,7 @@ export function selectFixtureTask(
 /** Qualifies the deterministic fixture and reads its tracked blob from the sealed Git tree. */
 export async function sealedImplementInput(
   run: RunRecord,
-  inputs: Omit<ImplementInput, "source">,
+  inputs: Omit<ImplementInput, "source" | "feedback">,
 ): Promise<{ implementation: ImplementInput; task: ReadyIntakeTask } | undefined> {
   const { manifest } = verifiedManifest(run);
   const { base } = manifest;

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { DeliveryNode } from "../controller/workflow/delivery-contracts.js";
+import { DeliveryNode, DeliveryOutcome } from "../controller/workflow/delivery-contracts.js";
 import type { StageInvocation } from "../controller/workflow/messages.js";
 import type { RunQueries } from "./run-connection.js";
 import { claimRunLease, findEntryDispatch, releaseRunLease } from "./run-intents.js";
@@ -15,9 +15,11 @@ import {
 import { canQueueRepair } from "./run-repair-traversals.js";
 import {
   checkedCompletion,
+  resultCheckpoint,
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
+  successorCheckpoint,
 } from "./run-stage-checkpoint.js";
 import { countStageFailures } from "./run-stage-failures.js";
 import { findStageCompletion, insertStageCompletion } from "./run-stage-results.js";
@@ -57,46 +59,22 @@ async function requireStageInvocation(
   attemptId: string,
 ) {
   const entry = await findEntryDispatch(db, run.runId, run.intent.invocationId);
-  const plan = entry?.invocation;
-  if (checkpoint.node === DeliveryNode.Plan) {
-    if (plan?.attemptId !== attemptId || plan.nodeId !== DeliveryNode.Plan) {
-      throw new Error(`No Plan entry for attempt "${attemptId}"`);
+  let invocation = entry?.invocation;
+  if (invocation?.nodeId !== DeliveryNode.Plan) {
+    invocation = undefined;
+  }
+  // Each successor points to its unique accepted predecessor in the ledger.
+  while (invocation !== undefined) {
+    if (invocation.attemptId === attemptId && invocation.nodeId === checkpoint.node) {
+      return invocation;
     }
-    return plan;
+    const previous =
+      invocation.nodeId === DeliveryNode.Plan
+        ? stageCheckpoints[DeliveryNode.Plan]
+        : successorCheckpoint(invocation.nodeId);
+    invocation = (await findStageCompletion(db, previous, invocation))?.successor;
   }
-
-  const previous =
-    plan?.nodeId === DeliveryNode.Plan
-      ? await findStageCompletion(db, stageCheckpoints[DeliveryNode.Plan], plan)
-      : undefined;
-  if (checkpoint.node === DeliveryNode.Implement) {
-    if (previous?.successor.attemptId !== attemptId) {
-      throw new Error(`No accepted Plan successor for Implement attempt "${attemptId}"`);
-    }
-    return previous.successor;
-  }
-  const implementation =
-    previous === undefined
-      ? undefined
-      : await findStageCompletion(db, stageCheckpoints[DeliveryNode.Implement], previous.successor);
-  if (checkpoint.node === DeliveryNode.Verify) {
-    if (implementation?.successor.attemptId !== attemptId) {
-      throw new Error(`No accepted Implement successor for Verify attempt "${attemptId}"`);
-    }
-    return implementation.successor;
-  }
-  const verification =
-    implementation === undefined
-      ? undefined
-      : await findStageCompletion(
-          db,
-          stageCheckpoints[DeliveryNode.Verify],
-          implementation.successor,
-        );
-  if (verification?.successor.attemptId !== attemptId) {
-    throw new Error(`No accepted Verify successor for Review attempt "${attemptId}"`);
-  }
-  return verification.successor;
+  throw new Error(`No queued ${checkpoint.label} invocation for attempt "${attemptId}"`);
 }
 
 /** Claims the exact durable invocation when its grant and failure allowance remain available. */
@@ -145,7 +123,8 @@ export async function completeStage(
     await db.run.findUniqueOrThrow({ where: { runId }, include: includeRunDetails }),
   );
   const invocation = await requireStageInvocation(db, run, checkpoint, attemptId);
-  const checked = checkedCompletion(checkpoint, invocation, submitted);
+  const selected = resultCheckpoint(checkpoint, submitted.result.outcome);
+  const checked = checkedCompletion(selected, invocation, submitted);
   const saved = await findStageCompletion(db, checkpoint, invocation);
   if (saved !== undefined) {
     const { digest: _digest, ...completion } = checked;
@@ -161,10 +140,14 @@ export async function completeStage(
   if (grantDigest === undefined || grantDigest !== lease.grantDigest) {
     return StageCompletionKind.Blocked;
   }
-  if (checkpoint.node === DeliveryNode.Review && !(await canQueueRepair(db, run))) {
+  if (
+    selected.node === DeliveryNode.Review &&
+    selected.outcome === DeliveryOutcome.ChangesRequested &&
+    !(await canQueueRepair(db, run))
+  ) {
     return StageCompletionKind.Blocked;
   }
 
-  await insertStageCompletion(db, checkpoint, checked);
+  await insertStageCompletion(db, selected, checked);
   return StageCompletionKind.Accepted;
 }

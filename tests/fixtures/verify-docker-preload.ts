@@ -33,7 +33,8 @@ registerHooks({
     if (
       mode === "?fault=upgrade" &&
       specifier === "../../runner/fixture-check.js" &&
-      context.parentURL?.endsWith("/runs/verify-result.js")
+      (context.parentURL?.endsWith("/runs/verify-result.js") ||
+        context.parentURL?.endsWith("/runs/advance-verify.js"))
     ) {
       return { url: upgrade, shortCircuit: true };
     }

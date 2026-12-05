@@ -10,6 +10,7 @@ import type { RunQueries } from "./run-connection.js";
 import { countRepairTraversals } from "./run-repair-traversals.js";
 import {
   checkedCompletion,
+  resultCheckpoint,
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
@@ -67,10 +68,11 @@ export async function findStageCompletion(
   if (result.message !== StageMessageKind.Result) {
     throw new Error(`Stored ${checkpoint.label} result is not a result message`);
   }
-  const { digest, ...completion } = checkedCompletion(checkpoint, invocation, {
+  const selected = resultCheckpoint(checkpoint, result.outcome);
+  const { digest, ...completion } = checkedCompletion(selected, invocation, {
     result,
     artifactBytes: saved.artifact.bytes,
-    successor: readSuccessor(checkpoint, next),
+    successor: readSuccessor(selected, next),
   });
   if (digest !== saved.artifactDigest) {
     throw new Error(`Stored ${checkpoint.label} artifact does not match its ledger digest`);

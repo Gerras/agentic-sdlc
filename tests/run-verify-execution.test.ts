@@ -154,4 +154,9 @@ test("only the complete passing TAP summary can satisfy the named fixture check"
   assert.equal(observedFixturePass(pass.replace("# tests 1", "# tests 0")), false);
   assert.equal(observedFixturePass(pass.replace("# skipped 0", "# skipped 1")), false);
   assert.equal(observedFixturePass(pass.replace("# fail 0", "# fail 1")), false);
+  assert.equal(observedFixturePass(pass, 2), false);
+  assert.equal(
+    observedFixturePass(pass.replace("# tests 1", "# tests 2").replace("# pass 1", "# pass 2"), 2),
+    true,
+  );
 });
