@@ -64,3 +64,19 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 - **WHEN** an approval names a migration revision and its scope changes
 - **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available
+
+### Requirement: A human-in-the-loop gate resolves one scoped request
+
+The HITL gate SHALL take a versioned request and evidence and return a versioned decision. Before waiting, the controller SHALL persist one request per run and gate invocation with the action, scope, subject revision or candidate, choices, evidence and prior attempts. Only an operator response to that current request may resolve it. The controller SHALL persist the typed outcome and route it under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: An operator resumes a pending decision after a restart
+
+- **WHEN** the controller stops with a Plan approval pending and a fresh process resumes the same run UUID
+- **THEN** the operator sees the original request ID and invocation, plan revision, proposed scope, choices, evidence and attempt history, and an independently eligible task can proceed while Implement waits
+- **WHEN** the operator approves, the controller commits the decision and stops before dispatch, and a fresh process receives the identical response again
+- **THEN** it returns the recorded decision and the ledger contains exactly one continuation for that invocation
+
+#### Scenario: Conflicting and stale gate responses preserve the accepted decision
+
+- **WHEN** a decline arrives for an already approved request, or an operator submits the old approval for a new invocation or a superseded revision
+- **THEN** the controller rejects the conflict or stale response, preserves the accepted decision and its sole continuation, and leaves any newer request awaiting its own response

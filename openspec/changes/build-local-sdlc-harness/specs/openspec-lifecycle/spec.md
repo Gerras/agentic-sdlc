@@ -84,6 +84,13 @@ A workflow SHALL compose registered stages through a common versioned invocation
 - **WHEN** a trusted read-only watcher is registered and added to a fixture workflow
 - **THEN** the existing scheduler routes its declared outcomes, preserves an inconclusive observation, and permits a rollback stage to act only under a matching release grant
 
+#### Scenario: Place one human-in-the-loop gate at two points in a workflow
+
+- **WHEN** a workflow author selects the same registered HITL gate version after Plan and on Review's repair-exhaustion path
+- **THEN** the first placement binds the accepted plan and its requirements revision, and its approval releases that plan to Implement
+- **AND** the second binds the unresolved finding, reviewed candidate, check evidence and repair history, and routes a request to replan to Plan when policy and both traversal budgets permit it
+- **AND** both placements consume the ordinary Plan and Review results through their declared bindings
+
 ### Requirement: Each stage input has an unambiguous source on every reachable path
 
 Before any dispatch, intake SHALL validate every supported entry and outcome path, including loop re-entry. Each required input SHALL have one type-compatible source on that path and an optional input at most one. An outcome transition MAY require an otherwise optional port and specify its source. On `Review.changes_requested` the repair SHALL receive the accepted review's findings and reviewed candidate. Dispatch SHALL verify their provenance and matching digest.
@@ -115,9 +122,14 @@ Before any dispatch, intake SHALL validate every supported entry and outcome pat
 - **WHEN** the delivery stage receives one valid plan from an in-flow planner or one imported plan on a mutually exclusive entry path
 - **THEN** intake accepts both paths and each invocation receives only the plan bound on its actual path
 
+#### Scenario: A gate cannot obtain its request or evidence on the selected path
+
+- **WHEN** a gate placement lacks a source for its scoped request or cites Review evidence available only on another path, or two sources can supply the same required port
+- **THEN** intake rejects that graph before dispatch and identifies the placement, incoming path and missing, incompatible or ambiguous binding
+
 ### Requirement: Feedback creates bounded, recoverable attempts
 
-The controller SHALL route a result only through an edge declared for that outcome. A feedback edge SHALL carry the original work references and the finding or evidence that caused re-entry. Each traversal SHALL create a distinct attempt, preserve history and consume a persistent budget. Repeated, stale or conflicting deliveries SHALL never advance the workflow twice.
+The controller SHALL follow the pinned graph's declared outcome routes under current policy. Each committed repair or replan back edge SHALL charge its finite loop allowance and the run-wide budget once and create a distinct attempt with the original work references and causal evidence. Recovery and duplicate, stale or conflicting results SHALL preserve that charge and successor. Exhausting either budget SHALL commit the declared escalation or stop with the finding, evidence and attempt history.
 
 #### Scenario: Independent review returns a finding
 
@@ -131,8 +143,14 @@ The controller SHALL route a result only through an edge declared for that outco
 
 #### Scenario: A feedback loop exhausts its budget
 
-- **WHEN** the same unresolved finding reaches its configured limit
-- **THEN** the controller follows the declared escalation or stop outcome with the evidence chain intact
+- **WHEN** Review rejects candidate A, its one allowed repair produces B, and fresh Review returns a finding on B in a workflow that routes exhaustion to the HITL gate
+- **THEN** the controller commits one escalation for B and one pending gate request, with the remaining work, evidence and both attempts available to the operator
+- **AND** replaying B's Review result leaves the repair count at one and queues no further Implement invocation
+
+#### Scenario: Run-wide exhaustion prevents an otherwise permitted replan
+
+- **WHEN** an operator requests replanning and that loop has an allowance left but the run has spent its last traversal
+- **THEN** the controller records the decision and the declared exhaustion disposition with the finding and history, and issues no Plan invocation or extra traversal charge
 
 ### Requirement: Each loop has one re-entry point
 
