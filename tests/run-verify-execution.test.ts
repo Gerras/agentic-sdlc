@@ -54,7 +54,7 @@ test("a fresh CLI restores passing Verify evidence and one Review after the comm
   assert.equal(interrupted.stdout, "");
 
   const recovered = await resumeRun(fixture, started.runId);
-  assert.equal(recovered.transition, "committed");
+  assert.equal(recovered.transition, "blocked");
   assert.equal(recovered.runId, started.runId);
   assert.equal(recovered.reportPath, started.reportPath);
   const { result, successor } = verificationReceipt(recovered.output);
@@ -67,7 +67,7 @@ test("a fresh CLI restores passing Verify evidence and one Review after the comm
     { ...verification.inputs, evidence: result.outputs.evidence },
   );
   const dispatches = deliveryEntryRows(fixture);
-  assert.equal(dispatches.length, 5);
+  assert.equal(dispatches.length, 4);
   assert.equal(dispatches.filter((row) => row.node_id === "review").length, 1);
 
   using database = new DatabaseSync(join(fixture.stateDir, "runs.sqlite"), { readOnly: true });

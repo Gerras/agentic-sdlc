@@ -29,6 +29,9 @@ export type ReviewFinding = Readonly<{
   observation: string;
 }>;
 
+/** A fixture assessment that either supplies a finding or stops without an accepted result. */
+type ReviewOutput = ReviewFinding | Readonly<{ outcome: typeof DeliveryOutcome.Blocked }>;
+
 /** Runs a fresh review against controller-provided read-only inputs. */
 export type ReviewRoleAdapter = RoleAdapter<ReviewInput>;
 
@@ -62,7 +65,7 @@ export function readReviewFinding(value: unknown, input: ReviewInput): ReviewFin
   });
 }
 
-const reviewContract: RoleContract<ReviewInput, ReviewFinding> = {
+const reviewContract: RoleContract<ReviewInput, ReviewOutput> = {
   /** Copies the review context before handing it to the adapter. */
   prepareInput(input) {
     return Object.freeze({
@@ -71,7 +74,17 @@ const reviewContract: RoleContract<ReviewInput, ReviewFinding> = {
       scenarios: Object.freeze(input.scenarios.map((scenario) => Object.freeze({ ...scenario }))),
     });
   },
-  readOutput: readReviewFinding,
+  /** Validates either a findings payload or the fixture's explicit blocked outcome. */
+  readOutput(value, input) {
+    if (
+      isRoleRecord(value) &&
+      value.outcome === DeliveryOutcome.Blocked &&
+      hasRoleFields(value, ["outcome"])
+    ) {
+      return Object.freeze({ outcome: DeliveryOutcome.Blocked });
+    }
+    return readReviewFinding(value, input);
+  },
 };
 
 /** Invokes the reviewer without tools and validates its reply under the current attempt identity. */

@@ -4,6 +4,8 @@ import { runReviewRoleAdapter } from "../../adapters/review-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { AcquireOutcomeKind, type RunRecord, type RunStore } from "../../store/run-store.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { PolicyStage } from "../policy/routing.js";
+import { DeliveryOutcome } from "../workflow/delivery-contracts.js";
 import type { StageInvocation } from "../workflow/messages.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { digestRecord } from "./manifest-digest.js";
@@ -26,7 +28,7 @@ type QueuedReview = {
   readonly artifacts: ReviewArtifacts;
 };
 
-/** Runs a queued fixture Review under current policy, stopping at its durable repair invocation. */
+/** Runs a policy-selected fixture Review and queues repair only for an observed finding. */
 export async function advanceReview(
   store: RunStore,
   run: RunRecord,
@@ -41,7 +43,7 @@ export async function advanceReview(
   }
 
   /** Reads the current task grant for both admission and acceptance. */
-  const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
+  const readGrant = (current: RunRecord) => bindFixtureGrant(current, task, PolicyStage.Review);
   const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
@@ -72,6 +74,9 @@ export async function advanceReview(
         );
         if (result.kind !== RoleOutcomeKind.Succeeded) {
           return result;
+        }
+        if (result.output.outcome === DeliveryOutcome.Blocked) {
+          return { kind: ResumeTransition.Blocked };
         }
         const completion = await prepareReviewCompletion(
           run,

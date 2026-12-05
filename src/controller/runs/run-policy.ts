@@ -27,14 +27,19 @@ export function editGrantCovering(grant: PolicyDecision | undefined, task: Ready
   return grant;
 }
 
-/** Binds fixture work to the current task grant for the sealed manifest or equivalent Git base. */
-export function bindFixtureGrant(run: RunRecord, task: ReadyIntakeTask) {
+/** Binds a selected fixture stage to the current task grant and sealed manifest or Git base. */
+export function bindFixtureGrant(
+  run: RunRecord,
+  task: ReadyIntakeTask,
+  stage: PolicyStage = PolicyStage.Plan,
+) {
   const inputs = verifiedManifest(run);
   const { manifestDigest, baseRevision } = inputs;
   const status = runPolicyStatus(run, inputs).tasks.find(({ id }) => id === task.id);
   const grant = editGrantCovering(status?.prospectiveGrant, task);
   if (
     status?.stages[0] !== PolicyStage.Plan ||
+    !status.stages.includes(stage) ||
     grant === undefined ||
     (grant.revision !== manifestDigest && grant.revision !== baseRevision)
   ) {

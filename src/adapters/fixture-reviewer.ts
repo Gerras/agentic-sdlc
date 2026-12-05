@@ -1,9 +1,12 @@
 import { DeliveryOutcome } from "../controller/workflow/delivery-contracts.js";
-import { fixtureBlankScenarioId, fixtureExportCandidate } from "./fixture-implementer.js";
+import { fixtureBlankScenarioId } from "./fixture-implementer.js";
 import type { ReviewRoleAdapter } from "./review-role.js";
 import { RoleOutcomeKind } from "./role-adapter.js";
 
-/** Creates an independent reviewer that inspects the known export edit without executing it. */
+const missingValueFallback =
+  /^export function formatQuantity\(quantity\?: number\): string \{\r?\n {2}return String\(quantity \?\? 0\);\r?\n\}\r?\n?$/u;
+
+/** Creates a reviewer that recognizes the faulty return in the sealed export source. */
 export function createFixtureReviewer(): ReviewRoleAdapter {
   return {
     /** Reports the missing-value defect only when it is present in the sealed fixture edit. */
@@ -12,8 +15,12 @@ export function createFixtureReviewer(): ReviewRoleAdapter {
         return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Interrupted });
       }
       const scenario = input.scenarios.find(({ id }) => id === fixtureBlankScenarioId);
-      if (input.candidate.contents !== fixtureExportCandidate || scenario === undefined) {
-        throw new Error("Cannot assess the missing-value scenario for this fixture candidate");
+      if (scenario === undefined || !missingValueFallback.test(input.candidate.contents)) {
+        return Promise.resolve({
+          ...identity,
+          kind: RoleOutcomeKind.Succeeded,
+          output: { outcome: DeliveryOutcome.Blocked },
+        });
       }
       return Promise.resolve({
         ...identity,

@@ -3,48 +3,20 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../src/controller/intake/openspec.js";
 import { readStageMessage, type StageInvocation } from "../src/controller/workflow/messages.js";
 import { writeFixture } from "./fixtures/intake-cli.js";
 import { deliveryEntryRows, resumeRun, runRows, statusRun } from "./fixtures/run-cli.js";
 import { exportPath, runCli, sha256 } from "./fixtures/run-implement.js";
-import { checkFlags, queueVerify, returnedReceipt } from "./fixtures/verify-cli-fault.js";
+import { queueReview, reviewRows } from "./fixtures/run-review.js";
+import { returnedReceipt } from "./fixtures/verify-cli-fault.js";
 
 const loseReply = new URL("./fixtures/stage-commit-fault.js", import.meta.url).href;
 const acceptanceFault = new URL("./fixtures/review-acceptance-fault.js", import.meta.url).href;
 const replayCommand = fileURLToPath(new URL("./fixtures/replay-review-result.js", import.meta.url));
 const missingScenario = "export#Write%20blank/Missing%20quantity";
-
-/** Produces passing Verify evidence through the CLI and leaves the bound Review pending. */
-async function queueReview(t: TestContext, key: string, checkContext?: string) {
-  const { fixture, runId } = await queueVerify(t, key);
-  const { command, preload } = checkFlags(checkContext);
-  const verified = returnedReceipt(runCli(fixture, runId, command, preload));
-  assert.equal(verified.transition, "committed");
-  assert.ok(isRecord(verified.deliveryVerification));
-  const review = readStageMessage(verified.deliveryVerification.successor);
-  assert.equal(review.message, "invoke");
-  assert.equal(review.nodeId, "review");
-  assert.equal(review.inputs.evidence?.type, "check-evidence@1");
-  assert.equal(Object.hasOwn(verified, "deliveryReview"), false);
-  return { fixture, runId, review, verification: verified.deliveryVerification };
-}
-
-/** Reads the review result and artifact bytes directly from the ledger after the CLI exits. */
-function reviewRows(path: string) {
-  using database = new DatabaseSync(path, { readOnly: true });
-  return database
-    .prepare(`
-    SELECT attempt_id, result_json, artifact_digest, bytes
-    FROM workflow_stage_results
-    JOIN workflow_dispatch_intents USING (run_id, attempt_id)
-    JOIN workflow_artifacts ON digest = artifact_digest
-    WHERE node_id = 'review'
-  `)
-    .all();
-}
 
 /** Submits a saved result again in a process independent of the CLI that accepted it. */
 function replay(path: string, review: StageInvocation, mode: "identical" | "conflicting") {
@@ -168,7 +140,9 @@ test("a stopped Review commit resumes at one charged repair and rejects a confli
 });
 
 test("a queued Review is held when policy changes before dispatch", async (t) => {
-  const { fixture, runId } = await queueReview(t, "review-dispatch-policy", "fixture-pass");
+  const { fixture, runId } = await queueReview(t, "review-dispatch-policy", {
+    checkContext: "fixture-pass",
+  });
   const decision = runCli(fixture, runId, [
     "decide",
     "--task",
@@ -190,7 +164,9 @@ test("a queued Review is held when policy changes before dispatch", async (t) =>
 });
 
 test("a grant withdrawn before Review acceptance leaves its repair allowance untouched", async (t) => {
-  const { fixture, runId } = await queueReview(t, "review-acceptance-policy", "fixture-pass");
+  const { fixture, runId } = await queueReview(t, "review-acceptance-policy", {
+    checkContext: "fixture-pass",
+  });
   const pending = deliveryEntryRows(fixture);
   const blocked = returnedReceipt(
     runCli(fixture, runId, ["resume"], ["--import", acceptanceFault]),
@@ -205,7 +181,9 @@ test("a grant withdrawn before Review acceptance leaves its repair allowance unt
 });
 
 test("a failed repair insert rolls back the Review result and leaves one retryable invocation", async (t) => {
-  const { fixture, runId } = await queueReview(t, "review-repair-rollback", "fixture-pass");
+  const { fixture, runId } = await queueReview(t, "review-repair-rollback", {
+    checkContext: "fixture-pass",
+  });
   const path = join(fixture.stateDir, "runs.sqlite");
   const pending = deliveryEntryRows(fixture);
   using database = new DatabaseSync(path);

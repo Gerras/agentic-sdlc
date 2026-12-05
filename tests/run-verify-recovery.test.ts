@@ -58,14 +58,7 @@ test("a new runner definition preserves the accepted evidence and Review receipt
   assert.ok(isRecord(accepted.deliveryVerification));
   const dispatches = deliveryEntryRows(queued.fixture);
   const replay = returnedReceipt(resumeWithFault(queued, "upgrade"));
-  assert.equal(replay.transition, "committed");
+  assert.equal(replay.transition, "blocked");
   assert.deepEqual(replay.deliveryVerification, accepted.deliveryVerification);
-  const recovered = deliveryEntryRows(queued.fixture);
-  const review = dispatches.find(({ node_id }) => node_id === "review");
-  assert.ok(review);
-  assert.deepEqual(
-    recovered.filter(({ cause_invocation_id }) => cause_invocation_id !== review.attempt_id),
-    dispatches,
-  );
-  assert.equal(recovered.length, dispatches.length + 1);
+  assert.deepEqual(deliveryEntryRows(queued.fixture), dispatches);
 });
