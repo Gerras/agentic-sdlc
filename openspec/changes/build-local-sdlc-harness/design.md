@@ -215,6 +215,8 @@ The next resume runs the deterministic reviewer on the sealed edit and scenarios
 
 The Prisma writer transaction commits the Review result and its unique repair successor together. For the fixture's single active repair loop, each committed Review-to-Implement receipt spends one traversal against the pinned limit. Resume verifies the saved handoff and exposes the pending repair through the CLI, where subsequent resumes stop at this checkpoint. Repair execution, the loop's exhaustion route and richer failed-check evidence are later checkpoints.
 
+`RunStore.stages` owns delivery-stage transactions and shares the run ledger connection. The checkpoint module defines the receipt and validates its bindings. The result module reads and persists the validated receipts through Prisma.
+
 Verify publishes a private staging owner record beside the ledger before writing any check inputs. It publishes a separate socket record immediately before asking Docker to create the container. Both records become visible only after their full contents have been written, and a previous unpublished temporary can be reclaimed. A failed lookup on a fresh attempt leaves no socket claim, so a later resume can select a healthy local context. After create could have been issued, recovery under the writer lock reconciles the matching container on the recorded socket before replacing its old bind sources. Foreign ownership and a different claimed socket leave staging intact. Docker's CSV mount arguments preserve commas in the absolute ledger path while keeping both binds read-only. [Docker CLI mount parser](https://github.com/docker/cli/blob/v29.4.1/opts/mount.go#L24-L49)
 
 ### Decision 4 — Model completion as a transaction over evidence

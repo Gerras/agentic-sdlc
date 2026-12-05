@@ -34,7 +34,7 @@ export async function advanceReview(
   signal?: AbortSignal,
 ): Promise<ResumeTransition> {
   const review = sealedReviewInput(run, invocation, edit, artifacts);
-  const { completion: accepted } = await store.readDeliveryStageHistory(invocation);
+  const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
     await verifyReviewCompletion(run, invocation, accepted, review, artifacts);
     return ResumeTransition.Finished;
@@ -42,7 +42,7 @@ export async function advanceReview(
 
   /** Reads the current task grant for both admission and acceptance. */
   const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
-  const acquired = await store.acquireDeliverySuccessor(
+  const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
     abandonedRunOwner(run.lease),
@@ -84,7 +84,7 @@ export async function advanceReview(
       },
       /** Commits the findings and queues repair only while the claimed grant still applies. */
       accept(completion) {
-        return store.completeDeliverySuccessor(lease, completion, readGrant);
+        return store.stages.completeDeliverySuccessor(lease, completion, readGrant);
       },
     },
     signal,

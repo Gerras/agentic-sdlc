@@ -13,15 +13,14 @@ import {
   readRun,
 } from "./run-record.js";
 import { canQueueRepair } from "./run-repair-traversals.js";
-import { countStageFailures } from "./run-stage-failures.js";
 import {
   checkedCompletion,
-  findStageCompletion,
-  insertStageCompletion,
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
-} from "./run-stage-results.js";
+} from "./run-stage-checkpoint.js";
+import { countStageFailures } from "./run-stage-failures.js";
+import { findStageCompletion, insertStageCompletion } from "./run-stage-results.js";
 
 /** The current ownership generation and policy grant snapshot for a queued attempt. */
 export interface StageLease extends RunLease {

@@ -30,19 +30,19 @@ export async function runSummary(store: RunStore, run: RunRecord) {
   const { completion: plan, failures } =
     deliveryEntry === undefined
       ? { completion: undefined, failures: [] }
-      : await store.readDeliveryStageHistory(deliveryEntry.invocation);
+      : await store.stages.readDeliveryStageHistory(deliveryEntry.invocation);
   const implementHistory =
-    plan === undefined ? undefined : await store.readDeliveryStageHistory(plan.successor);
+    plan === undefined ? undefined : await store.stages.readDeliveryStageHistory(plan.successor);
   const implementation = implementHistory?.completion;
   const verifyHistory =
     implementation === undefined
       ? undefined
-      : await store.readDeliveryStageHistory(implementation.successor);
+      : await store.stages.readDeliveryStageHistory(implementation.successor);
   const verification = verifyHistory?.completion;
   const reviewHistory =
     verification === undefined
       ? undefined
-      : await store.readDeliveryStageHistory(verification.successor);
+      : await store.stages.readDeliveryStageHistory(verification.successor);
   const review = reviewHistory?.completion;
   const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
   const implementationRetry = retrySummary(

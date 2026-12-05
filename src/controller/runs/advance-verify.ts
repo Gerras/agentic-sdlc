@@ -39,7 +39,7 @@ export async function advanceVerify(
 ): Promise<ResumeTransition> {
   const invocation = saved.successor;
   const { artifactBytes: candidateBytes } = saved;
-  const { completion: accepted } = await store.readDeliveryStageHistory(invocation);
+  const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
     await verifyCheckCompletion(run, invocation, accepted, planBytes, candidateBytes);
     return advanceReview(
@@ -66,7 +66,7 @@ export async function advanceVerify(
   }
   /** Takes the current policy snapshot for both claim and commit. */
   const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
-  const acquired = await store.acquireDeliverySuccessor(
+  const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
     abandonedRunOwner(run.lease),
@@ -115,7 +115,7 @@ export async function advanceVerify(
       },
       /** Commits the check evidence and Review invocation while the observed grant remains current. */
       accept(completion) {
-        return store.completeDeliverySuccessor(lease, completion, readGrant);
+        return store.stages.completeDeliverySuccessor(lease, completion, readGrant);
       },
     },
     signal,

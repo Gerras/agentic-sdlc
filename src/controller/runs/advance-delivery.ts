@@ -48,7 +48,7 @@ export async function advanceDelivery(
     throw new Error("The recorded Plan entry disappeared during resume");
   }
   const { invocation } = entry;
-  const saved = await store.findPlan(invocation);
+  const saved = await store.stages.findPlan(invocation);
   if (saved !== undefined) {
     const { artifact, scenarios } = await verifyPlanCompletion(run, invocation, saved);
     return await advanceImplement(
@@ -65,7 +65,7 @@ export async function advanceDelivery(
   const plan = sealedPlanInput(run, invocation);
   /** Recomputes the shared planning grant under the ledger writer lock. */
   const readGrant = (current: RunRecord) => bindDeliveryGrants(current, plan.tasks);
-  const acquired = await store.acquirePlan(
+  const acquired = await store.stages.acquirePlan(
     entry,
     localRunOwner(),
     abandonedRunOwner(run.lease),
@@ -101,7 +101,7 @@ export async function advanceDelivery(
       },
       /** Commits only while the captured Plan grant still applies. */
       accept(completion) {
-        return store.completePlan(lease, completion, readGrant);
+        return store.stages.completePlan(lease, completion, readGrant);
       },
     },
     signal,

@@ -40,10 +40,10 @@ const invocation = readStageMessage(JSON.parse(message));
 assert.equal(invocation.message, "invoke");
 const store = await RunStore.open(database);
 try {
-  const { completion } = await store.readDeliveryStageHistory(invocation);
+  const { completion } = await store.stages.readDeliveryStageHistory(invocation);
   assert.ok(completion);
   const submitted = mode === "identical" ? completion : conflictingCompletion(completion);
-  const disposition = await store.completeDeliverySuccessor(
+  const disposition = await store.stages.completeDeliverySuccessor(
     {
       runId: invocation.runId,
       attemptId: invocation.attemptId,

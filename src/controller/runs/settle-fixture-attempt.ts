@@ -33,7 +33,7 @@ export async function settleFixtureAttempt(
       return ResumeTransition.Interrupted;
     }
     if (result.kind !== RoleOutcomeKind.Succeeded) {
-      const failures = await store.recordStageFailure(lease, result.kind);
+      const failures = await store.stages.recordStageFailure(lease, result.kind);
       if (failures === undefined) {
         return ResumeTransition.Busy;
       }
