@@ -22,14 +22,16 @@ const environment = [
 const ownershipLabel = "io.agentic-sdlc.check-qualification";
 export const containerIdPattern = /^[a-f0-9]{64}$/u;
 
-/** Builds a read-only bind spec without allowing a host path to alter Docker's mount fields. */
+/** Encodes the absolute bind source as one CSV field in Docker's read-only mount argument. */
 function bind(source: string, destination: string) {
-  if (!isAbsolute(source) || /[",\r\n\0]/u.test(source)) {
+  if (!isAbsolute(source) || /[\r\n\0]/u.test(source)) {
     throw new QualificationError(
       "Docker qualification requires an absolute, unambiguous bind path",
     );
   }
-  return `type=bind,source=${source},target=${destination},readonly`;
+  const field = `source=${source}`;
+  const encoded = /[",]/u.test(field) ? `"${field.replaceAll('"', '""')}"` : field;
+  return `type=bind,${encoded},target=${destination},readonly`;
 }
 
 /** Builds the bounded container definition, retaining the container when Verify needs its exit state. */

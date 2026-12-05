@@ -28,9 +28,13 @@ const pass =
   "TAP version 13\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1\n";
 const fail = pass.replace("# pass 1\n# fail 0", "# pass 0\n# fail 1");
 
-/** Resolves the real context when requested or a local socket for the command simulator. */
-export const localDockerEndpoint: typeof discover = (...args) =>
-  live ? discover(...args) : "unix:///var/run/docker.sock";
+/** Resolves the real context or a synthetic alternate socket for reconciliation tests. */
+export const localDockerEndpoint: typeof discover = (...args) => {
+  if (fault === "offline-context" || fault === "different-socket") {
+    return "unix:///run/agentic-test-offline-docker.sock";
+  }
+  return live ? discover(...args) : "unix:///var/run/docker.sock";
+};
 
 /** Supplies Docker metadata with the same streams and exit convention as the real binary. */
 function reply(stdout: string): DockerReply {
@@ -92,7 +96,23 @@ export const isolatedDocker: typeof connect = (...args) => {
   return {
     /** Simulates a lost launcher or a daemon that silently discards a requested cap. */
     command(args, timeout) {
+      if (fault === "offline-context") {
+        assert.deepEqual(args.slice(0, 2), ["container", "ls"]);
+        return { stdout: "", stderr: "local socket unavailable", succeeded: false };
+      }
       if (args[0] === "create") {
+        if (fault === "comma-state") {
+          for (const directory of ["candidate", "checks"]) {
+            assert.ok(
+              args.some(
+                (argument) =>
+                  argument.startsWith('--mount=type=bind,"source=') &&
+                  argument.includes("state, archive") &&
+                  argument.endsWith(`${directory}",target=/${directory},readonly`),
+              ),
+            );
+          }
+        }
         if (fault === "interrupt") {
           process.exit(74);
         }

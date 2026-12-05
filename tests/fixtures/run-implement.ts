@@ -20,8 +20,9 @@ export const baseSource =
 const candidateSource = baseSource.replace('return "";', "return String(quantity ?? 0);");
 const cliTimeoutMs = 30_000;
 
-/** Controls the committed Git base and the checkout captured by start. */
+/** Controls the fixture checkout, Git inputs and external ledger directory. */
 type ImplementFixtureOptions = {
+  stateDirectoryName?: string;
   source?: string;
   tasks?: string;
   normalizeCrLf?: boolean;
@@ -101,7 +102,7 @@ export async function queueImplement(
     project,
     specRoot,
     changeRoot,
-    stateDir: join(dirname(project), "harness state"),
+    stateDir: join(dirname(project), options.stateDirectoryName ?? "harness state"),
   };
   const started = await startRun(fixture, key);
   assert.equal(started.dispatchStatus, "pending");

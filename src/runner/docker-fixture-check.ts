@@ -75,9 +75,11 @@ export async function runFixtureCheck(
     endpoint,
     staged.prepareConfig(),
   );
-  // A prior container must be gone before its read-only bind sources can be replaced.
-  removeOwnedContainer(docker, name, key);
+  let needsReconciliation = staged.mayHaveContainer;
   try {
+    // Reconcile prior bind sources before touching them. A fresh lookup can fail without claiming a socket.
+    removeOwnedContainer(docker, name, key);
+    needsReconciliation = false;
     const engine = dockerMetadata(
       docker([
         "version",
@@ -100,6 +102,8 @@ export async function runFixtureCheck(
       fixtureCheckFile,
       false,
     );
+    staged.claimContainer();
+    needsReconciliation = true;
     const id = dockerMetadata(docker(args), "create the check container");
     assert.match(id, containerIdPattern);
     inspectProfile(docker, id);
@@ -107,7 +111,9 @@ export async function runFixtureCheck(
     return reply !== undefined && !signal?.aborted && observedCheckPass(docker, id, reply);
   } finally {
     // Leave the claim and inputs recoverable if Docker cannot confirm container removal.
-    removeOwnedContainer(docker, name, key);
+    if (needsReconciliation) {
+      removeOwnedContainer(docker, name, key);
+    }
     staged.remove();
   }
 }
