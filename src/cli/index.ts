@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { PolicyCli, policyCommand, policyUsage } from "./policy.js";
 
@@ -9,14 +10,18 @@ const helpFlags = new Set(["--help", `-${helpOption.short}`]);
 const stateDirOption = "state-dir";
 const requestKeyOption = "request-key";
 const specRootOption = "spec-root";
+const dockerCliOption = "docker-cli";
+const dockerContextOption = "docker-context";
 
 const usage = [
   `agentic-sdlc ${Command.Start} --change <id> [--project <repo>] [--spec-root <openspec-dir>]`,
   "  [--requirement <text>] [--request-key <key>] [--revision <base>] [--workflow delivery] [--state-dir <dir>]",
   `agentic-sdlc ${Command.Resume} --run <uuid> [--state-dir <dir>]`,
+  `  [--${dockerCliOption} <absolute-executable> --${dockerContextOption} <local-context>]`,
   ...policyUsage,
 ].join("\n");
 
+/** Parses the operator's command and optionally selects the trusted Docker check profile on resume. */
 async function main(argv: string[]) {
   const [command, ...args] = argv;
   if (command !== undefined && args.length === 0 && helpFlags.has(command)) {
@@ -41,6 +46,8 @@ async function main(argv: string[]) {
       options: {
         run: { type: "string" },
         [stateDirOption]: { type: "string" },
+        [dockerCliOption]: { type: "string" },
+        [dockerContextOption]: { type: "string" },
         help: helpOption,
       },
     });
@@ -51,10 +58,27 @@ async function main(argv: string[]) {
     if (!values.run) {
       throw new Error(usage);
     }
+    const executable = values[dockerCliOption];
+    const context = values[dockerContextOption];
+    const check =
+      executable !== undefined && context !== undefined ? { executable, context } : undefined;
+    if (
+      (executable === undefined) !== (context === undefined) ||
+      (check !== undefined &&
+        (!isAbsolute(check.executable) || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/u.test(check.context)))
+    ) {
+      throw new Error("Supply an absolute --docker-cli path and local --docker-context together");
+    }
     const abort = new AbortController();
     process.once("SIGINT", () => abort.abort());
     const { resumeRun } = await import("../controller/runs/resume-run.js");
-    const result = await resumeRun(values.run, values[stateDirOption], undefined, abort.signal);
+    const result = await resumeRun(
+      values.run,
+      values[stateDirOption],
+      undefined,
+      abort.signal,
+      check,
+    );
     console.log(JSON.stringify(result, null, 2));
     return;
   }

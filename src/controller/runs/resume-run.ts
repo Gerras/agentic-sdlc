@@ -1,6 +1,7 @@
 import { createFixtureRoleAdapter } from "../../adapters/fixture-role-adapter.js";
 import { type IntakeRoleAdapter, runIntakeRoleAdapter } from "../../adapters/intake-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
+import type { FixtureCheckTarget } from "../../runner/fixture-check.js";
 import { AcquireOutcomeKind, IntentStatus, type RunStore } from "../../store/run-store.js";
 import { advanceDelivery } from "./advance-delivery.js";
 import { openExistingRun } from "./local-state.js";
@@ -55,12 +56,13 @@ async function advanceFixture(
   }
 }
 
-/** Reopens the run by UUID and advances one stage from its last durable checkpoint. */
+/** Advances one durable stage, using the selected Docker profile for a queued fixture check. */
 export async function resumeRun(
   runId: string,
   configuredState?: string,
   adapter: IntakeRoleAdapter = createFixtureRoleAdapter(),
   signal?: AbortSignal,
+  check?: FixtureCheckTarget,
 ) {
   const { store, run } = await openExistingRun(runId, configuredState);
   try {
@@ -68,7 +70,7 @@ export async function resumeRun(
     const transition =
       run.intent.status === IntentStatus.pending
         ? await advanceFixture(store, runId, adapter, signal)
-        : await advanceDelivery(store, run, signal);
+        : await advanceDelivery(store, run, signal, undefined, check);
     const current = await store.findRun(runId);
     if (!current) {
       throw new Error(`Run disappeared during resume: ${runId}`);

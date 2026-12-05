@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type DockerReply, QualificationError } from "./docker-check-command.ts";
+import { type DockerReply, QualificationError } from "../src/runner/docker-check-command.ts";
 
 const publicDirectoryMode = 0o755;
 const publicFileMode = 0o644;

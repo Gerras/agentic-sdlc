@@ -1,7 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 
 const metadataTimeoutMs = 10_000;
 const maxOutputBytes = 256 * 1024;
+const exec = promisify(execFile);
 
 /** Captures both Docker streams for validation before any diagnostics are published. */
 export type DockerReply = { stdout: string; stderr: string; succeeded: boolean };
@@ -16,6 +18,14 @@ export type RunDocker = (
 
 /** Reports a qualification failure with a launcher-owned message safe to print. */
 export class QualificationError extends Error {}
+
+/** Narrows Docker JSON and child process errors before their fields are inspected. */
+export function dockerRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Carries bounded TAP and the Docker CLI exit code for reconciliation against daemon state. */
+export type AttachedCheck = { readonly stdout: string; readonly exitCode: number };
 
 /** Bounds the CLI and captures both streams even on timeout, overflow or a failed exit. */
 export const runDocker: RunDocker = (executable, args, env, timeoutMs = metadataTimeoutMs) => {
@@ -75,12 +85,46 @@ export function isolatedDocker(
   executable: string,
   endpoint: string,
   configDir: string,
-): DockerCommand {
+) {
   // The absolute executable needs no PATH. Windows may need SystemRoot to start the process.
   const env =
     process.platform === "win32" && process.env.SystemRoot
       ? { SystemRoot: process.env.SystemRoot }
       : {};
-  return (args, timeoutMs) =>
-    run(executable, ["--config", configDir, "--host", endpoint, ...args], env, timeoutMs);
+  const flags = ["--config", configDir, "--host", endpoint];
+  return {
+    command: (args: readonly string[], timeoutMs?: number) =>
+      run(executable, [...flags, ...args], env, timeoutMs),
+    /** Captures a reported exit, returns on cancellation and flags an unobserved exit as unavailable. */
+    async attach(
+      containerId: string,
+      timeoutMs: number,
+      signal?: AbortSignal,
+    ): Promise<AttachedCheck | undefined> {
+      try {
+        const output = await exec(executable, [...flags, "start", "--attach", containerId], {
+          encoding: "utf8",
+          timeout: timeoutMs,
+          maxBuffer: maxOutputBytes,
+          windowsHide: true,
+          ...(signal === undefined ? {} : { signal }),
+          // Match the environment of create and inspect.
+          env,
+        });
+        return { stdout: output.stdout, exitCode: 0 };
+      } catch (error) {
+        if (signal?.aborted) {
+          return undefined;
+        }
+        if (
+          dockerRecord(error) &&
+          typeof error.code === "number" &&
+          typeof error.stdout === "string"
+        ) {
+          return { stdout: error.stdout, exitCode: error.code };
+        }
+        throw new QualificationError("Docker check exit could not be observed");
+      }
+    },
+  };
 }

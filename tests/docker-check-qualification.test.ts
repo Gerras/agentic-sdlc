@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { type DockerReply, type RunDocker, runDocker } from "../scripts/docker-check-command.js";
 import { qualifyDockerCheck } from "../scripts/docker-check-profile.js";
+import { type DockerReply, type RunDocker, runDocker } from "../src/runner/docker-check-command.js";
 
 const endpoint = "unix:///var/run/docker.sock";
 const id = "a".repeat(64);
@@ -19,6 +19,13 @@ const environment = [
   "YARN_VERSION=1.22.22",
 ];
 const privateMarker = "agentic-sdlc-private-check-qualification";
+const resources = {
+  Memory: 268_435_456,
+  MemorySwap: 268_435_456,
+  NanoCpus: 1_000_000_000,
+  PidsLimit: 48,
+  Tmpfs: { "/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777" },
+};
 const publicMarker = "agentic-sdlc-public-check-qualification";
 const passingTap = `# ${publicMarker}\n# tests 6\n# pass 6\n# fail 0\n# skipped 0\n`;
 
@@ -72,6 +79,9 @@ function fakeDocker(fixture: DockerFixture = {}) {
         return fixture.start ?? reply(passingTap);
       case "container":
         if (subcommand === "inspect") {
+          if (rest[1] === "{{json .HostConfig}}") {
+            return reply(JSON.stringify(resources));
+          }
           return reply(
             rest[1] === "{{json .Config.Env}}"
               ? JSON.stringify(fixture.environment ?? environment)

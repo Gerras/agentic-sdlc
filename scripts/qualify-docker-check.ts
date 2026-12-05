@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { QualificationError } from "./docker-check-command.ts";
+import { QualificationError } from "../src/runner/docker-check-command.ts";
 import { type QualificationTarget, qualifyDockerCheck } from "./docker-check-profile.ts";
 
 /** Requires explicit selection of a Docker executable, local context and installed image ID. */

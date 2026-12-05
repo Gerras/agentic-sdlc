@@ -196,7 +196,7 @@ test("schema 6 preserves accepted Plan receipts and earlier failures from schema
   assert.deepEqual(runRows(fixture), runs);
   const reopened = await RunStore.open(path);
   try {
-    assert.deepEqual((await reopened.readPlanHistory(invocation)).failures, failures);
+    assert.deepEqual((await reopened.readDeliveryStageHistory(invocation)).failures, failures);
   } finally {
     await reopened.close();
   }

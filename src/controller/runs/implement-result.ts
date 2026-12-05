@@ -62,13 +62,13 @@ export async function prepareImplementCompletion(
   return { result, artifactBytes, successor };
 }
 
-/** Checks a committed Implement receipt without consulting mutable checkout files. */
+/** Checks a committed Implement receipt and returns the accepted edit without reading the checkout. */
 export async function verifyImplementCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   completion: StageCompletion,
   planBytes: Uint8Array,
-): Promise<void> {
+): Promise<ImplementEdit> {
   const data: unknown = JSON.parse(Buffer.from(completion.artifactBytes).toString("utf8"));
   if (!isRecord(data) || !Array.isArray(data.edits) || data.edits.length !== 1) {
     throw new Error("Invalid stored Implement candidate");
@@ -94,4 +94,5 @@ export async function verifyImplementCompletion(
   ) {
     throw new Error("Stored Implement completion does not match the sealed workflow");
   }
+  return edit;
 }

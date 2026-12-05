@@ -7,7 +7,7 @@ export const fixtureExportBase =
   'export function formatQuantity(quantity?: number): string {\n  return "";\n}\n';
 export const fixtureZeroScenarioId = "export#Format%20zero/Stored%20zero";
 const fixtureBlankScenarioId = "export#Write%20blank/Missing%20quantity";
-const fixtureExportCandidate = fixtureExportBase.replace(
+export const fixtureExportCandidate = fixtureExportBase.replace(
   'return "";',
   "return String(quantity ?? 0);",
 );

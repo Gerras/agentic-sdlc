@@ -205,6 +205,14 @@ $image = & $docker --context desktop-linux image inspect node:24.22.3-bookworm -
 node scripts/qualify-docker-check.ts $docker desktop-linux $image
 ```
 
+The first CLI Verify route runs the built-in `unit` check for candidate A of the zero/blank fixture. After Implement commits, pass `--docker-cli <absolute-executable> --docker-context <local-context>` to `resume`. This route pins the qualified Docker CLI and engine version and the local Node image ID. It binds only the accepted replacement source and the supervisor-owned test. The test checks stored zero. The separate missing-value scenario remains for independent review. The check must exit successfully with one observed passing test and zero skips. Verify snapshots the current task grant on claim, checks it again on acceptance and stores the check definition, toolchain, outcome, times and input digests with the passing result. Raw check output stays private. Each attempt's Docker name and ownership label permit cleanup when a fresh process retries that attempt on the same daemon.
+
+Before starting the check, Verify inspects the daemon's retained CPU, memory, swap, PID and scratch limits. A daemon that discarded a limit is unavailable. Verify keeps the container until it can compare the attached CLI's exit with the daemon's observed exit and confirm the Node TAP summary is complete. Only an observed nonpassing check spends the fixture allowance. A refused start or an unconfirmed exit releases the lease with the allowance intact.
+
+A passing result and exactly one Review invocation commit together in the stage ledger. Restart validates the recorded `check-evidence@1` definition and runner metadata, artifact digest, sealed inputs and successor without using the installed runner's current definition. Review execution and richer failed-check evidence belong to later checkpoints.
+
+Verify publishes a private staging owner record beside the ledger before writing any check inputs. It publishes a separate socket record immediately before asking Docker to create the container. Both records become visible only after their full contents have been written, and a previous unpublished temporary can be reclaimed. A failed lookup on a fresh attempt leaves no socket claim, so a later resume can select a healthy local context. After create could have been issued, recovery under the writer lock reconciles the matching container on the recorded socket before replacing its old bind sources. Foreign ownership and a different claimed socket leave staging intact. Docker's CSV mount arguments preserve commas in the absolute ledger path while keeping both binds read-only. [Docker CLI mount parser](https://github.com/docker/cli/blob/v29.4.1/opts/mount.go#L24-L49)
+
 ### Decision 4 — Model completion as a transaction over evidence
 
 #### Fence worker ownership during takeover
