@@ -18,6 +18,7 @@ import {
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
+  successorCheckpoint,
 } from "./run-stage-checkpoint.js";
 import { countStageFailures } from "./run-stage-failures.js";
 import { findStageCompletion, insertStageCompletion } from "./run-stage-results.js";
@@ -57,46 +58,22 @@ async function requireStageInvocation(
   attemptId: string,
 ) {
   const entry = await findEntryDispatch(db, run.runId, run.intent.invocationId);
-  const plan = entry?.invocation;
-  if (checkpoint.node === DeliveryNode.Plan) {
-    if (plan?.attemptId !== attemptId || plan.nodeId !== DeliveryNode.Plan) {
-      throw new Error(`No Plan entry for attempt "${attemptId}"`);
+  let invocation = entry?.invocation;
+  if (invocation?.nodeId !== DeliveryNode.Plan) {
+    invocation = undefined;
+  }
+  // Each successor points to its unique accepted predecessor in the ledger.
+  while (invocation !== undefined) {
+    if (invocation.attemptId === attemptId && invocation.nodeId === checkpoint.node) {
+      return invocation;
     }
-    return plan;
+    const previous =
+      invocation.nodeId === DeliveryNode.Plan
+        ? stageCheckpoints[DeliveryNode.Plan]
+        : successorCheckpoint(invocation.nodeId);
+    invocation = (await findStageCompletion(db, previous, invocation))?.successor;
   }
-
-  const previous =
-    plan?.nodeId === DeliveryNode.Plan
-      ? await findStageCompletion(db, stageCheckpoints[DeliveryNode.Plan], plan)
-      : undefined;
-  if (checkpoint.node === DeliveryNode.Implement) {
-    if (previous?.successor.attemptId !== attemptId) {
-      throw new Error(`No accepted Plan successor for Implement attempt "${attemptId}"`);
-    }
-    return previous.successor;
-  }
-  const implementation =
-    previous === undefined
-      ? undefined
-      : await findStageCompletion(db, stageCheckpoints[DeliveryNode.Implement], previous.successor);
-  if (checkpoint.node === DeliveryNode.Verify) {
-    if (implementation?.successor.attemptId !== attemptId) {
-      throw new Error(`No accepted Implement successor for Verify attempt "${attemptId}"`);
-    }
-    return implementation.successor;
-  }
-  const verification =
-    implementation === undefined
-      ? undefined
-      : await findStageCompletion(
-          db,
-          stageCheckpoints[DeliveryNode.Verify],
-          implementation.successor,
-        );
-  if (verification?.successor.attemptId !== attemptId) {
-    throw new Error(`No accepted Verify successor for Review attempt "${attemptId}"`);
-  }
-  return verification.successor;
+  throw new Error(`No queued ${checkpoint.label} invocation for attempt "${attemptId}"`);
 }
 
 /** Claims the exact durable invocation when its grant and failure allowance remain available. */

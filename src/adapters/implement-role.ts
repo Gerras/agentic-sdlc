@@ -2,6 +2,7 @@ import type { EffectiveScenario } from "../controller/intake/scenarios.js";
 import { DeliveryNode } from "../controller/workflow/delivery-contracts.js";
 import { fixtureExportPath } from "./fixture-implementer.js";
 import { type PlanArtifact, readPlanTasks } from "./plan-role.js";
+import type { ReviewFinding } from "./review-role.js";
 import {
   isRoleRecord,
   type RoleAdapter,
@@ -11,11 +12,12 @@ import {
   runRoleAdapter,
 } from "./role-adapter.js";
 
-/** Supplies the accepted plan, sealed scenarios, and original Git blob to the fixture. */
+/** Supplies the accepted plan and sealed source, with Review's finding on a repair attempt. */
 export type ImplementInput = Readonly<{
   plan: PlanArtifact;
   scenarios: readonly Readonly<EffectiveScenario>[];
   source: string;
+  feedback?: ReviewFinding;
 }>;
 
 /** Holds the replacement contents for the single permitted fixture path. */
@@ -31,7 +33,7 @@ export type ImplementRoleInvocation = Omit<RoleAttemptIdentity, "stage" | "role"
 const implementerRole = "implementer";
 const fixtureEditLimitBytes = 64 * 1024;
 
-/** Validates a proposed or persisted replacement against the fixture path and original blob. */
+/** Checks that the fixture proposes a bounded replacement distinct from the supplied source. */
 export function readImplementEdit(
   value: unknown,
   { source }: Pick<ImplementInput, "source">,
@@ -64,7 +66,7 @@ export function readImplementEdit(
 
 const implementContract: RoleContract<ImplementInput, ImplementEdit> = {
   /** Copies sealed input before the adapter can observe it. */
-  prepareInput({ plan, scenarios, source }) {
+  prepareInput({ plan, scenarios, source, feedback }) {
     const tasks = readPlanTasks(plan.tasks);
     if (tasks === undefined) {
       throw new Error("Invalid accepted plan for the Implement fixture");
@@ -74,6 +76,7 @@ const implementContract: RoleContract<ImplementInput, ImplementEdit> = {
       plan: Object.freeze({ requirementsDigest: plan.requirementsDigest, tasks }),
       scenarios: Object.freeze(scenarios.map((scenario) => Object.freeze({ ...scenario }))),
       source,
+      ...(feedback === undefined ? {} : { feedback: Object.freeze({ ...feedback }) }),
     });
   },
   readOutput: readImplementEdit,

@@ -113,14 +113,14 @@ export async function prepareReviewCompletion(
   return { result, artifactBytes, successor };
 }
 
-/** Revalidates the recorded findings, attachment and pending repair without calling the reviewer. */
+/** Revalidates the recorded handoff and returns the finding for the queued repair. */
 export async function verifyReviewCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   saved: StageCompletion,
   input: ReviewInput,
   artifacts: ReviewArtifacts,
-): Promise<void> {
+): Promise<ReviewFinding> {
   const payload: unknown = JSON.parse(Buffer.from(saved.artifactBytes).toString("utf8"));
   const finding =
     isRecord(payload) && isRecord(payload.supportingEvidence)
@@ -137,4 +137,5 @@ export async function verifyReviewCompletion(
   ) {
     throw new Error("Stored Review completion does not match its sealed repair handoff");
   }
+  return finding;
 }

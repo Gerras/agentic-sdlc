@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { fixtureExportCandidate } from "../../adapters/fixture-implementer.js";
 import type { ImplementEdit } from "../../adapters/implement-role.js";
+import type { PlanArtifact } from "../../adapters/plan-role.js";
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import { QualificationError } from "../../runner/docker-check-command.js";
 import { runFixtureCheck } from "../../runner/docker-fixture-check.js";
@@ -26,6 +27,7 @@ type VerifyInput = {
   readonly saved: StageCompletion;
   readonly edit: ImplementEdit;
   readonly task: ReadyIntakeTask;
+  readonly plan: PlanArtifact;
   readonly planBytes: Uint8Array;
 };
 
@@ -33,7 +35,7 @@ type VerifyInput = {
 export async function advanceVerify(
   store: RunStore,
   run: RunRecord,
-  { saved, edit, task, planBytes }: VerifyInput,
+  { saved, edit, task, plan, planBytes }: VerifyInput,
   signal?: AbortSignal,
   target?: FixtureCheckTarget,
 ): Promise<ResumeTransition> {
@@ -49,6 +51,7 @@ export async function advanceVerify(
         invocation: accepted.successor,
         edit,
         task,
+        plan,
         artifacts: { planBytes, candidateBytes, checkBytes: accepted.artifactBytes },
       },
       signal,

@@ -7,10 +7,9 @@ export const fixtureExportBase =
   'export function formatQuantity(quantity?: number): string {\n  return "";\n}\n';
 export const fixtureZeroScenarioId = "export#Format%20zero/Stored%20zero";
 export const fixtureBlankScenarioId = "export#Write%20blank/Missing%20quantity";
-export const fixtureExportCandidate = fixtureExportBase.replace(
-  'return "";',
-  "return String(quantity ?? 0);",
-);
+const missingValueReturn = "return String(quantity ?? 0);";
+const blankPreservingReturn = 'return quantity === undefined ? "" : String(quantity);';
+export const fixtureExportCandidate = fixtureExportBase.replace('return "";', missingValueReturn);
 
 /** Identifies the sealed zero and missing-value requirements for the built-in export fixture. */
 export function matchesExportFixture(scenarios: readonly Readonly<EffectiveScenario>[]): boolean {
@@ -25,19 +24,23 @@ export function matchesExportFixture(scenarios: readonly Readonly<EffectiveScena
   );
 }
 
-/** Creates the in-memory implementer used to produce the initial export candidate. */
+/** Creates the in-memory implementer for the initial export change and its review-driven repair. */
 export function createFixtureImplementer(): ImplementRoleAdapter {
   return {
-    /** Returns the fixed source replacement, leaving the missing-value defect for later review. */
-    invoke({ scope: _scope, input: _input, ...identity }, signal) {
+    /** Proposes candidate A on entry and repairs the reviewed source when feedback is supplied. */
+    invoke({ scope: _scope, input, ...identity }, signal) {
       if (signal.aborted) {
         return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Interrupted });
       }
 
+      const contents =
+        input.feedback === undefined
+          ? fixtureExportCandidate
+          : input.source.replace(missingValueReturn, blankPreservingReturn);
       return Promise.resolve({
         ...identity,
         kind: RoleOutcomeKind.Succeeded,
-        output: { path: fixtureExportPath, contents: fixtureExportCandidate },
+        output: { path: fixtureExportPath, contents },
       });
     },
   };
