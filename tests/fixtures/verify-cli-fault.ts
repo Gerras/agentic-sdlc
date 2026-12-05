@@ -6,6 +6,34 @@ import { isRecord } from "../../src/controller/intake/openspec.js";
 import { resumeRun } from "./run-cli.js";
 import { queueImplement, runCli } from "./run-implement.js";
 
+const substitute = new URL("./verify-check-loader.js", import.meta.url).href;
+
+/** Selects the live Docker profile when requested, or a deterministic check for failure tests. */
+export function checkFlags(forcedContext?: string) {
+  const live = forcedContext === undefined && process.env.SDLC_TEST_DOCKER_CLI;
+  return live
+    ? {
+        command: [
+          "resume",
+          "--docker-cli",
+          live,
+          "--docker-context",
+          process.env.SDLC_TEST_DOCKER_CONTEXT ?? "default",
+        ],
+        preload: [],
+      }
+    : {
+        command: [
+          "resume",
+          "--docker-cli",
+          process.execPath,
+          "--docker-context",
+          forcedContext ?? "fixture-pass",
+        ],
+        preload: ["--import", substitute],
+      };
+}
+
 /** Commits the existing fixture stages through the CLI, leaving the Verify invocation pending. */
 export async function queueVerify(t: TestContext, name: string, stateDirectoryName?: string) {
   const { fixture, started } = await queueImplement(

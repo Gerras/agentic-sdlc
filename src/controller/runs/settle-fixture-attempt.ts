@@ -11,7 +11,8 @@ import { ResumeTransition } from "./resume-transition.js";
 /** A fixture result ready to commit, or a worker outcome with no accepted artifact. */
 type PreparedRoleOutcome =
   | { kind: typeof RoleOutcomeKind.Succeeded; completion: StageCompletion }
-  | { kind: Exclude<RoleOutcomeKind, typeof RoleOutcomeKind.Succeeded> };
+  | { kind: Exclude<RoleOutcomeKind, typeof RoleOutcomeKind.Succeeded> }
+  | { kind: typeof ResumeTransition.Blocked };
 
 /** The worker invocation and its stage-specific transaction after acquisition of the lease. */
 type FixtureAttempt = {
@@ -19,7 +20,7 @@ type FixtureAttempt = {
   accept(completion: StageCompletion): Promise<StageCompletionKind>;
 };
 
-/** Settles the acquired fixture lease, recording failures and fencing the completed result. */
+/** Settles the fixture lease, releasing a blocked attempt and recording actual worker failures. */
 export async function settleFixtureAttempt(
   store: RunStore,
   lease: StageLease,
@@ -32,8 +33,11 @@ export async function settleFixtureAttempt(
       await store.release(lease);
       return ResumeTransition.Interrupted;
     }
+    if (result.kind === ResumeTransition.Blocked) {
+      return (await store.release(lease)) ? ResumeTransition.Blocked : ResumeTransition.Busy;
+    }
     if (result.kind !== RoleOutcomeKind.Succeeded) {
-      const failures = await store.recordStageFailure(lease, result.kind);
+      const failures = await store.stages.recordStageFailure(lease, result.kind);
       if (failures === undefined) {
         return ResumeTransition.Busy;
       }

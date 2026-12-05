@@ -12,15 +12,15 @@ import {
   type RunRecord,
   readRun,
 } from "./run-record.js";
-import { countStageFailures } from "./run-stage-failures.js";
+import { canQueueRepair } from "./run-repair-traversals.js";
 import {
   checkedCompletion,
-  findStageCompletion,
-  insertStageCompletion,
   type StageCheckpoint,
   type StageCompletion,
   stageCheckpoints,
-} from "./run-stage-results.js";
+} from "./run-stage-checkpoint.js";
+import { countStageFailures } from "./run-stage-failures.js";
+import { findStageCompletion, insertStageCompletion } from "./run-stage-results.js";
 
 /** The current ownership generation and policy grant snapshot for a queued attempt. */
 export interface StageLease extends RunLease {
@@ -79,10 +79,24 @@ async function requireStageInvocation(
     previous === undefined
       ? undefined
       : await findStageCompletion(db, stageCheckpoints[DeliveryNode.Implement], previous.successor);
-  if (implementation?.successor.attemptId !== attemptId) {
-    throw new Error(`No accepted Implement successor for Verify attempt "${attemptId}"`);
+  if (checkpoint.node === DeliveryNode.Verify) {
+    if (implementation?.successor.attemptId !== attemptId) {
+      throw new Error(`No accepted Implement successor for Verify attempt "${attemptId}"`);
+    }
+    return implementation.successor;
   }
-  return implementation.successor;
+  const verification =
+    implementation === undefined
+      ? undefined
+      : await findStageCompletion(
+          db,
+          stageCheckpoints[DeliveryNode.Verify],
+          implementation.successor,
+        );
+  if (verification?.successor.attemptId !== attemptId) {
+    throw new Error(`No accepted Verify successor for Review attempt "${attemptId}"`);
+  }
+  return verification.successor;
 }
 
 /** Claims the exact durable invocation when its grant and failure allowance remain available. */
@@ -145,6 +159,9 @@ export async function completeStage(
   }
   const grantDigest = readGrant(run);
   if (grantDigest === undefined || grantDigest !== lease.grantDigest) {
+    return StageCompletionKind.Blocked;
+  }
+  if (checkpoint.node === DeliveryNode.Review && !(await canQueueRepair(db, run))) {
     return StageCompletionKind.Blocked;
   }
 

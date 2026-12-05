@@ -18,7 +18,7 @@ test("identical Plan result replay is idempotent and conflicting replay preserve
   const runs = runRows(fixture);
   const store = await RunStore.open(join(fixture.stateDir, "runs.sqlite"));
   try {
-    const saved = await store.findPlan(invocation);
+    const saved = await store.stages.findPlan(invocation);
     assert.ok(saved);
     const oldLease = {
       runId: started.runId,
@@ -29,7 +29,7 @@ test("identical Plan result replay is idempotent and conflicting replay preserve
       grantDigest: "retired-grant",
     };
     const projectPolicy = () => assert.fail("Accepted replays must use the committed disposition");
-    assert.equal(await store.completePlan(oldLease, saved, projectPolicy), "replayed");
+    assert.equal(await store.stages.completePlan(oldLease, saved, projectPolicy), "replayed");
 
     const artifactBytes = Buffer.from(JSON.stringify({ requirementsDigest: "different" }));
     const plan = { type: "plan@1", digest: digestBytes(artifactBytes) };
@@ -39,10 +39,10 @@ test("identical Plan result replay is idempotent and conflicting replay preserve
       successor: { ...saved.successor, inputs: { ...saved.successor.inputs, plan } },
     };
     await assert.rejects(
-      store.completePlan(oldLease, conflict, projectPolicy),
+      store.stages.completePlan(oldLease, conflict, projectPolicy),
       /conflicting plan result replay/iu,
     );
-    assert.deepEqual(await store.findPlan(invocation), saved);
+    assert.deepEqual(await store.stages.findPlan(invocation), saved);
   } finally {
     await store.close();
   }
@@ -196,7 +196,10 @@ test("schema 6 preserves accepted Plan receipts and earlier failures from schema
   assert.deepEqual(runRows(fixture), runs);
   const reopened = await RunStore.open(path);
   try {
-    assert.deepEqual((await reopened.readDeliveryStageHistory(invocation)).failures, failures);
+    assert.deepEqual(
+      (await reopened.stages.readDeliveryStageHistory(invocation)).failures,
+      failures,
+    );
   } finally {
     await reopened.close();
   }

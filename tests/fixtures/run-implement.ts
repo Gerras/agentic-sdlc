@@ -23,6 +23,7 @@ const cliTimeoutMs = 30_000;
 /** Controls the fixture checkout, Git inputs and external ledger directory. */
 type ImplementFixtureOptions = {
   stateDirectoryName?: string;
+  risk?: "low" | "medium";
   source?: string;
   tasks?: string;
   normalizeCrLf?: boolean;
@@ -75,6 +76,14 @@ export async function queueImplement(
   }
   writeFixture(project, {
     [exportPath]: options.source ?? baseSource,
+    ...(options.risk === undefined
+      ? {}
+      : {
+          "openspec/harness.json": JSON.stringify({
+            checks: ["unit"],
+            riskPolicy: { tasks: { "1.1": options.risk } },
+          }),
+        }),
     ...(eolPaths.length > 0
       ? { ".gitattributes": eolPaths.map((path) => `${path} text eol=crlf\n`).join("") }
       : {}),

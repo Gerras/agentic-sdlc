@@ -24,7 +24,7 @@ export async function advanceImplement(
   signal?: AbortSignal,
   check?: FixtureCheckTarget,
 ): Promise<ResumeTransition> {
-  const { completion: saved } = await store.readDeliveryStageHistory(invocation);
+  const { completion: saved } = await store.stages.readDeliveryStageHistory(invocation);
   if (saved !== undefined) {
     const edit = await verifyImplementCompletion(run, invocation, saved, planBytes);
     const task = selectFixtureTask(run, inputs);
@@ -41,7 +41,7 @@ export async function advanceImplement(
 
   /** Recomputes the grant for the sealed task under the ledger writer lock. */
   const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
-  const acquired = await store.acquireDeliverySuccessor(
+  const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
     abandonedRunOwner(run.lease),
@@ -83,7 +83,7 @@ export async function advanceImplement(
       },
       /** Accepts the candidate and queues Verify in the same fenced transaction. */
       accept(completion) {
-        return store.completeDeliverySuccessor(lease, completion, readGrant);
+        return store.stages.completeDeliverySuccessor(lease, completion, readGrant);
       },
     },
     signal,

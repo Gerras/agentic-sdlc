@@ -56,7 +56,7 @@ async function advanceFixture(
   }
 }
 
-/** Advances one durable stage, using the selected Docker profile for a queued fixture check. */
+/** Advances one durable stage, using Docker for a queued check and sealed inputs for Review. */
 export async function resumeRun(
   runId: string,
   configuredState?: string,

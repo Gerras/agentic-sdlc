@@ -105,6 +105,7 @@ export const blank = "export#Write%20blank/Missing%20quantity";
 export const negative = "export#Preserve%20negative%20quantities/Negative%20quantity";
 export const heading = "export#Escape%20headings/Comma%20in%20heading";
 export const validation = "validation#Validate%20rows/Valid%20row";
+export const correctedExportReturn = "return quantity === undefined ? String() : String(quantity);";
 
 export const taskOne = {
   dependsOn: [],

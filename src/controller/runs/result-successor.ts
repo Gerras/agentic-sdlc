@@ -1,7 +1,7 @@
 import type { RunRecord } from "../../store/run-store.js";
 import { BindingSourceKind } from "../workflow/definition.js";
-import { DispatchSelectionKind } from "../workflow/dispatch-state.js";
-import type { StageInvocation, StageResult } from "../workflow/messages.js";
+import { DispatchEvidenceKind, DispatchSelectionKind } from "../workflow/dispatch-state.js";
+import type { ArtifactRef, StageInvocation, StageResult } from "../workflow/messages.js";
 import { emptyDispatchHistory } from "./plan-entry.js";
 import { prepareRunStage, readRunStageInputs } from "./stage-dispatch.js";
 
@@ -12,13 +12,18 @@ type OutputTransition = {
   readonly bytes: Uint8Array;
   readonly destination: string;
   readonly carriedInputs?: Readonly<Record<string, Uint8Array>>;
+  readonly reviewEvidence?: {
+    readonly id: string;
+    readonly ref: ArtifactRef;
+    readonly bytes: Uint8Array;
+  };
 };
 
 /** Resolves the next invocation from the sealed graph and the proposed result's exact lineage. */
 export async function prepareResultSuccessor(
   run: RunRecord,
   invocation: StageInvocation,
-  { result, port, bytes, destination, carriedInputs }: OutputTransition,
+  { result, port, bytes, destination, carriedInputs, reviewEvidence }: OutputTransition,
 ): Promise<StageInvocation> {
   const { workflow, scope } = readRunStageInputs(run);
   const { runId, nodeId, attemptId } = invocation;
@@ -49,8 +54,16 @@ export async function prepareResultSuccessor(
         }
         return undefined;
       },
-      /** Resolves only artifacts bound at this attempt's invocation or result ports. */
+      /** Resolves only the producer's port bindings and its own review attachment. */
       async readArtifact(address) {
+        if (
+          address.kind === DispatchEvidenceKind.Review &&
+          address.runId === runId &&
+          address.attemptId === attemptId &&
+          reviewEvidence?.id === address.evidenceId
+        ) {
+          return { ref: reviewEvidence.ref, bytes: reviewEvidence.bytes, scope };
+        }
         if (
           address.runId !== runId ||
           (address.kind !== BindingSourceKind.ResultOutput &&

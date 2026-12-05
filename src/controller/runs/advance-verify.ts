@@ -12,6 +12,7 @@ import {
   type StageCompletion,
 } from "../../store/run-store.js";
 import type { ReadyIntakeTask } from "../intake/tasks.js";
+import { advanceReview } from "./advance-review.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { digestRecord } from "./manifest-digest.js";
 import { ResumeTransition } from "./resume-transition.js";
@@ -28,7 +29,7 @@ type VerifyInput = {
   readonly planBytes: Uint8Array;
 };
 
-/** Runs the queued fixture check with a current grant and accepts one bound Review successor. */
+/** Advances a queued fixture check, or restores its receipt and advances Review. */
 export async function advanceVerify(
   store: RunStore,
   run: RunRecord,
@@ -38,10 +39,20 @@ export async function advanceVerify(
 ): Promise<ResumeTransition> {
   const invocation = saved.successor;
   const { artifactBytes: candidateBytes } = saved;
-  const { completion: accepted } = await store.readDeliveryStageHistory(invocation);
+  const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
     await verifyCheckCompletion(run, invocation, accepted, planBytes, candidateBytes);
-    return ResumeTransition.Finished;
+    return advanceReview(
+      store,
+      run,
+      {
+        invocation: accepted.successor,
+        edit,
+        task,
+        artifacts: { planBytes, candidateBytes, checkBytes: accepted.artifactBytes },
+      },
+      signal,
+    );
   }
   if (target === undefined) {
     return ResumeTransition.Finished;
@@ -55,7 +66,7 @@ export async function advanceVerify(
   }
   /** Takes the current policy snapshot for both claim and commit. */
   const readGrant = (current: RunRecord) => bindFixtureGrant(current, task);
-  const acquired = await store.acquireDeliverySuccessor(
+  const acquired = await store.stages.acquireDeliverySuccessor(
     invocation,
     localRunOwner(),
     abandonedRunOwner(run.lease),
@@ -104,7 +115,7 @@ export async function advanceVerify(
       },
       /** Commits the check evidence and Review invocation while the observed grant remains current. */
       accept(completion) {
-        return store.completeDeliverySuccessor(lease, completion, readGrant);
+        return store.stages.completeDeliverySuccessor(lease, completion, readGrant);
       },
     },
     signal,
