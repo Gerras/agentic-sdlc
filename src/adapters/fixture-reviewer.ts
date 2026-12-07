@@ -1,18 +1,31 @@
 import { DeliveryOutcome } from "../controller/workflow/delivery-contracts.js";
 import { fixtureBlankScenarioId } from "./fixture-implementer.js";
-import type { ReviewRoleAdapter } from "./review-role.js";
+import { type ReviewRoleAdapter, reviewedExportScenarios } from "./review-role.js";
 import { RoleOutcomeKind } from "./role-adapter.js";
 
 const missingValueFallback =
   /^export function formatQuantity\(quantity\?: number\): string \{\r?\n {2}return String\(quantity \?\? 0\);\r?\n\}\r?\n?$/u;
+const blankPreservingFormatter =
+  /^export function formatQuantity\(quantity\?: number\): string \{\r?\n {2}return quantity === undefined \? "" : String\(quantity\);\r?\n\}\r?\n?$/u;
 
-/** Creates a reviewer that recognizes the faulty return in the sealed export source. */
+/** Creates a reviewer that assesses the sealed fixture source for the relevant export scenarios. */
 export function createFixtureReviewer(): ReviewRoleAdapter {
   return {
-    /** Reports the missing-value defect only when it is present in the sealed fixture edit. */
+    /** Recognizes the zero fallback and independently checks the repaired formatter's two branches. */
     invoke({ scope: _scope, input, ...identity }, signal) {
       if (signal.aborted) {
         return Promise.resolve({ ...identity, kind: RoleOutcomeKind.Interrupted });
+      }
+      if (input.repaired && blankPreservingFormatter.test(input.candidate.contents)) {
+        return Promise.resolve({
+          ...identity,
+          kind: RoleOutcomeKind.Succeeded,
+          output: {
+            outcome: DeliveryOutcome.Approved,
+            candidateDigest: input.candidateDigest,
+            scenarioIds: reviewedExportScenarios,
+          },
+        });
       }
       const scenario = input.scenarios.find(({ id }) => id === fixtureBlankScenarioId);
       if (scenario === undefined || !missingValueFallback.test(input.candidate.contents)) {

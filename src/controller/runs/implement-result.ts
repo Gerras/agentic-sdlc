@@ -62,12 +62,13 @@ export async function prepareImplementCompletion(
   return { result, artifactBytes, successor };
 }
 
-/** Checks a committed Implement receipt and returns the accepted edit without reading the checkout. */
+/** Restores the edit against its worker input, keeping its receipt sealed to the original Git base. */
 export async function verifyImplementCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   completion: StageCompletion,
   planBytes: Uint8Array,
+  source = fixtureExportBase,
 ): Promise<ImplementEdit> {
   const data: unknown = JSON.parse(Buffer.from(completion.artifactBytes).toString("utf8"));
   if (!isRecord(data) || !Array.isArray(data.edits) || data.edits.length !== 1) {
@@ -75,7 +76,7 @@ export async function verifyImplementCompletion(
   }
   const raw: unknown = data.edits[0];
   const edit = isRecord(raw)
-    ? readImplementEdit({ path: raw.path, contents: raw.contents }, { source: fixtureExportBase })
+    ? readImplementEdit({ path: raw.path, contents: raw.contents }, { source })
     : undefined;
   if (edit === undefined) {
     throw new Error("Invalid stored Implement edit");

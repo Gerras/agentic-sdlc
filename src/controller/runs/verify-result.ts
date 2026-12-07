@@ -1,11 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  type FixtureCheck,
   fixtureCheckEngine,
-  fixtureCheckFile,
   fixtureCheckId,
   fixtureCheckImage,
-  fixtureCheckPass,
-  fixtureCheckSource,
 } from "../../runner/fixture-check.js";
 import type { RunRecord, StageCompletion } from "../../store/run-store.js";
 import { isRecord } from "../intake/openspec.js";
@@ -25,6 +23,11 @@ import { digestBytes } from "./manifest-digest.js";
 import { prepareResultSuccessor } from "./result-successor.js";
 
 const digestPattern = /^sha256:[a-f0-9]{64}$/u;
+const originalRepairDefinition = {
+  file: "export-zero-and-blank.test.mjs",
+  digest: "sha256:31f48234e6d8c2f5b73b52bd4e21783808d4021412e4831ece913beb1495a39d",
+  tests: 2,
+} as const;
 
 /** Captures the successful check's policy snapshot and observed execution interval. */
 export type CheckObservation = {
@@ -49,25 +52,30 @@ function verifyBindings(invocation: StageInvocation) {
   return { candidate, plan, requirements };
 }
 
-/** Binds fresh passing evidence to its exact inputs and the runner that observed the check. */
+/** Records the runner's expected count with the passing evidence and sealed inputs. */
 export function prepareVerifyCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   planBytes: Uint8Array,
   candidateBytes: Uint8Array,
+  check: FixtureCheck,
   observation: CheckObservation,
 ): Promise<StageCompletion> {
   const { candidate, plan, requirements } = verifyBindings(invocation);
   const artifactBytes = Buffer.from(
     JSON.stringify({
       check: fixtureCheckId,
-      definition: { file: fixtureCheckFile, digest: digestBytes(fixtureCheckSource) },
+      definition: { file: check.file, digest: digestBytes(check.source) },
+      expectedTests: check.tests,
       runner: { engine: fixtureCheckEngine, image: fixtureCheckImage },
       candidateDigest: candidate.digest,
       planDigest: plan.digest,
       requirementsDigest: requirements.digest,
       ...observation,
-      ...fixtureCheckPass,
+      exitCode: 0,
+      tests: check.tests,
+      passed: check.tests,
+      skipped: 0,
     }),
   );
   return evidenceHandoff(run, invocation, planBytes, candidateBytes, artifactBytes);
@@ -117,7 +125,7 @@ function recordedDigest(value: unknown): value is string {
 }
 
 /** Validates the historical check-evidence@1 format without using today's runner definition. */
-function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
+function validateRecordedEvidence(value: unknown, invocation: StageInvocation, repaired: boolean) {
   const { candidate, plan, requirements } = verifyBindings(invocation);
   if (
     !isRecord(value) ||
@@ -143,6 +151,7 @@ function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
     typeof value.tests !== "number" ||
     !Number.isSafeInteger(value.tests) ||
     value.tests <= 0 ||
+    !matchesRecordedTestCount(value.definition, value.tests, value.expectedTests, repaired) ||
     value.passed !== value.tests ||
     value.skipped !== 0
   ) {
@@ -150,16 +159,35 @@ function validateRecordedEvidence(value: unknown, invocation: StageInvocation) {
   }
 }
 
-/** Verifies a saved check and Review handoff without rerunning Docker or rebinding policy history. */
+/** Uses the sealed expectation, or the original definition for repair evidence predating that field. */
+function matchesRecordedTestCount(
+  definition: Record<string, unknown>,
+  tests: number,
+  expectedTests: unknown,
+  repaired: boolean,
+): boolean {
+  if (expectedTests !== undefined) {
+    return expectedTests === tests;
+  }
+  return (
+    !repaired ||
+    (definition.file === originalRepairDefinition.file &&
+      definition.digest === originalRepairDefinition.digest &&
+      tests === originalRepairDefinition.tests)
+  );
+}
+
+/** Validates a saved check against the definition that ran and verifies its Review handoff. */
 export async function verifyCheckCompletion(
   run: RunRecord,
   invocation: StageInvocation,
   saved: StageCompletion,
   planBytes: Uint8Array,
   candidateBytes: Uint8Array,
+  repaired: boolean,
 ): Promise<void> {
   const value: unknown = JSON.parse(Buffer.from(saved.artifactBytes).toString("utf8"));
-  validateRecordedEvidence(value, invocation);
+  validateRecordedEvidence(value, invocation, repaired);
   const expected = await evidenceHandoff(
     run,
     invocation,

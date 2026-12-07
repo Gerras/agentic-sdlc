@@ -28,7 +28,7 @@ function replay(path: string, review: StageInvocation, mode: "identical" | "conf
   return result;
 }
 
-test("a stopped Review commit resumes at one charged repair and rejects a conflicting replay", async (t) => {
+test("a stopped Review commit exposes one charged repair and rejects a conflicting replay", async (t) => {
   const { fixture, runId, review, verification } = await queueReview(t, "review-after-commit");
   const path = join(fixture.stateDir, "runs.sqlite");
   const before = await statusRun(fixture, runId);
@@ -49,8 +49,7 @@ test("a stopped Review commit resumes at one charged repair and rejects a confli
   assert.equal(repairs.length, 1);
   assert.equal(rows.length, 5);
 
-  const recovered = await resumeRun(fixture, runId);
-  assert.equal(recovered.transition, "finished");
+  const recovered = await statusRun(fixture, runId);
   assert.equal(recovered.runId, runId);
   assert.equal(recovered.reportPath, before.reportPath);
   assert.ok(readFileSync(before.reportPath, "utf8").includes(runId));
@@ -127,9 +126,6 @@ test("a stopped Review commit resumes at one charged repair and rejects a confli
   const conflict = replay(path, review, "conflicting");
   assert.equal(conflict.status, 1);
   assert.match(conflict.stderr, /Conflicting Review result replay/);
-  const resumed = await resumeRun(fixture, runId);
-  assert.equal(resumed.transition, "finished");
-  assert.partialDeepStrictEqual(resumed.output, { deliveryReview: receipt });
   assert.partialDeepStrictEqual((await statusRun(fixture, runId)).output, {
     deliveryReview: receipt,
   });
