@@ -2,22 +2,23 @@
 
 ### Requirement: Routes honor role, capability and billing policy
 
-The replacement harness SHALL execute agent roles through Pi sessions from its normal delivery entry point. It SHALL resolve an available model, reasoning level and credential mode allowed by policy, record the route used, expose capability or authentication failures, and allow only qualified Pi routes with permitted billing and isolation. The credential-bearing Pi process SHALL use trusted settings, resource discovery and tool configuration and start a fresh session for each role attempt.
+The public `node --run start -- ...` command SHALL execute agent roles in Pi SDK sessions by default. It SHALL resolve an available model, reasoning level and credential mode allowed by policy, record the route used, expose capability or authentication failures, and allow only qualified Pi routes with permitted billing and isolation. The credential-bearing Pi process SHALL use trusted settings, resource discovery and tool configuration and start a fresh session for each role attempt.
 
 #### Scenario: A controlled provider exercises the production role path
 
-- **WHEN** a run enters through the replacement's normal entry point with a controlled Pi provider, and the implementer requests an allowed edit followed by fresh independent review
-- **THEN** the run observes a real Pi tool execution and its candidate effect, and the reviewer starts a distinct Pi session with the sealed diff, a read-only tool set and no implementer conversation
+- **WHEN** a developer starts one approved, mapped OpenSpec task with `node --run start -- ...` and a controlled model provider using the default runtime
+- **THEN** an authorized Pi implementer tool edits the isolated candidate and the named independent check executes against its sealed bytes
+- **AND** a fresh read-only Pi reviewer receives the actual diff, digest and observed check result without inheriting the implementer's conversation. Acceptance requires both a passing check and reviewer approval for that same digest.
 
 #### Scenario: The previous controller is unavailable
 
-- **WHEN** the replacement runs the mapped zero/blank task with Pi available and the legacy delivery dispatcher disabled
-- **THEN** it can still implement, check, review, repair and accept through the Pi-first entry point with the required evidence
+- **WHEN** the developer starts the mapped zero/blank task through the same public command with Pi available and the prototype dispatcher disabled
+- **THEN** the run implements, checks, reviews, repairs and accepts the candidate with the required evidence
 
 #### Scenario: The required Pi runtime is unavailable
 
-- **WHEN** the replacement entry point cannot initialize Pi for a requested role
-- **THEN** it reports the blocked role and dispatches no substitute agent or legacy controller workflow
+- **WHEN** the developer starts that task through the same public command and Pi cannot initialize
+- **THEN** the command reports the initialization failure and stops before dispatching any role
 
 #### Scenario: A subscription session expires
 

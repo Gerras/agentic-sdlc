@@ -7,9 +7,11 @@ context: |
   proposal, delta specs, design, verifiable tasks and acceptance record together.
   Build the replacement harness under v2/ on the Pi coding-agent SDK. Read the
   active change's Pi-first design and tasks before adding runtime code. Exercise
-  real Pi sessions and tools in the first slice. Evaluate Pi Durable for recovery
-  before writing custom workflow machinery. The old controller supplies regression
-  cases and compatibility for existing runs.
+  the public `node --run start -- ...` command in the first slice. A Pi role edits
+  the scoped candidate, its named check runs, and a fresh Pi reviewer receives
+  the diff and check result. Use native tool factories and evaluate Pi Durable before
+  writing custom workflow machinery. The prototype supplies regression cases.
+  Start run storage and report history with runs created on Pi.
   Resume from the relevant active change. Keep executable checks with the code
   or fixtures they exercise. Link their results from the change.
   Risk determines design depth, independent review and human involvement.

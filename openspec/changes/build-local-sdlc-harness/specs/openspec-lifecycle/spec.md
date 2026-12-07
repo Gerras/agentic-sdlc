@@ -111,7 +111,7 @@ Before any dispatch, intake SHALL validate every supported entry and outcome pat
 
 #### Scenario: Replay a delivery run against its sealed graph
 
-- **WHEN** a caller replays the original start key or resumes a delivery run with a supported pin
+- **WHEN** a caller replays a Pi run's original start key or resumes that run with a supported workflow pin
 - **THEN** the controller uses the same UUID and sealed graph, preserving the identity and committed disposition of the pending invocation across retries
 - **WHEN** a saved delivery pin has an unsupported version
 - **THEN** replay and resume report the version error before dispatch or mutation of the run or its pending invocation
@@ -153,7 +153,7 @@ The gate SHALL accept optional written feedback with any outcome. On a route tha
 
 ### Requirement: The approved plan revision governs runnable work
 
-The controller SHALL validate the graph against pinned requirements, checks, dependencies and scope. Each split child SHALL identify one task in its immediate parent revision and inherit its restrictions. Approval SHALL atomically select the exact plan and mapping for policy and dispatch. Recovery SHALL retain that revision, task identities and valid completion evidence. Runs pinned to delivery workflow version 2 SHALL keep their Plan contract.
+The controller SHALL validate the graph against pinned requirements, checks, dependencies and scope. Each split child SHALL identify one task in its immediate parent revision and inherit its restrictions. Approval SHALL atomically select the exact plan and mapping for policy and dispatch. Recovery SHALL retain that revision, task identities and valid completion evidence.
 
 #### Scenario: Dispatch the new task after restart
 
