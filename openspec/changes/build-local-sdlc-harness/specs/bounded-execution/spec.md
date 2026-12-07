@@ -67,12 +67,20 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 ### Requirement: A human-in-the-loop gate resolves one scoped request
 
-The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with the action, scope, revision or candidate, choices, evidence and prior attempts. Only the operator may resolve a current request. The controller SHALL persist the outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with its action, scope, revision or candidate, choices, evidence and prior attempts. Only the trusted local operator interface outside worker access may resolve it. The controller SHALL persist outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: Knowing the request ID gives a worker no decision authority
+
+- **WHEN** a worker is given the correct pending request ID and attempts to approve through its available interfaces
+- **THEN** the request stays pending with zero accepted decisions and zero continuations
+- **WHEN** the operator approves the same ID through the trusted local interface and retries after a lost reply
+- **THEN** the controller records one decision and one continuation
 
 #### Scenario: An operator resumes a pending decision after a restart
 
-- **WHEN** the controller stops with a Plan approval pending and a fresh process resumes the same run UUID
-- **THEN** the operator sees the original request ID and invocation, plan revision, proposed scope, choices, evidence and attempt history, and an independently eligible task can proceed while Implement waits
+- **WHEN** a fresh process resumes run A with its whole-change Plan approval pending
+- **THEN** the operator sees the original request ID and invocation, plan revision, scope, choices, evidence and attempt history
+- **AND** a separately authorized task in run B on a different change commits while A retains its pending request and no Implement invocation for A starts
 - **WHEN** the operator approves, the controller commits the decision and stops before dispatch, and a fresh process receives the identical response again
 - **THEN** it returns the recorded decision and the ledger contains exactly one continuation for that invocation
 

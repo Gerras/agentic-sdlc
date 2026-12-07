@@ -91,12 +91,19 @@ A workflow SHALL compose registered stages through a common versioned invocation
 - **AND** the second binds the unresolved finding, reviewed candidate, check evidence and repair history, and routes a request to replan to Plan when policy and both traversal budgets permit it
 - **AND** both placements consume the ordinary Plan and Review results through their declared bindings
 
+#### Scenario: Approval releases only the plan the operator saw
+
+- **WHEN** the operator approves plan A and the controller prepares Implement after a restart
+- **THEN** Implement receives A from the original accepted Plan invocation and output port, with its sealed digest and the gate decision recorded
+- **WHEN** the handoff instead pairs that approval with plan B, or cites another producer attempt even with identical bytes
+- **THEN** the controller rejects the handoff before Implement dispatch
+
 #### Scenario: Place the gate before Merge
 
-- **WHEN** a workflow places the registered HITL gate between Review and Merge and binds the reviewed commit, its diff, check results and target branch to the request
-- **THEN** Merge waits for the operator's decision. Approval releases that commit for that target if repository policy and the merge grant permit it. A decline stops the merge.
-- **WHEN** the candidate commit or target branch changes before Merge acts
-- **THEN** the controller requires a fresh decision for the revised merge request
+- **WHEN** a workflow places the gate before Merge, the request identifies the candidate SHA, destination repository, branch and reviewed tip SHA, and the operator sees the evidence for that pair
+- **THEN** approval permits the authorized Merge to update that ref conditional on its tip still matching the reviewed SHA. A decline stops the merge.
+- **WHEN** `main` advances after approval while the candidate SHA and branch name stay the same, even between the final check and the ref update
+- **THEN** the conditional update fails and preserves the advanced tip. Merging against it requires current evidence and a fresh decision, as does changing the candidate or destination.
 
 ### Requirement: Each stage input has an unambiguous source on every reachable path
 
@@ -142,7 +149,23 @@ The gate SHALL accept optional written feedback with any outcome. On a route tha
 
 - **WHEN** the operator returns a plan for rework with the feedback “Give the missing-value check its own task” and the run restarts after the permitted replan commits but before dispatch
 - **THEN** the next Plan attempt receives the reviewed plan and that exact feedback from the committed decision, and replaying the response leaves one attempt and one replan charge
-- **AND** the planner produces a revised plan with a separate task for the missing-value check
+- **AND** the planner proposes a revision with a new missing-value task and the controller presents it for approval with both revisions available for inspection
+
+### Requirement: The approved plan revision governs runnable work
+
+For a workflow with Plan approval, the controller SHALL validate a proposed task graph against the pinned requirements, required checks, dependencies and authorized scope. Approval of that exact valid revision SHALL atomically select it for policy and dispatch. Recovery SHALL retain the selected revision, its task identities and valid completion evidence. V2 runs SHALL keep their pinned Plan contract.
+
+#### Scenario: Dispatch the new task after restart
+
+- **WHEN** the operator approves the revised plan with the missing-value task and the controller restarts before dispatch
+- **THEN** status shows the approved revision, and its new task waits for its named prerequisite
+- **WHEN** that prerequisite commits and current policy grants the task's scope
+- **THEN** the controller dispatches the new task ID once with that revision's plan and check, and replay of the approval preserves the same invocation
+
+#### Scenario: Reject an invalid revision before it can govern work
+
+- **WHEN** a proposed split introduces a cyclic or unknown dependency, drops a required scenario or check, names an unknown check or widens the authorized scope
+- **THEN** the controller identifies the invalid mapping, preserves the prior revision and dispatches no work from the proposal
 
 ### Requirement: Feedback creates bounded, recoverable attempts
 
