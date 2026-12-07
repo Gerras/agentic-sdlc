@@ -15,6 +15,7 @@ import {
 } from "./manifest-files.js";
 import { gitLineEndings } from "./manifest-line-endings.js";
 import type { SelectedChange } from "./manifest-planning.js";
+import { acceptancePatchFilename, reportFilename } from "./report-files.js";
 
 export type { WorkingInput } from "./manifest-files.js";
 
@@ -69,8 +70,9 @@ export async function readGitTree(project: string, tree: string): Promise<Tracke
   );
 }
 
+/** Identifies report projections to exclude from the candidate fingerprint. */
 export function isGeneratedReportPath(changePath: string): boolean {
-  if (changePath === "verification.md") {
+  if (changePath === reportFilename) {
     return true;
   }
   const [directory, runId, filename, ...rest] = changePath.split("/");
@@ -78,7 +80,7 @@ export function isGeneratedReportPath(changePath: string): boolean {
     directory === "runs" &&
     runId !== undefined &&
     isRunId(runId) &&
-    filename === "verification.md" &&
+    (filename === reportFilename || filename === acceptancePatchFilename) &&
     rest.length === 0
   );
 }

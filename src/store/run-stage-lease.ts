@@ -17,12 +17,12 @@ import {
   checkedCompletion,
   resultCheckpoint,
   type StageCheckpoint,
-  type StageCompletion,
+  type StageReceipt,
   stageCheckpoints,
   successorCheckpoint,
 } from "./run-stage-checkpoint.js";
 import { countStageFailures } from "./run-stage-failures.js";
-import { findStageCompletion, insertStageCompletion } from "./run-stage-results.js";
+import { findStageReceipt, insertStageCompletion } from "./run-stage-results.js";
 
 /** The current ownership generation and policy grant snapshot for a queued attempt. */
 export interface StageLease extends RunLease {
@@ -72,7 +72,7 @@ async function requireStageInvocation(
       invocation.nodeId === DeliveryNode.Plan
         ? stageCheckpoints[DeliveryNode.Plan]
         : successorCheckpoint(invocation.nodeId);
-    invocation = (await findStageCompletion(db, previous, invocation))?.successor;
+    invocation = (await findStageReceipt(db, previous, invocation))?.successor;
   }
   throw new Error(`No queued ${checkpoint.label} invocation for attempt "${attemptId}"`);
 }
@@ -96,7 +96,7 @@ export async function acquireStageLease(
   if (!isDeepStrictEqual(invocation, requested)) {
     throw new Error(`${checkpoint.label} invocation changed during acquisition`);
   }
-  if (await findStageCompletion(db, checkpoint, invocation)) {
+  if (await findStageReceipt(db, checkpoint, invocation)) {
     return { kind: AcquireOutcomeKind.Finished };
   }
   const grantDigest = readGrant(run);
@@ -110,12 +110,12 @@ export async function acquireStageLease(
   return acquired;
 }
 
-/** Accepts and advances a stage under the writer lock or returns its prior disposition. */
+/** Commits a stage handoff or terminal result under the writer lock, with idempotent replay. */
 export async function completeStage(
   db: RunQueries,
   checkpoint: StageCheckpoint,
   lease: StageLease,
-  submitted: StageCompletion,
+  submitted: StageReceipt,
   readGrant: ReadStageGrant,
 ): Promise<StageCompletionKind> {
   const { runId, attemptId } = lease;
@@ -125,7 +125,7 @@ export async function completeStage(
   const invocation = await requireStageInvocation(db, run, checkpoint, attemptId);
   const selected = resultCheckpoint(checkpoint, submitted.result.outcome);
   const checked = checkedCompletion(selected, invocation, submitted);
-  const saved = await findStageCompletion(db, checkpoint, invocation);
+  const saved = await findStageReceipt(db, checkpoint, invocation);
   if (saved !== undefined) {
     const { digest: _digest, ...completion } = checked;
     if (!isDeepStrictEqual(saved, completion)) {

@@ -21,6 +21,14 @@ export interface StageCompletion {
   readonly successor: StageInvocation;
 }
 
+/** A committed result that ends delivery without creating another invocation. */
+export type TerminalStageCompletion = Omit<StageCompletion, "successor"> & {
+  readonly successor?: never;
+};
+
+/** The ledger receipt for either a stage handoff or a terminal decision. */
+export type StageReceipt = StageCompletion | TerminalStageCompletion;
+
 export const stageCheckpoints = {
   [DeliveryNode.Plan]: {
     node: DeliveryNode.Plan,
@@ -63,6 +71,13 @@ export const stageCheckpoints = {
     nextLabel: "repair Implement",
     carryInputs: [DeliveryPort.Requirements, DeliveryPort.Plan, DeliveryPort.Candidate],
   },
+  [DeliveryNode.Accept]: {
+    node: DeliveryNode.Accept,
+    label: "Accept",
+    outcome: DeliveryOutcome.Accepted,
+    artifactType: DeliveryArtifactType.Acceptance,
+    port: DeliveryPort.Acceptance,
+  },
 } as const;
 
 const reviewApprovalCheckpoint = {
@@ -99,7 +114,8 @@ export function successorCheckpoint(nodeId: string) {
   if (
     nodeId !== DeliveryNode.Implement &&
     nodeId !== DeliveryNode.Verify &&
-    nodeId !== DeliveryNode.Review
+    nodeId !== DeliveryNode.Review &&
+    nodeId !== DeliveryNode.Accept
   ) {
     throw new Error("Unsupported delivery successor checkpoint");
   }
@@ -110,10 +126,9 @@ export function successorCheckpoint(nodeId: string) {
 export function checkedCompletion(
   checkpoint: StageCheckpoint,
   invocation: StageInvocation,
-  completion: StageCompletion,
-) {
+  completion: StageReceipt,
+): StageReceipt & { readonly digest: string; readonly artifactBytes: Uint8Array<ArrayBuffer> } {
   const result = readStageMessage(completion.result);
-  const successor = readStageMessage(completion.successor);
   const artifactBytes = Uint8Array.from(completion.artifactBytes);
   const digest = digestBytes(artifactBytes);
   const artifactRef = { type: checkpoint.artifactType, digest };
@@ -129,6 +144,13 @@ export function checkedCompletion(
       `Invalid ${checkpoint.label} result or artifact for attempt "${invocation.attemptId}"`,
     );
   }
+  if (checkpoint.node === DeliveryNode.Accept) {
+    if (completion.successor !== undefined) {
+      throw new Error(`Terminal Accept has a successor for attempt "${result.attemptId}"`);
+    }
+    return { result, digest, artifactBytes };
+  }
+  const successor = readStageMessage(completion.successor);
   const successorPort =
     checkpoint.node === DeliveryNode.Review ? checkpoint.successorPort : checkpoint.port;
   if (

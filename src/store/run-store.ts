@@ -28,6 +28,7 @@ import {
   type StartOutcome,
   type StartRecord,
 } from "./run-record.js";
+import { findRunAcceptance, type RunAcceptance } from "./run-stage-results.js";
 import { RunStageStore } from "./run-stage-store.js";
 import { lookupStart, startRun } from "./run-start.js";
 
@@ -42,7 +43,12 @@ export type {
   StartRecord,
 } from "./run-record.js";
 export { AcquireOutcomeKind, RequestConflictError, StartOutcomeKind } from "./run-record.js";
-export type { StageCompletion, StageCompletion as PlanCompletion } from "./run-stage-checkpoint.js";
+export type {
+  StageCompletion,
+  StageCompletion as PlanCompletion,
+  StageReceipt,
+  TerminalStageCompletion,
+} from "./run-stage-checkpoint.js";
 export {
   type ReadStageGrant,
   StageCompletionKind,
@@ -50,6 +56,7 @@ export {
   type StageLease,
   type StageLease as PlanLease,
 } from "./run-stage-lease.js";
+export type { RunAcceptance } from "./run-stage-results.js";
 
 export class RunStore {
   readonly stages: RunStageStore;
@@ -105,12 +112,16 @@ export class RunStore {
     return this.database.write((db) => appendPolicyEvent(db, runId, expectedVersion, eventJson));
   }
 
+  /** Publishes from one writer snapshot, including terminal decisions requested by the reader. */
   withChangeRuns(
     change: ChangeIdentity,
-    publish: (runs: readonly RunRecord[]) => undefined,
+    publish: (
+      runs: readonly RunRecord[],
+      readAcceptance: (runId: string) => Promise<RunAcceptance | undefined>,
+    ) => undefined | Promise<undefined>,
   ): Promise<void> {
     return this.database.write(async (db) => {
-      publish(await listRuns(db, change));
+      await publish(await listRuns(db, change), (runId) => findRunAcceptance(db, runId));
     });
   }
 

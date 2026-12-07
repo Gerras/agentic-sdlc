@@ -63,7 +63,7 @@ export async function prepareReviewApproval(
   return { result, artifactBytes, successor };
 }
 
-/** Validates the saved approval and exact Accept handoff before stopping at the checkpoint. */
+/** Validates the saved approval and exact handoff before Accept uses the evidence. */
 export async function verifyReviewApproval(
   run: RunRecord,
   invocation: StageInvocation,

@@ -56,7 +56,7 @@ async function advanceFixture(
   }
 }
 
-/** Advances one durable stage, using Docker for a queued check and sealed inputs for Review. */
+/** Advances one durable stage and publishes its committed report and any accepted patch. */
 export async function resumeRun(
   runId: string,
   configuredState?: string,

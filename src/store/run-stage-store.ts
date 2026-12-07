@@ -5,6 +5,7 @@ import type { EntryDispatch } from "./run-intents.js";
 import type { RunLease, RunOwner } from "./run-record.js";
 import {
   type StageCompletion,
+  type StageReceipt,
   stageCheckpoints,
   successorCheckpoint,
 } from "./run-stage-checkpoint.js";
@@ -15,7 +16,7 @@ import {
   type ReadStageGrant,
   type StageLease,
 } from "./run-stage-lease.js";
-import { findStageCompletion, readStageHistory } from "./run-stage-results.js";
+import { findRunAcceptance, findStageCompletion, readStageHistory } from "./run-stage-results.js";
 
 const planCheckpoint = stageCheckpoints[DeliveryNode.Plan];
 
@@ -64,10 +65,10 @@ export class RunStageStore {
     );
   }
 
-  /** Accepts a delivery successor result and queues its next invocation in the same transaction. */
+  /** Commits the delivery result and queues its next invocation when the stage has one. */
   completeDeliverySuccessor(
     lease: StageLease,
-    completion: StageCompletion,
+    completion: StageReceipt,
     readGrant: ReadStageGrant,
   ) {
     return this.database.write((db) =>
@@ -79,6 +80,11 @@ export class RunStageStore {
         readGrant,
       ),
     );
+  }
+
+  /** Reads the run's committed terminal acceptance, including the original invocation. */
+  findAcceptance(runId: string) {
+    return this.database.read((db) => findRunAcceptance(db, runId));
   }
 
   /** Records a failed stage call for the current generation and releases its lease. */

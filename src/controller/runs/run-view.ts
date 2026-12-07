@@ -1,7 +1,8 @@
 import { IntentStatus, type RunRecord, type RunStore } from "../../store/run-store.js";
 import { DeliveryOutcome } from "../workflow/delivery-contracts.js";
+import { readAcceptance } from "./acceptance-artifact.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
-import { reportPath } from "./reports.js";
+import { acceptancePatchPath, reportPath } from "./reports.js";
 import { runPolicyStatus } from "./run-policy.js";
 import { verifiedManifest } from "./sealed-inputs.js";
 
@@ -60,6 +61,8 @@ export async function runSummary(store: RunStore, run: RunRecord) {
       ? undefined
       : await store.stages.readDeliveryStageHistory(repairVerification.successor);
   const repairReview = repairReviewHistory?.completion;
+  const terminal = await store.stages.findAcceptance(run.runId);
+  const deliveryAcceptance = terminal === undefined ? undefined : readAcceptance(run, terminal);
   const planRetry = retrySummary(failures, plan !== undefined, "Planner retry limit reached");
   const implementationRetry = retrySummary(
     implementHistory?.failures ?? [],
@@ -149,5 +152,14 @@ export async function runSummary(store: RunStore, run: RunRecord) {
           deliveryRepairReview: { result: repairReview.result, successor: repairReview.successor },
         }),
     ...(repairReviewRetry === undefined ? {} : { repairReviewRetry }),
+    ...(deliveryAcceptance === undefined
+      ? {}
+      : {
+          deliveryAcceptance: {
+            result: deliveryAcceptance.result,
+            ...deliveryAcceptance.summary,
+            patchPath: acceptancePatchPath(run),
+          },
+        }),
   };
 }
