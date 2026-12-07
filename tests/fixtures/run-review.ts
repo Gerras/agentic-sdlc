@@ -24,6 +24,8 @@ export async function queueReview(
   const {
     fixture,
     started: { runId },
+    git,
+    revision,
   } = await queueImplement(t, key, { risk });
   const producer = correctedCandidate === true ? corrected : [];
   const implemented = returnedReceipt(runCli(fixture, runId, ["resume"], producer));
@@ -37,7 +39,7 @@ export async function queueReview(
   assert.equal(review.nodeId, "review");
   assert.equal(review.inputs.evidence?.type, "check-evidence@1");
   assert.equal(Object.hasOwn(verified, "deliveryReview"), false);
-  return { fixture, runId, review, verification: verified.deliveryVerification };
+  return { fixture, runId, review, verification: verified.deliveryVerification, git, revision };
 }
 
 /** Reads the review result and artifact bytes directly from the ledger after the CLI exits. */

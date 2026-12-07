@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { isRecord } from "../src/controller/intake/openspec.js";
 import { readStageMessage } from "../src/controller/workflow/messages.js";
 import { writeFixture } from "./fixtures/intake-cli.js";
 import { blank, zero } from "./fixtures/intake-export.js";
+import { reproducePatch } from "./fixtures/reproduce-export-patch.js";
 import { deliveryEntryRows, resumeRun, runRows, statusRun } from "./fixtures/run-cli.js";
 import { exportPath, runCli, sha256 } from "./fixtures/run-implement.js";
 import { queueReview } from "./fixtures/run-review.js";
-import { checkFlags, returnedReceipt } from "./fixtures/verify-cli-fault.js";
+import { checkFlags, resumeWithFault, returnedReceipt } from "./fixtures/verify-cli-fault.js";
 
 const loseReply = new URL("./fixtures/stage-commit-fault.js", import.meta.url).href;
 
@@ -34,8 +35,15 @@ function readArtifact(database: DatabaseSync, digest: string): unknown {
   return JSON.parse(Buffer.from(row.bytes).toString("utf8"));
 }
 
-test("candidate B receives fresh evidence and independent approval, then stops at one pending Accept", async (t) => {
-  const { fixture, runId, review, verification } = await queueReview(t, "verify-and-review-repair");
+/** Extracts the terminal receipt from either a resume or status response. */
+function acceptanceReceipt(output: unknown) {
+  assert.ok(isRecord(output) && isRecord(output.deliveryAcceptance));
+  return output.deliveryAcceptance;
+}
+
+test("accepts candidate B once after fresh Verify and Review and recovers its reproducible patch", async (t) => {
+  const queued = await queueReview(t, "verify-and-review-repair");
+  const { fixture, runId, review, verification, revision } = queued;
   const originalEvidence = readStageMessage(verification.result);
   assert.equal(originalEvidence.message, "result");
   assert.equal((await resumeRun(fixture, runId)).transition, "committed");
@@ -46,7 +54,8 @@ test("candidate B receives fresh evidence and independent approval, then stops a
   assert.equal(candidate?.type, "candidate@1");
   assert.notEqual(candidate.digest, review.inputs.candidate?.digest);
 
-  const checkout = 'throw new Error("Verify and Review should read the sealed candidate");\n';
+  const privateMarker = "agentic-sdlc-private-checkout-marker";
+  const checkout = `throw new Error("${privateMarker}");\n`;
   writeFixture(fixture.project, { [exportPath]: checkout });
   const { command, preload } = checkFlags();
   const verified = returnedReceipt(runCli(fixture, runId, command, preload));
@@ -70,8 +79,7 @@ test("candidate B receives fresh evidence and independent approval, then stops a
   assert.equal(stopped.stdout, "");
   const rows = deliveryEntryRows(fixture);
   const run = runRows(fixture);
-  const recovered = await resumeRun(fixture, runId);
-  assert.equal(recovered.transition, "finished");
+  const recovered = await statusRun(fixture, runId);
   assert.equal(recovered.runId, runId);
   const { result: reviewResult, successor: accept } = receipt(
     recovered.output,
@@ -116,11 +124,76 @@ test("candidate B receives fresh evidence and independent approval, then stops a
   );
   assert.ok(accepted.get(runId, reviewB.attemptId));
   assert.equal(accepted.get(runId, accept.attemptId), undefined);
-  assert.deepEqual(receipt((await statusRun(fixture, runId)).output, "deliveryRepairReview"), {
-    result: reviewResult,
-    successor: accept,
-  });
   assert.deepEqual(deliveryEntryRows(fixture), rows);
   assert.deepEqual(runRows(fixture), run);
+
+  const staleCheck = returnedReceipt(resumeWithFault({ fixture, runId }, "upgrade"));
+  assert.equal(staleCheck.transition, "blocked");
+  assert.equal(Object.hasOwn(staleCheck, "deliveryAcceptance"), false);
+  assert.equal(accepted.get(runId, accept.attemptId), undefined);
+  assert.deepEqual(runRows(fixture), run);
+
+  const interrupted = runCli(fixture, runId, ["resume"], ["--import", loseReply]);
+  assert.equal(interrupted.status, 73, interrupted.stderr);
+  assert.equal(interrupted.stdout, "");
+  assert.ok(accepted.get(runId, accept.attemptId));
+  assert.deepEqual(deliveryEntryRows(fixture), rows);
+  const patchPath = join(dirname(recovered.reportPath), "candidate.patch");
+  assert.equal(existsSync(patchPath), false);
+  assert.match(readFileSync(recovered.reportPath, "utf8"), /Delivery verification is pending/);
+
+  const completed = await resumeRun(fixture, runId);
+  assert.equal(completed.transition, "finished");
+  assert.equal(completed.runId, runId);
+  const delivery = acceptanceReceipt(completed.output);
+  const result = readStageMessage(delivery.result);
+  assert.equal(result.message, "result");
+  assert.partialDeepStrictEqual(result, {
+    nodeId: "accept",
+    attemptId: accept.attemptId,
+    outcome: "accepted",
+  });
+  const artifact = result.outputs.acceptance;
+  assert.equal(artifact?.type, "acceptance@1");
+  const patch = readFileSync(patchPath, "utf8");
+  const patchDigest = sha256(patch);
+  assert.partialDeepStrictEqual(delivery, {
+    baseRevision: revision,
+    patchPath,
+    patchDigest,
+    reviewAttemptId: reviewB.attemptId,
+    verifiedScenarioIds: [zero, blank],
+    inputs: { ...accept.inputs },
+  });
+  assert.partialDeepStrictEqual(readArtifact(database, artifact.digest), { patch, patchDigest });
+  const report = readFileSync(completed.reportPath, "utf8");
+  assert.ok(report.includes(`[candidate.patch](candidate.patch) (${patchDigest})`));
+  assert.ok(report.includes(evidence.digest) && report.includes(approval.digest));
+  assert.ok(report.includes(`- Verified: ${zero}`) && report.includes(`- Verified: ${blank}`));
+  assert.match(report, /- Unverified:/u);
+  for (const contents of [report, patch, JSON.stringify(delivery)]) {
+    assert.equal(contents.includes(privateMarker), false);
+  }
+
+  const afterCommit = runRows(fixture);
+  const resultCount = database.prepare("SELECT count(*) AS total FROM workflow_stage_results");
+  assert.equal(resultCount.get()?.total, 8);
+  unlinkSync(patchPath);
+  unlinkSync(completed.reportPath);
+  const replayed = await resumeRun(fixture, runId);
+  assert.equal(replayed.transition, "finished");
+  assert.deepEqual(acceptanceReceipt(replayed.output), delivery);
+  const patchTime = statSync(patchPath).mtimeMs;
+  assert.deepEqual(acceptanceReceipt((await statusRun(fixture, runId)).output), delivery);
+  assert.equal(statSync(patchPath).mtimeMs, patchTime);
+  assert.equal(readFileSync(patchPath, "utf8"), patch);
+  assert.equal(readFileSync(completed.reportPath, "utf8"), report);
+  assert.equal(resultCount.get()?.total, 8);
+  assert.deepEqual(deliveryEntryRows(fixture), rows);
+  assert.deepEqual(runRows(fixture), afterCommit);
+
+  const source = await reproducePatch(queued, patchPath);
+  const savedCandidate = readArtifact(database, candidate.digest);
+  assert.partialDeepStrictEqual(savedCandidate, { edits: [{ contents: source }] });
   assert.equal(readFileSync(join(fixture.project, exportPath), "utf8"), checkout);
 });

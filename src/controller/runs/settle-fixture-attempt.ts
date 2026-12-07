@@ -1,30 +1,30 @@
 import { RoleOutcomeKind } from "../../adapters/role-adapter.js";
 import {
   type RunStore,
-  type StageCompletion,
   StageCompletionKind,
   type StageLease,
+  type StageReceipt,
 } from "../../store/run-store.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { ResumeTransition } from "./resume-transition.js";
 
 /** A fixture result ready to commit, or a worker outcome with no accepted artifact. */
-type PreparedRoleOutcome =
-  | { kind: typeof RoleOutcomeKind.Succeeded; completion: StageCompletion }
+type PreparedRoleOutcome<Receipt extends StageReceipt> =
+  | { kind: typeof RoleOutcomeKind.Succeeded; completion: Receipt }
   | { kind: Exclude<RoleOutcomeKind, typeof RoleOutcomeKind.Succeeded> }
   | { kind: typeof ResumeTransition.Blocked };
 
 /** The worker invocation and its stage-specific transaction after acquisition of the lease. */
-type FixtureAttempt = {
-  invoke(): Promise<PreparedRoleOutcome>;
-  accept(completion: StageCompletion): Promise<StageCompletionKind>;
+type FixtureAttempt<Receipt extends StageReceipt> = {
+  invoke(): Promise<PreparedRoleOutcome<Receipt>>;
+  accept(completion: Receipt): Promise<StageCompletionKind>;
 };
 
 /** Settles the fixture lease, releasing a blocked attempt and recording actual worker failures. */
-export async function settleFixtureAttempt(
+export async function settleFixtureAttempt<Receipt extends StageReceipt>(
   store: RunStore,
   lease: StageLease,
-  attempt: FixtureAttempt,
+  attempt: FixtureAttempt<Receipt>,
   signal?: AbortSignal,
 ): Promise<ResumeTransition> {
   try {

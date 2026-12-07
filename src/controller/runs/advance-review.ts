@@ -14,6 +14,7 @@ import type { ReadyIntakeTask } from "../intake/tasks.js";
 import { PolicyStage } from "../policy/routing.js";
 import { DeliveryOutcome } from "../workflow/delivery-contracts.js";
 import type { StageInvocation } from "../workflow/messages.js";
+import { advanceAccept } from "./advance-accept.js";
 import { maxFixtureFailures } from "./fixture-retry.js";
 import { verifyImplementCompletion } from "./implement-result.js";
 import { digestRecord } from "./manifest-digest.js";
@@ -43,7 +44,7 @@ type QueuedReview = {
 /** Supplies the restored repair candidate to its own Verify attempt. */
 type RepairedCandidate = { readonly saved: StageCompletion; readonly edit: ImplementEdit };
 
-/** Runs Review, advances its pending repair, or restores a repaired candidate for fresh Verify. */
+/** Advances Review's pending Accept or repair, or restores a repaired candidate for fresh Verify. */
 export async function advanceReview(
   store: RunStore,
   run: RunRecord,
@@ -55,7 +56,12 @@ export async function advanceReview(
   if (accepted !== undefined) {
     if (accepted.result.outcome === DeliveryOutcome.Approved) {
       await verifyReviewApproval(run, invocation, accepted, review, artifacts);
-      return ResumeTransition.Finished;
+      return advanceAccept(
+        store,
+        run,
+        { review: accepted, edit, task, checkBytes: artifacts.checkBytes, repaired },
+        signal,
+      );
     }
     const feedback = await verifyReviewCompletion(run, invocation, accepted, review, artifacts);
     const repair = accepted.successor;
