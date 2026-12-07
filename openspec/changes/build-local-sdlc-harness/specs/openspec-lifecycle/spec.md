@@ -153,7 +153,7 @@ The gate SHALL accept optional written feedback with any outcome. On a route tha
 
 ### Requirement: The approved plan revision governs runnable work
 
-For a workflow with Plan approval, the controller SHALL validate a proposed task graph against the pinned requirements, required checks, dependencies and authorized scope. Approval of that exact valid revision SHALL atomically select it for policy and dispatch. Recovery SHALL retain the selected revision, its task identities and valid completion evidence. V2 runs SHALL keep their pinned Plan contract.
+The controller SHALL validate the proposed graph against pinned requirements, checks, dependencies and scope. Each split child SHALL identify one source task in the immediate parent revision and inherit its restrictions. Approval SHALL atomically select the exact plan and validated mapping for policy and dispatch. Recovery SHALL retain that revision, its task identities and valid completion evidence. V2 runs SHALL keep their pinned Plan contract.
 
 #### Scenario: Dispatch the new task after restart
 
@@ -166,6 +166,13 @@ For a workflow with Plan approval, the controller SHALL validate a proposed task
 
 - **WHEN** a proposed split introduces a cyclic or unknown dependency, drops a required scenario or check, names an unknown check or widens the authorized scope
 - **THEN** the controller identifies the invalid mapping, preserves the prior revision and dispatches no work from the proposal
+
+#### Scenario: A split inherits the source task identified in its approved revision
+
+- **WHEN** two tasks in the parent revision cover the same files and checks but have different policy restrictions, and a proposed child has no source mapping or names both tasks as its source
+- **THEN** the controller rejects the revision before requesting approval and identifies the child and the invalid mapping
+- **WHEN** the revision names one valid source, the operator approves it, and the run restarts before the child is dispatched
+- **THEN** the controller recovers that exact parent revision and source task and enforces its restrictions on the child. Substituting the other source with identical plan bytes requires fresh approval.
 
 ### Requirement: Feedback creates bounded, recoverable attempts
 
@@ -191,6 +198,17 @@ The controller SHALL follow the pinned graph's declared outcome routes under cur
 
 - **WHEN** an operator requests replanning and that loop has an allowance left but the run has spent its last traversal
 - **THEN** the controller records the decision and the declared exhaustion disposition with the finding and history, and issues no Plan invocation or extra traversal charge
+
+### Requirement: Every reachable feedback cycle consumes traversal budget
+
+V3 intake SHALL include ordinary and exhaustion routes in its cycle check. After excluding successful back edges that consume both the loop and run-wide budgets, the remaining reachable stage routes SHALL be acyclic.
+
+#### Scenario: A refused replan cannot reopen the same gate indefinitely
+
+- **WHEN** a v3 graph routes a gate's refused replan back to that gate, directly or through another stage, without a charged traversal
+- **THEN** intake rejects the cycle before dispatch or request creation and identifies the exhaustion route
+- **WHEN** Review exhaustion routes to the gate, an allowed replan charges its back edge to Plan, and a refused replan stops
+- **THEN** intake accepts the graph. With no run-wide budget left, requesting the replan records the stop without issuing another gate request.
 
 ### Requirement: Each loop has one re-entry point
 
