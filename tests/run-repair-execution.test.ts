@@ -7,10 +7,18 @@ import { isRecord } from "../src/controller/intake/openspec.js";
 import { readStageMessage } from "../src/controller/workflow/messages.js";
 import { writeFixture } from "./fixtures/intake-cli.js";
 import { deliveryEntryRows, resumeRun, runRows, statusRun } from "./fixtures/run-cli.js";
-import { baseSource, exportPath, runCli, sha256 } from "./fixtures/run-implement.js";
+import {
+  baseSource,
+  checkpointRows,
+  exportPath,
+  runCli,
+  sha256,
+} from "./fixtures/run-implement.js";
 import { queueReview, reviewRows } from "./fixtures/run-review.js";
+import { checkFlags, returnedReceipt } from "./fixtures/verify-cli-fault.js";
 
 const loseReply = new URL("./fixtures/stage-commit-fault.js", import.meta.url).href;
+const restoreBase = new URL("./fixtures/repair-revert-preload.js", import.meta.url).href;
 const repairedSource = baseSource.replace(
   'return "";',
   'return quantity === undefined ? "" : String(quantity);',
@@ -103,6 +111,38 @@ test("repair resumes the accepted Review once and seals candidate B with fresh V
   });
   assert.deepEqual(deliveryEntryRows(fixture), dispatches);
   assert.equal(readFileSync(join(fixture.project, exportPath), "utf8"), userSource);
+});
+
+test("repair can restore the Git base and recover its pending Verify after restart", async (t) => {
+  const { fixture, runId } = await queueReview(t, "repair-restores-base", {
+    checkContext: "fixture-pass",
+  });
+  assert.equal((await resumeRun(fixture, runId)).transition, "committed");
+  const committed = returnedReceipt(runCli(fixture, runId, ["resume"], ["--import", restoreBase]));
+  assert.equal(committed.transition, "committed");
+  const repair = committed.deliveryRepair;
+  assert.ok(isRecord(repair));
+  const verify = readStageMessage(repair.successor);
+  assert.equal(verify.message, "invoke");
+  assert.equal(verify.nodeId, "verify");
+  const checkpoint = checkpointRows(fixture);
+  const artifact = checkpoint.artifacts.find(
+    ({ digest }) => digest === verify.inputs.candidate?.digest,
+  );
+  assert.ok(artifact?.bytes instanceof Uint8Array);
+  assert.partialDeepStrictEqual(JSON.parse(Buffer.from(artifact.bytes).toString("utf8")), {
+    edits: [{ path: exportPath, beforeDigest: sha256(baseSource), contents: baseSource }],
+  });
+
+  const recovered = await resumeRun(fixture, runId);
+  assert.equal(recovered.transition, "finished");
+  assert.equal(recovered.runId, runId);
+  assert.partialDeepStrictEqual(recovered.output, { deliveryRepair: repair });
+  const { command, preload } = checkFlags("fixture-pass");
+  const held = returnedReceipt(runCli(fixture, runId, command, preload));
+  assert.equal(held.transition, "blocked");
+  assert.equal(Object.hasOwn(held, "deliveryRepairVerification"), false);
+  assert.deepEqual(checkpointRows(fixture), checkpoint);
 });
 
 test("escalation before repair preserves its pending invocation and the original traversal", async (t) => {

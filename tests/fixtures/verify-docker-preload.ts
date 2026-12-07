@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 
@@ -22,6 +23,16 @@ if (mode === "?fault=interrupt-owner") {
 }
 
 registerHooks({
+  /** Writes the original receipt format to exercise recovery of already populated ledgers. */
+  load(url, context, nextLoad) {
+    if (mode === "?fault=legacy-evidence" && url.endsWith("/runs/verify-result.js")) {
+      const source = fs.readFileSync(new URL(url), "utf8");
+      const legacy = source.replace("expectedTests: check.tests,", "");
+      assert.notEqual(legacy, source);
+      return { format: "module", source: legacy, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
   /** Injects a Docker boundary condition or a later runner definition into a fresh CLI. */
   resolve(specifier, context, nextResolve) {
     if (

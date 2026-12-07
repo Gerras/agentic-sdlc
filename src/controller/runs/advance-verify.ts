@@ -48,7 +48,6 @@ export async function advanceVerify(
 ): Promise<ResumeTransition> {
   const invocation = saved.successor;
   const { artifactBytes: candidateBytes } = saved;
-  const check = repaired ? repairedCandidateCheck : preReviewCheck;
   const { completion: accepted } = await store.stages.readDeliveryStageHistory(invocation);
   if (accepted !== undefined) {
     await verifyCheckCompletion(
@@ -57,7 +56,7 @@ export async function advanceVerify(
       accepted,
       planBytes,
       candidateBytes,
-      repaired ? check.tests : undefined,
+      repaired === true,
     );
     const outcome = await advanceReview(
       store,
@@ -86,6 +85,7 @@ export async function advanceVerify(
   if (target === undefined) {
     return ResumeTransition.Finished;
   }
+  const check = repaired ? repairedCandidateCheck : preReviewCheck;
   const expectedSource = repaired ? fixtureExportRepair : fixtureExportCandidate;
   if (
     edit.contents !== expectedSource ||

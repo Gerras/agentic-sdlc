@@ -64,7 +64,7 @@ export async function advanceReview(
     if (completion !== undefined) {
       return {
         saved: completion,
-        edit: await verifyImplementCompletion(run, repair, completion, planBytes),
+        edit: await verifyImplementCompletion(run, repair, completion, planBytes, edit.contents),
       };
     }
     return runQueuedImplement(
