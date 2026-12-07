@@ -5,6 +5,11 @@ context: |
   adopting repository. The project vision is in agentic-sdlc-vision.md.
   A change may document intended behavior before implementation. Keep its
   proposal, delta specs, design, verifiable tasks and acceptance record together.
+  Build the replacement harness under v2/ on the Pi coding-agent SDK. Read the
+  active change's Pi-first design and tasks before adding runtime code. Exercise
+  real Pi sessions and tools in the first slice. Evaluate Pi Durable for recovery
+  before writing custom workflow machinery. The old controller supplies regression
+  cases and compatibility for existing runs.
   Resume from the relevant active change. Keep executable checks with the code
   or fixtures they exercise. Link their results from the change.
   Risk determines design depth, independent review and human involvement.

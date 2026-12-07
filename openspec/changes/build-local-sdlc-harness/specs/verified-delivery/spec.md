@@ -14,6 +14,11 @@ Only the trusted controller SHALL mark work verified. Every applicable gate SHAL
 - **WHEN** a candidate or an input to an applicable gate changes after that gate passed
 - **THEN** the controller retains the old record as stale and requires fresh evidence before verification
 
+#### Scenario: An operator authorizes the step before Accept
+
+- **WHEN** a gate approves submitting a named candidate to Accept
+- **THEN** Accept still requires the current checks and independent Review approval for that candidate, and the report keeps any unresolved finding visible until evidence establishes its resolution
+
 ### Requirement: Independent assessment examines the integrated feature
 
 Where required by risk, independent review and acceptance SHALL assess the actual candidate against the authoritative scenarios in fresh contexts. An implementer's summary, task checkboxes or a structurally valid spec alone SHALL be insufficient evidence of feature acceptance.
@@ -27,6 +32,11 @@ Where required by risk, independent review and acceptance SHALL assess the actua
 
 - **WHEN** candidate A passes its pre-review checks but a fresh reviewer examines the diff and returns `changes_requested` with evidence for the missing-value scenario against A's digest
 - **THEN** the controller records that accepted review result as the cause of exactly one repair invocation carrying A and the finding, and verifies B only after fresh review and observed passing results for both the zero and missing-value scenarios on B
+
+#### Scenario: A correct first candidate needs no repair
+
+- **WHEN** the first candidate satisfies all required scenarios, its independent checks pass and its fresh reviewer approves the same candidate digest
+- **THEN** the trusted authority may accept that candidate with zero repair invocations and an exportable patch bound to its verified tree
 
 ### Requirement: Remediation respects budgets and progress
 
@@ -45,6 +55,11 @@ Before any live dispatch, the controller SHALL durably reserve the route's quali
 
 - **WHEN** exactly one call remains, the inference endpoint receives it and the controller stops before recording its result
 - **THEN** a fresh controller process and repeated recovery retain the reservation, issue no second inference submission, and expose the unresolved send until it can be reconciled
+
+#### Scenario: Closing during an uncertain send preserves the budget
+
+- **WHEN** the runtime closes during the last reserved submission after endpoint receipt and a fresh process resumes twice
+- **THEN** the run retains the same unresolved send and held capacity and the endpoint observes no additional submission
 
 #### Scenario: Internal retries consume the same allowance
 

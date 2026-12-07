@@ -84,6 +84,27 @@ A workflow SHALL compose registered stages through a common versioned invocation
 - **WHEN** a trusted read-only watcher is registered and added to a fixture workflow
 - **THEN** the existing scheduler routes its declared outcomes, preserves an inconclusive observation, and permits a rollback stage to act only under a matching release grant
 
+#### Scenario: Place one human-in-the-loop gate at two points in a workflow
+
+- **WHEN** a workflow author selects the same registered HITL gate version after Plan and on Review's repair-exhaustion path
+- **THEN** the first placement binds the accepted plan and its requirements revision, and its approval releases that plan to Implement
+- **AND** the second binds the unresolved finding, reviewed candidate, check evidence and repair history, and routes a request to replan to Plan when policy and both traversal budgets permit it
+- **AND** both placements consume the ordinary Plan and Review results through their declared bindings
+
+#### Scenario: Approval releases only the plan the operator saw
+
+- **WHEN** the operator approves plan A and the controller prepares Implement after a restart
+- **THEN** Implement receives A from the original accepted Plan invocation and output port, with its sealed digest and the gate decision recorded
+- **WHEN** the handoff instead pairs that approval with plan B, or cites another producer attempt even with identical bytes
+- **THEN** the controller rejects the handoff before Implement dispatch
+
+#### Scenario: Place the gate before Merge
+
+- **WHEN** a workflow places the gate before Merge, the request identifies the candidate SHA, destination repository, branch and reviewed tip SHA, and the operator sees the evidence for that pair
+- **THEN** approval permits the authorized Merge to update that ref conditional on its tip still matching the reviewed SHA. A decline stops the merge.
+- **WHEN** `main` advances after approval while the candidate SHA and branch name stay the same, even between the final check and the ref update
+- **THEN** the conditional update fails and preserves the advanced tip. Merging against it requires current evidence and a fresh decision, as does changing the candidate or destination.
+
 ### Requirement: Each stage input has an unambiguous source on every reachable path
 
 Before any dispatch, intake SHALL validate every supported entry and outcome path, including loop re-entry. Each required input SHALL have one type-compatible source on that path and an optional input at most one. An outcome transition MAY require an otherwise optional port and specify its source. On `Review.changes_requested` the repair SHALL receive the accepted review's findings and reviewed candidate. Dispatch SHALL verify their provenance and matching digest.
@@ -115,9 +136,47 @@ Before any dispatch, intake SHALL validate every supported entry and outcome pat
 - **WHEN** the delivery stage receives one valid plan from an in-flow planner or one imported plan on a mutually exclusive entry path
 - **THEN** intake accepts both paths and each invocation receives only the plan bound on its actual path
 
+#### Scenario: A gate cannot obtain its request or evidence on the selected path
+
+- **WHEN** a gate placement lacks a source for its scoped request or cites Review evidence available only on another path, or two sources can supply the same required port
+- **THEN** intake rejects that graph before dispatch and identifies the placement, incoming path and missing, incompatible or ambiguous binding
+
+### Requirement: Operator feedback reaches the node revising the work
+
+The gate SHALL accept optional written feedback with any outcome. On a route that returns work for another pass, the controller SHALL bind the accepted decision and the work to revise to the target node's next invocation. That node SHALL consume the supplied feedback as input to its next attempt.
+
+#### Scenario: Plan uses the operator's feedback on its next attempt
+
+- **WHEN** the operator returns a plan for rework with the feedback “Give the missing-value check its own task” and the run restarts after the permitted replan commits but before dispatch
+- **THEN** the next Plan attempt receives the reviewed plan and that exact feedback from the committed decision, and replaying the response leaves one attempt and one replan charge
+- **AND** the planner proposes a revision with a new missing-value task and the controller presents it for approval with both revisions available for inspection
+
+### Requirement: The approved plan revision governs runnable work
+
+The controller SHALL validate the graph against pinned requirements, checks, dependencies and scope. Each split child SHALL identify one task in its immediate parent revision and inherit its restrictions. Approval SHALL atomically select the exact plan and mapping for policy and dispatch. Recovery SHALL retain that revision, task identities and valid completion evidence. Runs pinned to delivery workflow version 2 SHALL keep their Plan contract.
+
+#### Scenario: Dispatch the new task after restart
+
+- **WHEN** the operator approves the revised plan with the missing-value task and the controller restarts before dispatch
+- **THEN** status shows the approved revision, and its new task waits for its named prerequisite
+- **WHEN** that prerequisite commits and current policy grants the task's scope
+- **THEN** the controller dispatches the new task ID once with that revision's plan and check, and replay of the approval preserves the same invocation
+
+#### Scenario: Reject an invalid revision before it can govern work
+
+- **WHEN** a proposed split introduces a cyclic or unknown dependency, drops a required scenario or check, names an unknown check or widens the authorized scope
+- **THEN** the controller identifies the invalid mapping, preserves the prior revision and dispatches no work from the proposal
+
+#### Scenario: A split inherits the source task identified in its approved revision
+
+- **WHEN** two tasks in the parent revision cover the same files and checks but have different policy restrictions, and a proposed child has no source mapping or names both tasks as its source
+- **THEN** the controller rejects the revision before requesting approval and identifies the child and the invalid mapping
+- **WHEN** the revision names one valid source, the operator approves it, and the run restarts before the child is dispatched
+- **THEN** the controller recovers that exact parent revision and source task and enforces its restrictions on the child. Substituting the other source with identical plan bytes requires fresh approval.
+
 ### Requirement: Feedback creates bounded, recoverable attempts
 
-The controller SHALL route a result only through an edge declared for that outcome. A feedback edge SHALL carry the original work references and the finding or evidence that caused re-entry. Each traversal SHALL create a distinct attempt, preserve history and consume a persistent budget. Repeated, stale or conflicting deliveries SHALL never advance the workflow twice.
+The controller SHALL follow the pinned graph's declared outcome routes under current policy. Each committed repair or replan back edge SHALL charge its finite loop allowance and the run-wide budget once and create a distinct attempt with the original work references and causal evidence. Recovery and duplicate, stale or conflicting results SHALL preserve that charge and successor. Exhausting either budget SHALL commit the declared escalation or stop with the finding, evidence and attempt history.
 
 #### Scenario: Independent review returns a finding
 
@@ -131,8 +190,25 @@ The controller SHALL route a result only through an edge declared for that outco
 
 #### Scenario: A feedback loop exhausts its budget
 
-- **WHEN** the same unresolved finding reaches its configured limit
-- **THEN** the controller follows the declared escalation or stop outcome with the evidence chain intact
+- **WHEN** Review rejects candidate A, its one allowed repair produces B, and fresh Review returns a finding on B in a workflow that routes exhaustion to the HITL gate
+- **THEN** the controller commits one escalation for B and one pending gate request, with the remaining work, evidence and both attempts available to the operator
+- **AND** replaying B's Review result leaves the repair count at one and queues no further Implement invocation
+
+#### Scenario: Run-wide exhaustion prevents an otherwise permitted replan
+
+- **WHEN** an operator requests replanning and that loop has an allowance left but the run has spent its last traversal
+- **THEN** the controller records the decision and the declared exhaustion disposition with the finding and history, and issues no Plan invocation or extra traversal charge
+
+### Requirement: Every reachable feedback cycle consumes traversal budget
+
+V3 intake SHALL include ordinary and exhaustion routes in its cycle check. After excluding successful back edges that consume both the loop and run-wide budgets, the remaining reachable stage routes SHALL be acyclic.
+
+#### Scenario: A refused replan cannot reopen the same gate indefinitely
+
+- **WHEN** a v3 graph routes a gate's refused replan back to that gate, directly or through another stage, without a charged traversal
+- **THEN** intake rejects the cycle before dispatch or request creation and identifies the exhaustion route
+- **WHEN** Review exhaustion routes to the gate, an allowed replan charges its back edge to Plan, and a refused replan stops
+- **THEN** intake accepts the graph. With no run-wide budget left, requesting the replan records the stop without issuing another gate request.
 
 ### Requirement: Each loop has one re-entry point
 

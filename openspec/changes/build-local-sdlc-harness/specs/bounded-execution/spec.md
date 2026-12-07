@@ -2,7 +2,22 @@
 
 ### Requirement: Routes honor role, capability and billing policy
 
-The system SHALL resolve each role to an available adapter, model, reasoning level and credential mode allowed by policy. It SHALL record the route used, expose authentication or capability failures, and permit fallback only to a qualified route with permitted billing and isolation. The credential-bearing Pi process SHALL use controller-owned settings, resource discovery and tool configuration and start a fresh session for each role attempt.
+The replacement harness SHALL execute agent roles through Pi sessions from its normal delivery entry point. It SHALL resolve an available model, reasoning level and credential mode allowed by policy, record the route used, expose capability or authentication failures, and allow only qualified Pi routes with permitted billing and isolation. The credential-bearing Pi process SHALL use trusted settings, resource discovery and tool configuration and start a fresh session for each role attempt.
+
+#### Scenario: A controlled provider exercises the production role path
+
+- **WHEN** a run enters through the replacement's normal entry point with a controlled Pi provider, and the implementer requests an allowed edit followed by fresh independent review
+- **THEN** the run observes a real Pi tool execution and its candidate effect, and the reviewer starts a distinct Pi session with the sealed diff, a read-only tool set and no implementer conversation
+
+#### Scenario: The previous controller is unavailable
+
+- **WHEN** the replacement runs the mapped zero/blank task with Pi available and the legacy delivery dispatcher disabled
+- **THEN** it can still implement, check, review, repair and accept through the Pi-first entry point with the required evidence
+
+#### Scenario: The required Pi runtime is unavailable
+
+- **WHEN** the replacement entry point cannot initialize Pi for a requested role
+- **THEN** it reports the blocked role and dispatches no substitute agent or legacy controller workflow
 
 #### Scenario: A subscription session expires
 
@@ -30,7 +45,7 @@ The system SHALL enforce role-specific file, process, network and tool grants ou
 
 #### Scenario: Qualify the effective read-only reviewer profile
 
-- **WHEN** qualification exercises the selected Codex executable with the proposed reviewer configuration through its normal tools
+- **WHEN** qualification exercises the selected Pi reviewer route with its proposed configuration through its normal tools
 - **THEN** an allowed candidate read succeeds, a candidate write and a read of a synthetic credential outside the grant are both denied, and the profile record identifies the binary, effective configuration and observed outcomes before the role is enabled
 
 ### Requirement: Only the current worker can mutate or publish a candidate
@@ -64,3 +79,27 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 - **WHEN** an approval names a migration revision and its scope changes
 - **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available
+
+### Requirement: A human-in-the-loop gate resolves one scoped request
+
+The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with its action, scope, revision or candidate, choices, evidence and prior attempts. Only the trusted local operator interface outside worker access may resolve it. The controller SHALL persist outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: Knowing the request ID gives a worker no decision authority
+
+- **WHEN** a worker is given the correct pending request ID and attempts to approve through its available interfaces
+- **THEN** the request stays pending with zero accepted decisions and zero continuations
+- **WHEN** the operator approves the same ID through the trusted local interface and retries after a lost reply
+- **THEN** the controller records one decision and one continuation
+
+#### Scenario: An operator resumes a pending decision after a restart
+
+- **WHEN** a fresh process resumes run A with its whole-change Plan approval pending
+- **THEN** the operator sees the original request ID and invocation, plan revision, scope, choices, evidence and attempt history
+- **AND** a separately authorized task in run B on a different change commits while A retains its pending request and no Implement invocation for A starts
+- **WHEN** the operator approves, the controller commits the decision and stops before dispatch, and a fresh process receives the identical response again
+- **THEN** it returns the recorded decision and the ledger contains exactly one continuation for that invocation
+
+#### Scenario: Conflicting and stale gate responses preserve the accepted decision
+
+- **WHEN** a reply changes the accepted outcome or its feedback for the same request, or an operator submits the old approval for a new invocation or a superseded revision
+- **THEN** the controller rejects the conflict or stale response, preserves the original outcome, feedback and sole continuation, and leaves any newer request awaiting its own response
