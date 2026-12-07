@@ -14,6 +14,11 @@ Only the trusted controller SHALL mark work verified. Every applicable gate SHAL
 - **WHEN** a candidate or an input to an applicable gate changes after that gate passed
 - **THEN** the controller retains the old record as stale and requires fresh evidence before verification
 
+#### Scenario: An operator authorizes the step before Accept
+
+- **WHEN** a gate approves submitting a named candidate to Accept
+- **THEN** Accept still requires the current checks and independent Review approval for that candidate, and the report keeps any unresolved finding visible until evidence establishes its resolution
+
 ### Requirement: Independent assessment examines the integrated feature
 
 Where required by risk, independent review and acceptance SHALL assess the actual candidate against the authoritative scenarios in fresh contexts. An implementer's summary, task checkboxes or a structurally valid spec alone SHALL be insufficient evidence of feature acceptance.

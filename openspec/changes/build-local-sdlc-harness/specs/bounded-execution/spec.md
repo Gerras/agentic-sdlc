@@ -64,3 +64,27 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 - **WHEN** an approval names a migration revision and its scope changes
 - **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available
+
+### Requirement: A human-in-the-loop gate resolves one scoped request
+
+The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with its action, scope, revision or candidate, choices, evidence and prior attempts. Only the trusted local operator interface outside worker access may resolve it. The controller SHALL persist outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: Knowing the request ID gives a worker no decision authority
+
+- **WHEN** a worker is given the correct pending request ID and attempts to approve through its available interfaces
+- **THEN** the request stays pending with zero accepted decisions and zero continuations
+- **WHEN** the operator approves the same ID through the trusted local interface and retries after a lost reply
+- **THEN** the controller records one decision and one continuation
+
+#### Scenario: An operator resumes a pending decision after a restart
+
+- **WHEN** a fresh process resumes run A with its whole-change Plan approval pending
+- **THEN** the operator sees the original request ID and invocation, plan revision, scope, choices, evidence and attempt history
+- **AND** a separately authorized task in run B on a different change commits while A retains its pending request and no Implement invocation for A starts
+- **WHEN** the operator approves, the controller commits the decision and stops before dispatch, and a fresh process receives the identical response again
+- **THEN** it returns the recorded decision and the ledger contains exactly one continuation for that invocation
+
+#### Scenario: Conflicting and stale gate responses preserve the accepted decision
+
+- **WHEN** a reply changes the accepted outcome or its feedback for the same request, or an operator submits the old approval for a new invocation or a superseded revision
+- **THEN** the controller rejects the conflict or stale response, preserves the original outcome, feedback and sole continuation, and leaves any newer request awaiting its own response
