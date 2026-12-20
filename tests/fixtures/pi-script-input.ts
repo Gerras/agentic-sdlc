@@ -6,6 +6,7 @@ export type ProviderMode =
   | "reject"
   | "bad-edit"
   | "repair"
+  | "durable-repair"
   | "correct-first"
   | "deferred-fails"
   | "stale-review"
@@ -48,6 +49,7 @@ export function tool(id: string, name: string, args: object, index = 0) {
 /** Selects the implementation text for the adopting fixture's two quantity scenarios. */
 export function implementationText(mode: ProviderMode) {
   switch (mode) {
+    case "durable-repair":
     case "repair":
     case "stale-review":
     case "repair-reject":

@@ -5,12 +5,15 @@ import { parseArgs } from "node:util";
 const deliveryWorkflow = "delivery";
 
 const usage =
-  "agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>]";
+  "agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>] [--await-repair-approval]\nagentic-sdlc --resume <run UUID> --state-dir <dir> [--decision <token>]";
 
 /** Parses the ordinary start command and initializes Pi before role dispatch. */
 async function main() {
   const { values } = parseArgs({
     options: {
+      resume: { type: "string" },
+      decision: { type: "string" },
+      "await-repair-approval": { type: "boolean" },
       project: { type: "string", default: process.cwd() },
       change: { type: "string" },
       "spec-root": { type: "string", default: "openspec" },
@@ -25,7 +28,19 @@ async function main() {
     console.log(usage);
     return;
   }
-  if (!values.change || values.workflow !== deliveryWorkflow) {
+  if (values.resume) {
+    if (!values["state-dir"] || values.change || values["await-repair-approval"]) {
+      throw new Error("Resume requires --resume <run UUID> --state-dir <dir> [--decision <token>]");
+    }
+    const { resume, DeliveryStatus } = await import("./start.js");
+    const report = await resume(values["state-dir"], values.resume, values.decision);
+    console.log(JSON.stringify(report, null, 2));
+    if (report.status !== DeliveryStatus.Accepted) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (!values.change || values.workflow !== deliveryWorkflow || values.decision) {
     throw new Error(usage);
   }
   const profile = process.env.AGENTIC_SDLC_PI_PROFILE;
@@ -47,6 +62,7 @@ async function main() {
     ...(values["state-dir"] === undefined ? {} : { stateDir: values["state-dir"] }),
     profile: resolve(profile),
     model,
+    awaitRepairApproval: values["await-repair-approval"] ?? false,
   });
   console.log(JSON.stringify(report, null, 2));
   if (report.status !== DeliveryStatus.Accepted) {

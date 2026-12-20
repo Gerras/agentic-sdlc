@@ -69,6 +69,8 @@ export async function editCandidate(
   root: string,
   plan: AcceptedPlan,
   repair?: {
+    generation: number;
+    invocationId: string;
     previous: Attempt;
     review: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
   },
@@ -80,6 +82,7 @@ export async function editCandidate(
   });
   const binding: CandidateBinding = {
     ...invocation(inputs),
+    ...(repair ? { invocationId: repair.invocationId } : {}),
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     ...(repair
@@ -153,7 +156,10 @@ export async function editCandidate(
   if (candidate.digest === initial) {
     throw new Error(`Pi ${role} did not change the candidate`);
   }
-  const patchPath = join(inputs.directory, repair ? "candidate-b.patch" : "candidate-a.patch");
+  const patchPath = join(
+    inputs.directory,
+    repair ? `candidate-b-${repair.generation}.patch` : "candidate-a.patch",
+  );
   writeFileSync(patchPath, candidate.diff);
   return { root, candidate, patchPath, implementation, checks: [] };
 }

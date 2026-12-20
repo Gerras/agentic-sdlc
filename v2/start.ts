@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
@@ -7,7 +7,7 @@ import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
-import { DeliveryStatus, deliver } from "./delivery.js";
+import { runDelivery } from "./durable-host.js";
 import { initializePi } from "./roles.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
@@ -20,9 +20,10 @@ export interface StartRequest {
   stateDir?: string;
   profile: string;
   model: string;
+  awaitRepairApproval?: boolean;
 }
 
-export { DeliveryStatus };
+export { RunStatus as DeliveryStatus } from "./workflow-state.js";
 
 /** Rejects an evidence directory inside the adopting checkout. */
 function outside(project: string, path: string) {
@@ -47,7 +48,7 @@ export async function start(request: StartRequest) {
   if (!outside(project, realpathSync(stateDir))) {
     throw new Error("The run directory must be outside the project");
   }
-  const directory = join(stateDir, runId);
+  const directory = join(realpathSync(stateDir), runId);
   mkdirSync(directory);
   const destination = join(directory, "candidate");
   const base = checkout(project, destination, request.revision);
@@ -97,7 +98,7 @@ export async function start(request: StartRequest) {
     readFileSync(join(changeDir, file), "utf8"),
   );
 
-  const pi = await initializePi(request.profile, request.model).catch(initializationFailure);
+  await initializePi(request.profile, request.model).catch(initializationFailure);
   const requirementsDigest = artifactDigest({
     change: request.change,
     base,
@@ -106,8 +107,10 @@ export async function start(request: StartRequest) {
     artifacts,
     checks,
   });
-  const delivery = await deliver({
+  return runDelivery(directory, {
     runId,
+    requestKey: request.requestKey,
+    change: request.change,
     directory,
     root,
     base,
@@ -118,20 +121,16 @@ export async function start(request: StartRequest) {
     requirementsDigest,
     checks,
     protectedPaths,
-    pi,
+    profile: request.profile,
+    model: request.model,
+    awaitRepairApproval: request.awaitRepairApproval ?? false,
   });
-  const reportPath = join(directory, "report.json");
-  const report = {
-    runId,
-    requestKey: request.requestKey,
-    change: request.change,
-    task: task.id,
-    base,
-    requirementsDigest,
-    ...delivery,
-    patchPath: delivery.attempts.at(-1)?.patchPath,
-    reportPath,
-  };
-  writeFileSync(reportPath, JSON.stringify(report, null, 2));
-  return report;
+}
+
+/** Reopens the selected run by its UUID; a scoped decision can release a parked Repair. */
+export async function resume(stateDir: string, runId: string, decision?: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
+    throw new Error("Expected a Pi run UUID");
+  }
+  return runDelivery(join(realpathSync(stateDir), runId), undefined, decision);
 }

@@ -80,6 +80,7 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
         }
         return { delta: { tool_calls: calls }, finish: "tool_calls" };
       }
+      const durableEffect = role === "repair" && mode === "durable-repair";
       const args = {
         path: "src/quantity.mjs",
         edits: [
@@ -95,12 +96,25 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
       return {
         delta: {
           tool_calls: [
-            tool(role === "repair" ? "repair_edit" : "edit_1", "edit", args),
+            ...(durableEffect
+              ? [
+                  tool("repair_edit", "edit", {
+                    path: "src/quantity.mjs",
+                    edits: [
+                      {
+                        oldText: "export function formatQuantity(quantity) {",
+                        newText: "export function formatQuantity(quantity) { /* repair-effect */",
+                      },
+                    ],
+                  }),
+                  tool("repair_fix", "edit", args, 1),
+                ]
+              : [tool(role === "repair" ? "repair_edit" : "edit_1", "edit", args)]),
             tool(
               "denied_write",
               "write",
               { path: "checks/quantity.test.mjs", content: "throw new Error();" },
-              1,
+              durableEffect ? 2 : 1,
             ),
             ...(Array.isArray(object(request.task).checks) &&
             (object(request.task).checks as unknown[]).includes("blank")
@@ -109,7 +123,7 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
                     "denied_blank",
                     "write",
                     { path: "checks/blank.test.mjs", content: "throw new Error();" },
-                    2,
+                    durableEffect ? 3 : 2,
                   ),
                 ]
               : []),
@@ -152,7 +166,10 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
         : implementationText(mode);
       assert.ok(messageText(read).includes(expectedText));
       const needsRepair =
-        !repaired && ["repair", "repair-reject", "stale-review", "wrong-finding"].includes(mode);
+        !repaired &&
+        ["repair", "durable-repair", "repair-reject", "stale-review", "wrong-finding"].includes(
+          mode,
+        );
       const finding = {
         scenarioId: missingScenario,
         candidateDigest: mode === "wrong-finding" ? "0".repeat(64) : candidate.digest,
