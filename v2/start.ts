@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
-import { checkout, digest, seal } from "./candidate.js";
-import { namedCheck, runCheck } from "./check.js";
-import { dispatch, initializePi, openRole, Role } from "./roles.js";
+import { artifactDigest } from "./bindings.js";
+import { checkout, digest } from "./candidate.js";
+import { CheckPhase, namedCheck } from "./check.js";
+import { DeliveryStatus, deliver } from "./delivery.js";
+import { initializePi } from "./roles.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
@@ -20,29 +22,12 @@ export interface StartRequest {
   model: string;
 }
 
-export const DeliveryStatus = { Accepted: "accepted", Unverified: "unverified" } as const;
+export { DeliveryStatus };
 
 /** Rejects an evidence directory inside the adopting checkout. */
 function outside(project: string, path: string) {
   const rel = relative(project, path);
   return isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\");
-}
-
-/** Parses the independent reviewer's exact structured final decision. */
-function approved(response: string | undefined, candidateDigest: string) {
-  try {
-    const review: unknown = JSON.parse(response ?? "");
-    return (
-      typeof review === "object" &&
-      review !== null &&
-      "decision" in review &&
-      review.decision === "approved" &&
-      "digest" in review &&
-      review.digest === candidateDigest
-    );
-  } catch {
-    return false;
-  }
 }
 
 /** Reports initialization errors before any session can dispatch a role. */
@@ -82,95 +67,71 @@ export async function start(request: StartRequest) {
     tasks.length !== 1 ||
     !task ||
     !task.dependsOn.every((id) => intake.tasks.some((other) => other.id === id && other.checked)) ||
-    task.checks.length !== 1 ||
+    task.checks.length === 0 ||
     task.writeScope.length === 0
   ) {
     throw new Error("Start requires exactly one outstanding approved task with a named check");
   }
-  const checkName = task.checks[0];
-  if (!checkName) {
-    throw new Error("Expected one named check");
+  const checks = task.checks.map((name) => namedCheck(intake.specRoot, name));
+  if (
+    new Set(task.checks).size !== checks.length ||
+    !checks.some((check) => check.phase === CheckPhase.PreReview)
+  ) {
+    throw new Error("Approved task requires distinct named checks and a pre-review check");
   }
-  const check = namedCheck(intake.specRoot, checkName);
-  readFileSync(join(root, check.file));
+  for (const check of checks) {
+    readFileSync(join(root, check.file));
+  }
   const specPath = relative(root, intake.specRoot).replaceAll("\\", "/");
-  const protectedPaths = [specPath, check.file, ".gitattributes", ".gitignore", ".pi"];
+  const protectedPaths = [
+    specPath,
+    ...checks.map((check) => check.file),
+    ".gitattributes",
+    ".gitignore",
+    ".pi",
+  ];
   const requirements = intake.scenarios.filter((scenario) => task.scenarios.includes(scenario.id));
-  const context = JSON.stringify({ task, requirements, base });
+
   const changeDir = join(intake.specRoot, "changes", request.change);
   const artifacts = ["proposal.md", "design.md"].map((file) =>
     readFileSync(join(changeDir, file), "utf8"),
   );
 
   const pi = await initializePi(request.profile, request.model).catch(initializationFailure);
-  const implementer = await openRole(
-    pi,
+  const requirementsDigest = artifactDigest({
+    change: request.change,
+    base,
+    task,
+    requirements,
+    artifacts,
+    checks,
+  });
+  const delivery = await deliver({
+    runId,
+    directory,
     root,
-    Role.Implementer,
-    task.writeScope,
+    base,
+    original,
+    task,
+    requirements,
+    artifacts,
+    requirementsDigest,
+    checks,
     protectedPaths,
-  ).catch(initializationFailure);
-  try {
-    // Initialize both roles before either receives a prompt, and keep the reviewer history empty.
-    const reviewer = await openRole(pi, root, Role.Reviewer, [], protectedPaths).catch(
-      initializationFailure,
-    );
-    try {
-      const implementation = await dispatch(
-        implementer,
-        Role.Implementer,
-        `Implement this approved task using native file tools. Write only within its scope.\n${context}\n${artifacts.join("\n")}`,
-      );
-      if (
-        !implementation.toolEvents.some(
-          (event) => !event.error && ["edit", "write"].includes(event.name),
-        )
-      ) {
-        throw new Error("Pi implementer made no successful edit");
-      }
-      const candidate = seal(root, base);
-      if (candidate.digest === original) {
-        throw new Error("Pi implementer did not change the candidate");
-      }
-      const evidence = runCheck(root, candidate.digest, check, runId);
-      if (digest(root) !== candidate.digest) {
-        throw new Error("Candidate changed during independent check");
-      }
-      const review = await dispatch(
-        reviewer,
-        Role.Reviewer,
-        `Independently review this actual candidate against the task requirements. Read relevant candidate files. Respond only as JSON {"decision":"approved" or "changes_requested","digest":"the exact candidate digest"}.\n${context}\n${artifacts.join("\n")}\n${JSON.stringify({ digest: candidate.digest, diff: candidate.diff, check: evidence })}`,
-      );
-      const accepted =
-        evidence.passed &&
-        evidence.digest === candidate.digest &&
-        approved(review.response, candidate.digest) &&
-        review.toolEvents.some((event) => event.name === "read" && !event.error) &&
-        digest(root) === candidate.digest;
-      const reportPath = join(directory, "report.json");
-      const patchPath = join(directory, "candidate.patch");
-      writeFileSync(patchPath, candidate.diff);
-      const report = {
-        runId,
-        requestKey: request.requestKey,
-        change: request.change,
-        task: task.id,
-        base,
-        status: accepted ? DeliveryStatus.Accepted : DeliveryStatus.Unverified,
-        repairs: 0,
-        candidate,
-        check: evidence,
-        implementation,
-        review,
-        patchPath,
-        reportPath,
-      };
-      writeFileSync(reportPath, JSON.stringify(report, null, 2));
-      return report;
-    } finally {
-      reviewer.dispose();
-    }
-  } finally {
-    implementer.dispose();
-  }
+    pi,
+  });
+  const reportPath = join(directory, "report.json");
+  const report = {
+    runId,
+    requestKey: request.requestKey,
+    change: request.change,
+    task: task.id,
+    base,
+    requirementsDigest,
+    ...delivery,
+    patchPath: delivery.attempts.at(-1)?.patchPath,
+    reportPath,
+  };
+  writeFileSync(reportPath, JSON.stringify(report, null, 2));
+  return report;
 }

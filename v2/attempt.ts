@@ -1,0 +1,159 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  type AcceptedPlan,
+  artifactDigest,
+  type Invocation,
+  requireBinding,
+  requirePlan,
+} from "./bindings.js";
+import { digest, seal } from "./candidate.js";
+import type { runCheck } from "./check.js";
+import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
+import type { ReviewBinding, ReviewDecision, ReviewResult } from "./review.js";
+import { Role } from "./roles.js";
+
+/** Identifies the accepted Plan used by a candidate-producing role and, for repair, its predecessor. */
+export interface CandidateBinding extends Invocation {
+  planInvocationId: string;
+  planDigest: string;
+  parentDigest?: string;
+  parentInvocationId?: string;
+  reviewInvocationId?: string;
+  reviewDigest?: string;
+}
+
+/** The actual sealed candidate and the invocation that produced it. */
+export type Candidate = ReturnType<typeof seal> & { binding: CandidateBinding };
+
+/** A named independent execution tied to the exact candidate-producing invocation and Plan. */
+export type CheckEvidence = ReturnType<typeof runCheck> & {
+  binding: Invocation & {
+    planDigest: string;
+    planInvocationId: string;
+    candidateInvocationId: string;
+    candidateDigest: string;
+  };
+};
+
+/** An independent review receipt and either its accepted result or binding/decision error. */
+export interface ReviewReceipt {
+  binding: ReviewBinding;
+  receipt: RoleReceipt;
+  checks: readonly CheckEvidence[];
+  result?: ReviewResult;
+  error?: string;
+}
+
+/** An isolated candidate, its exportable patch and the observations for this attempt only. */
+export interface Attempt {
+  root: string;
+  candidate: Candidate;
+  patchPath: string;
+  implementation: RoleReceipt;
+  checks: CheckEvidence[];
+  review?: ReviewReceipt;
+}
+
+/** Rejects stale workspace bytes before dispatching or accepting evidence for a sealed candidate. */
+export function requireCandidate(attempt: Attempt) {
+  if (digest(attempt.root) !== attempt.candidate.digest) {
+    throw new Error("Candidate bytes changed after sealing");
+  }
+}
+
+/** Executes a fresh scoped Implement or Repair and seals its actual bytes and independent patch. */
+export async function editCandidate(
+  inputs: DeliveryInputs,
+  root: string,
+  plan: AcceptedPlan,
+  repair?: {
+    previous: Attempt;
+    review: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
+  },
+): Promise<Attempt> {
+  requirePlan(plan, {
+    runId: inputs.runId,
+    requirementsDigest: inputs.requirementsDigest,
+    taskId: inputs.task.id,
+  });
+  const binding: CandidateBinding = {
+    ...invocation(inputs),
+    planInvocationId: plan.binding.invocationId,
+    planDigest: plan.digest,
+    ...(repair
+      ? {
+          parentDigest: repair.previous.candidate.digest,
+          parentInvocationId: repair.previous.candidate.binding.invocationId,
+          reviewInvocationId: repair.review.binding.invocationId,
+          reviewDigest: repair.review.digest,
+        }
+      : {}),
+  };
+  if (repair) {
+    const accepted = repair.previous.review?.result;
+    const { digest: reviewDigest, ...reviewBytes } = repair.review;
+    if (accepted?.digest !== reviewDigest || artifactDigest(reviewBytes) !== reviewDigest) {
+      throw new Error("Repair requires the accepted Review result");
+    }
+    requireBinding(
+      repair.review.binding,
+      {
+        runId: inputs.runId,
+        requirementsDigest: inputs.requirementsDigest,
+        invocationId: repair.previous.review?.binding.invocationId,
+        planInvocationId: plan.binding.invocationId,
+        planDigest: plan.digest,
+        candidateInvocationId: repair.previous.candidate.binding.invocationId,
+        candidateDigest: repair.previous.candidate.digest,
+        checkDigest: artifactDigest(repair.previous.checks),
+      },
+      "Repair review",
+    );
+  }
+  const initial = digest(root);
+  if (initial !== (repair?.previous.candidate.digest ?? inputs.original)) {
+    throw new Error("Implementation input does not match the admitted candidate");
+  }
+  const role = repair ? Role.Repair : Role.Implementer;
+  const instruction = repair
+    ? "Repair this reviewed candidate using the accepted finding."
+    : "Implement this approved task using native file tools.";
+  const request = {
+    binding,
+    task: inputs.task,
+    requirements: inputs.requirements,
+    artifacts: inputs.artifacts,
+    plan,
+    ...(repair
+      ? {
+          reviewedCandidate: repair.previous.candidate,
+          review: repair.review,
+          checks: repair.previous.checks,
+        }
+      : {}),
+  };
+  const implementation = await invokeRole(
+    inputs,
+    root,
+    role,
+    plan.writeScope,
+    binding.invocationId,
+    `${instruction} Write only within the approved scope.\n${JSON.stringify(request)}`,
+  );
+  if (
+    !implementation.toolEvents.some(
+      (event) => !event.error && ["edit", "write"].includes(event.name),
+    )
+  ) {
+    throw new Error(`Pi ${role} made no successful edit`);
+  }
+  const candidate = { ...seal(root, inputs.base), binding };
+  if (candidate.digest === initial) {
+    throw new Error(`Pi ${role} did not change the candidate`);
+  }
+  const patchPath = join(inputs.directory, repair ? "candidate-b.patch" : "candidate-a.patch");
+  writeFileSync(patchPath, candidate.diff);
+  return { root, candidate, patchPath, implementation, checks: [] };
+}

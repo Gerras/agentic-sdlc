@@ -16,45 +16,48 @@ for (const disablePrototype of [false, true]) {
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "accepted");
     assert.equal(report.repairs, 0);
-    assert.equal(report.implementation.sdk, "1.7.0");
-    assert.equal(report.implementation.initialMessages, 0);
+    assert.equal(report.attempts[0].implementation.sdk, "1.7.0");
+    assert.equal(report.attempts[0].implementation.initialMessages, 0);
     assert.ok(
-      report.implementation.toolEvents.some(
+      report.attempts[0].implementation.toolEvents.some(
         (event: { name: string; error: boolean }) => event.name === "edit" && !event.error,
       ),
     );
     assert.ok(
-      report.implementation.toolEvents.some(
+      report.attempts[0].implementation.toolEvents.some(
         (event: { callId: string; error: boolean }) =>
           event.callId === "denied_write" && event.error,
       ),
     );
-    assert.deepEqual(report.review.tools, ["read"]);
-    assert.equal(report.review.initialMessages, 0);
+    assert.deepEqual(report.attempts[0].review.receipt.tools, ["read"]);
+    assert.equal(report.attempts[0].review.receipt.initialMessages, 0);
     assert.ok(
-      report.review.toolEvents.some(
+      report.attempts[0].review.receipt.toolEvents.some(
         (event: { name: string; error: boolean }) => event.name === "read" && !event.error,
       ),
     );
     assert.ok(
-      report.review.toolEvents.some(
+      report.attempts[0].review.receipt.toolEvents.some(
         (event: { callId: string; error: boolean }) =>
           event.callId === "denied_read" && event.error,
       ),
     );
-    assert.equal(report.check.name, "quantity");
-    assert.equal(report.check.passed, true);
-    assert.equal(report.check.exitCode, 0);
-    assert.match(report.check.stdout, /# tests 1\r?\n# suites 0\r?\n# pass 1/u);
-    assert.equal(report.check.digest, report.candidate.digest);
-    assert.equal(JSON.parse(report.review.response).digest, report.candidate.digest);
-    assert.match(report.candidate.diff, /return String\(quantity\)/u);
-    assert.equal(readFileSync(report.patchPath, "utf8"), report.candidate.diff);
+    assert.equal(report.attempts[0].checks[0].name, "quantity");
+    assert.equal(report.attempts[0].checks[0].passed, true);
+    assert.equal(report.attempts[0].checks[0].exitCode, 0);
+    assert.match(report.attempts[0].checks[0].stdout, /# tests 1\r?\n# suites 0\r?\n# pass 1/u);
+    assert.equal(report.attempts[0].checks[0].digest, report.attempts[0].candidate.digest);
+    assert.equal(
+      JSON.parse(report.attempts[0].review.receipt.response).binding.candidateDigest,
+      report.attempts[0].candidate.digest,
+    );
+    assert.match(report.attempts[0].candidate.diff, /return String\(quantity\)/u);
+    assert.equal(readFileSync(report.patchPath, "utf8"), report.attempts[0].candidate.diff);
     assert.equal(
       createHash("sha256").update(readFileSync(report.patchPath)).digest("hex"),
-      report.candidate.patchDigest,
+      report.attempts[0].candidate.patchDigest,
     );
-    assert.equal(provider.requests.length, 4);
+    assert.equal(provider.requests.length, 6);
     execFileSync("git", ["apply", "--check", report.patchPath], {
       cwd: target.project,
       stdio: "pipe",
@@ -77,7 +80,7 @@ for (const mode of ["wrong-digest", "reject", "bad-edit"] as const) {
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "unverified");
     assert.equal(report.repairs, 0);
-    assert.equal(report.check.passed, mode !== "bad-edit");
+    assert.equal(report.attempts[0].checks[0].passed, mode !== "bad-edit");
   });
 }
 
@@ -125,7 +128,7 @@ test("production Pi start rejects a non-UTF-8 patch before review or acceptance"
   const { result, provider } = await launch(context, "approve", true, false, "latin1");
   assert.equal("code" in result && result.code, 1, result.stdout || result.stderr);
   assert.match(result.stderr, /Git output contains unsupported non-UTF-8 bytes/u);
-  assert.equal(provider.requests.length, 2);
+  assert.equal(provider.requests.length, 4);
   assert.equal(result.stdout.trim(), "");
 });
 
@@ -136,7 +139,7 @@ test("native Pi tool_call blocks denied metadata probes while quoted and accente
   const report = JSON.parse(result.stdout);
   assert.equal(report.status, "accepted");
   assert.ok(report.reportPath.includes("O'Brien José run-state"));
-  const events = report.implementation.toolEvents;
+  const events = report.attempts[0].implementation.toolEvents;
   for (const id of [
     "outside_read",
     "outside_edit",
@@ -161,11 +164,11 @@ test("native Pi tool_call blocks denied metadata probes while quoted and accente
     );
   }
   assert.ok(
-    report.review.toolEvents.some(
+    report.attempts[0].review.receipt.toolEvents.some(
       (event: { callId: string; error: boolean }) => event.callId === "read_1" && !event.error,
     ),
   );
-  assert.match(report.candidate.diff, /src\/allowed-note\.txt/u);
+  assert.match(report.attempts[0].candidate.diff, /src\/allowed-note\.txt/u);
   const observed = readFileSync(probe.log, "utf8").trim().split(/\r?\n/u);
   assert.ok(observed.includes("installed"));
   assert.deepEqual(
