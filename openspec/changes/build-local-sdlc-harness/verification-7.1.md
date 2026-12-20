@@ -44,3 +44,4 @@ This task qualifies crash recovery of Review-to-Repair and the Repair SDK edit b
 - Six targeted native and production recovery tests passed together on Node 24.22.3. The subsequent full run includes the final writer-race assertions and all previous Pi qualification cases.
 - The full `node --run check` passed on Node 24.22.3: 264 tests, zero failures, cancellations, skips or todos (355.23 seconds). All 22 previous Pi qualifications and six new native/production recovery tests passed. The Windows check used four available CPUs, consistent with the 6.2 verification after the prototype index-sharing regression. Biome reported thirteen existing file-length warnings and no errors.
 - Strict OpenSpec validation passed.
+- The first draft PR CI run detected a README code-fence formatting change added after local lint. Biome formatted the README and the subsequent local lint passed; runtime code and tests were unchanged.

@@ -46,10 +46,10 @@ The unique run directory outside the source repository contains `workflow.sqlite
 
 Reopen the original run UUID from its state directory in a fresh process. A run that has a pending operator decision or an interrupted Repair reports its pending decision and exits nonzero.
 
-~~~sh
+```sh
 node --run start -- --state-dir /path/to/run-state --resume <run-uuid>
 node --run start -- --state-dir /path/to/run-state --resume <run-uuid> --decision <pending-token>
-~~~
+```
 
 An optional `--await-repair-approval` on the original start parks a valid Review finding before executing Repair. An interrupted Repair parks automatically when its native effect-started memo was committed but its result was not. The reported token authorizes the indicated generation only. A retry uses a new generation and workspace reconstructed from sealed A, even when the interrupted workspace is absent. The original traversal charge and accepted finding persist. The report includes the interrupted generation, observed digest or observation error, and decisions. A retired workspace cannot publish its result.
 
