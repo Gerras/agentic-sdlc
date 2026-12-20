@@ -9,7 +9,8 @@
       "package.json",
       "tsconfig*.json",
       "!!src/generated/prisma",
-      "!!.test-build"
+      "!!.test-build",
+      "v2/**"
     ]
   },
   "formatter": {
@@ -21,7 +22,12 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        "noExcessiveLinesPerFile": { "level": "warn", "options": { "maxLines": 200 } },
+        "noExcessiveLinesPerFile": {
+          "level": "warn",
+          "options": {
+            "maxLines": 200
+          }
+        },
         "noNestedTernary": "error",
         "useBlockStatements": "error",
         "useExplicitLengthCheck": "error"
@@ -32,12 +38,18 @@
     }
   },
   "plugins": [
-    { "path": "./scripts/contract-literals.grit", "includes": ["src/**/*.ts"] },
-    { "path": "./scripts/resource-limits.grit", "includes": ["src/**/*.ts"] }
+    {
+      "path": "./scripts/contract-literals.grit",
+      "includes": ["src/**/*.ts", "v2/**/*.ts"]
+    },
+    {
+      "path": "./scripts/resource-limits.grit",
+      "includes": ["src/**/*.ts", "v2/**/*.ts"]
+    }
   ],
   "overrides": [
     {
-      "includes": ["src/controller/**", "src/adapters/**"],
+      "includes": ["src/controller/**", "src/adapters/**", "v2/**"],
       "linter": {
         "rules": {
           "nursery": {

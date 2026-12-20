@@ -4,11 +4,12 @@
 
 ## 6. Prove ordinary Pi can drive the delivery loop
 
-- [ ] 6.1 Deliver one approved OpenSpec task through the default `node --run start -- ...` command. Require a real Pi edit, the named check and fresh Pi review of the same candidate. Implement in `v2/`, pin `@earendil-works/pi-coding-agent@1.7.0` with Bun, and include v2 in normal lint, typecheck and tests. [Existing role boundary](../../../tests/role-adapter.test.ts)
+- [x] 6.1 Deliver one approved OpenSpec task through the default `node --run start -- ...` command. Require a real Pi edit, the named check and fresh Pi review of the same candidate. Implement in `v2/`, pin `@earendil-works/pi-coding-agent@1.7.0` with Bun, and include v2 in normal lint, typecheck and tests. [Existing role boundary](../../../tests/role-adapter.test.ts)
 
   - Spawn that command with one approved, mapped OpenSpec task, its write scope and named check. Use a controlled provider as the only test double. Have the Pi implementer make an allowed edit via a native Pi tool with I/O bound to an isolated worker. Observe the tool event and seal the actual changed bytes.
   - Execute the named independent check on that digest. Give the actual diff, digest and check result to a fresh read-only Pi reviewer with no implementer conversation. Observe a permitted reviewer read and accept the checked, approved digest with zero repairs.
   - Run the same CLI case with the prototype dispatcher disabled. With Pi unavailable, the same command must report the failure before dispatching any role. Neither invocation uses a runtime-selection flag.
+  - **Verification (2026-12-20):** [Task 6.1 evidence](verification-6.1.md). All eight Pi qualification cases and all 244 repository tests passed on Node 24.22.3.
 - [ ] 6.2 After 6.1, use that same public command in CI with the prototype dispatcher disabled. Exercise Plan and the zero/blank repair loop. Candidate A passes the pre-review check, Review rejects A, one Repair receives the accepted plan, A and that finding, and B passes fresh Verify and Review. Check candidate digests and evidence at each handoff. Exercise incompatible bindings and stale or conflicting results. [Handoff provenance](../../../tests/workflow-dispatch-provenance.test.ts) · [Review and repair](../../../tests/run-review-execution.test.ts)
 
 ## 7. Qualify durable effects before live inference
