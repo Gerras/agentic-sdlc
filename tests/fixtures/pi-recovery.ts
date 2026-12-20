@@ -56,7 +56,12 @@ export async function recoveryProject(
       ["--run", "start", "--", "--state-dir", stateDir, ...args],
       {
         cwd: process.cwd(),
-        env,
+        env: killOnReview
+          ? {
+              ...env,
+              NODE_OPTIONS: `${env.NODE_OPTIONS} --import=${new URL("./pi-kill-review.js", import.meta.url).href}`,
+            }
+          : env,
         timeout: cliTimeoutMs,
         windowsHide: true,
       },
@@ -76,7 +81,6 @@ export async function recoveryProject(
         identified = { runId: match[1], repairTask: Number(match[2]), pid: Number(match[3]) };
         marker.resolve(identified);
         if (killOnReview) {
-          process.kill(identified.pid, "SIGKILL");
           killed = true;
         }
       }

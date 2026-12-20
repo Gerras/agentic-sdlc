@@ -28,8 +28,20 @@ test("commit of Review charge and scheduled Repair survives a process kill and t
   const before = run.provider.requests.length;
   assert.equal(before, 6, "no Repair request before committed-boundary interruption");
   const continued = await run.resume(marker.runId).done;
-  assert.equal(continued.code, 0, continued.stderr);
-  const accepted = reportOf(continued.stdout);
+  const resumed = continued.stdout.trim() ? reportOf(continued.stdout) : undefined;
+  assert.equal(
+    continued.code,
+    0,
+    `${continued.stderr}\n${JSON.stringify({
+      status: resumed?.status,
+      executions: resumed?.executions,
+      held: resumed?.budget.held,
+      settled: resumed?.budget.settled,
+      remaining: resumed?.budget.remaining,
+    })}`,
+  );
+  assert.ok(resumed);
+  const accepted = resumed;
   assert.equal(accepted.runId, marker.runId);
   assert.equal(accepted.repairTask, marker.repairTask);
   assert.equal(accepted.repairs, 1);
