@@ -1,7 +1,37 @@
 # Pi-first Agentic SDLC harness
 
-Build the replacement here using the Pi coding-agent SDK. Task 6.1 makes the public `node --run start -- ...` command run Pi by default. Start one approved OpenSpec task, observe Pi edit the isolated candidate, execute its named check, then give the diff and check result to a fresh read-only Pi reviewer. Acceptance requires both to cover the same candidate digest. Use a controlled model provider to test that path.
+Task 6.1 delivers one approved OpenSpec task with native Pi 1.7.0 implementer and reviewer sessions. The trusted start command admits the task, creates an isolated checkout of a Git commit, runs its named check in a read-only Linux container and accepts the candidate only when the check and fresh review cover its exact digest.
 
-Start with the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and the [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md). Reuse the prototype's behavioral scenarios and regression assertions. Start, resume and report history apply to runs created on Pi.
+## Run task 6.1
 
-Pi owns the agent loop. Connect its native tool factories to the isolated worker. Evaluate Pi Durable first for workflow persistence and recovery. Trusted application code owns OpenSpec mapping, scoped permissions, independent checks and final acceptance. Demonstrate a missing guarantee on the pinned API before adding custom code.
+Use Node 24.22.3, Bun 1.4.5, Git and local Linux Docker. From the harness repository, install and build with these commands.
+
+```sh
+bun ci
+docker pull node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+node --run build
+```
+
+Set `AGENTIC_SDLC_PI_PROFILE` to an operator-controlled Pi profile directory containing `models.json` and `AGENTIC_SDLC_PI_MODEL` to its `provider/model` selection. Task 6.1 enables the qualification route using an OpenAI-compatible loopback endpoint at `http://127.0.0.1:<port>/v1`. Use the native Pi model configuration format. The [controlled provider fixture](../tests/fixtures/pi-start.ts) shows a working configuration.
+
+```sh
+node --run start -- --project /path/to/project --change approved-change --revision HEAD --state-dir /path/to/run-state
+```
+
+Starting the approved change authorizes its single outstanding task. The selected commit must contain its stock OpenSpec planning artifacts, `harness-tasks` mapping, satisfied dependencies, write scope and one named check in `openspec/harness.json`. A check declaration can use this shape.
+
+```json
+{
+  "checks": ["quantity"],
+  "checkProfiles": {
+    "quantity": {
+      "file": "checks/quantity.test.mjs",
+      "tests": 1
+    }
+  }
+}
+```
+
+The check file is protected from candidate edits. Pi file paths with ambiguous normalization and patches that cannot be represented byte-for-byte as UTF-8 fail closed. The candidate checkout, JSON report and exportable patch are kept under a unique run directory outside the source repository. Check and review failures return an unverified report and a nonzero exit code. Acceptance leaves shared OpenSpec task completion and integration for the operator.
+
+The normal `node --run check` includes the production-command qualification with a real Docker check and controlled model provider. See the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md) for repair, workflow persistence, broader isolation qualification and live inference milestones.

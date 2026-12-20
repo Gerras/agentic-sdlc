@@ -1,0 +1,144 @@
+import { spawnSync } from "node:child_process";
+import { relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  createEditToolDefinition,
+  createReadToolDefinition,
+  createWriteToolDefinition,
+  defineTool,
+} from "@earendil-works/pi-coding-agent";
+import { Operation } from "./worker-contract.js";
+
+const worker = fileURLToPath(new URL("./worker.js", import.meta.url));
+const workerContract = fileURLToPath(new URL("./worker-contract.js", import.meta.url));
+const operationTimeoutMs = 10_000;
+const operationOutputLimitBytes = 4 * 1024 * 1024;
+
+/** Binds native tools and their preflight to the isolated worker without provider environment. */
+export function candidateTools(
+  root: string,
+  scopes: readonly string[],
+  protectedPaths: readonly string[],
+) {
+  /** Runs a file operation under Node's permission model; the worker enforces the narrower file grants. */
+  function run(operation: Operation, path: string, input?: string) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--permission",
+        `--allow-fs-read=${worker}`,
+        `--allow-fs-read=${workerContract}`,
+        `--allow-fs-read=${root}`,
+        ...(scopes.length === 0 ? [] : [`--allow-fs-write=${root}`]),
+        worker,
+        root,
+        path,
+        operation,
+        JSON.stringify(scopes),
+        JSON.stringify(protectedPaths),
+      ],
+      {
+        input,
+        timeout: operationTimeoutMs,
+        maxBuffer: operationOutputLimitBytes,
+        env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
+        windowsHide: true,
+      },
+    );
+    if (result.status !== 0 || result.error) {
+      throw new Error(result.stderr?.toString() || "Candidate worker failed");
+    }
+    return result.stdout;
+  }
+  /**
+   * Admits the native tool's exact path in the worker before Pi can probe it.
+   * Reject ambiguous argument normalization and preserve the admitted candidate root.
+   */
+  function preflight(toolName: string, input: unknown) {
+    if (
+      !input ||
+      typeof input !== "object" ||
+      !("path" in input) ||
+      typeof input.path !== "string"
+    ) {
+      throw new Error("Expected a candidate file path");
+    }
+    const path = input.path;
+    const absolute = resolve(root, path);
+    const candidatePath = relative(root, absolute);
+    const unicodeSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/u;
+    if (
+      path.startsWith("@") ||
+      path.startsWith("~") ||
+      path.startsWith("file:") ||
+      (process.platform === "win32" && path.startsWith("/")) ||
+      unicodeSpaces.test(candidatePath)
+    ) {
+      throw new Error("Path outside candidate or ambiguous Pi path normalization");
+    }
+    switch (toolName) {
+      case "read":
+        run(Operation.Access, absolute);
+        break;
+      case "edit":
+        run(Operation.EditAccess, absolute);
+        break;
+      case "write":
+        run(Operation.WriteAccess, absolute);
+        break;
+      default:
+        throw new Error("Unexpected candidate tool");
+    }
+    // A fixed relative path preserves the root through Pi's argument normalization.
+    // Exact read existence has already been confirmed. The granted file tools cannot delete paths.
+    input.path = `.${sep}${candidatePath}`;
+  }
+
+  /** Reads the actual file from the candidate worker, never from the role's environment. */
+  const readFile = async (path: string) => run(Operation.Read, path);
+  const read = defineTool(
+    createReadToolDefinition(root, {
+      operations: {
+        readFile,
+        access: async (path) => {
+          run(Operation.Access, path);
+        },
+        detectImageMimeType: async () => undefined,
+      },
+    }),
+  );
+  if (scopes.length === 0) {
+    return { tools: [read], preflight };
+  }
+  /** Writes only after the worker has admitted the requested path. */
+  const writeFile = async (path: string, content: string) => {
+    run(Operation.Write, path, content);
+  };
+  return {
+    preflight,
+    tools: [
+      read,
+      defineTool(
+        createEditToolDefinition(root, {
+          operations: {
+            readFile,
+            writeFile,
+            access: async (path) => {
+              run(Operation.EditAccess, path);
+            },
+          },
+        }),
+      ),
+      defineTool(
+        createWriteToolDefinition(root, {
+          operations: {
+            writeFile,
+            mkdir: async (path) => {
+              run(Operation.Mkdir, path);
+            },
+          },
+        }),
+      ),
+    ],
+  };
+}
