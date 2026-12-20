@@ -195,7 +195,7 @@ The initial implementation should prioritize a reliable end-to-end sequential wo
 
 A successful initial version should demonstrate that it can:
 
-- Execute specialized agents using configurable Codex models through Pi or a compatible execution adapter.
+- Execute specialized agents through Pi sessions with configurable, qualified Codex model routes.
 - Take a feature requirement or existing specification and produce actionable tasks.
 - Implement those tasks autonomously within enforceable boundaries.
 - Run project-defined checks and collect their results.

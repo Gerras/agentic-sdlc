@@ -4,6 +4,12 @@ Use the repository's OpenSpec workflow for changes to the harness. Start with [p
 
 When resuming, use `openspec list` and read the relevant change's first outstanding task and its prerequisites. Keep implementation gaps and verification results with that change. Close a task when its stated check passes. The [initial change](openspec/changes/build-local-sdlc-harness/proposal.md) is the entry point for the architectural assessment.
 
+## Pi-first rewrite
+
+Build the replacement in [`v2/`](v2/README.md) on the Pi coding-agent SDK. Begin with [task 6.1](openspec/changes/build-local-sdlc-harness/tasks.md). Make `node --run start -- ...` run one approved OpenSpec task on Pi by default. A Pi implementer edits the isolated candidate, the named check runs on those bytes, and a fresh Pi reviewer sees the diff and check result for the same digest. If Pi cannot initialize, stop before role dispatch.
+
+Use the [architecture decision](openspec/changes/build-local-sdlc-harness/design.md) and behavioral regression tests as the contract. The prototype code and fixtures are references. Start run storage and report history with the first Pi run. Use Pi tool factories with I/O scoped to the isolated worker. Evaluate Pi Durable's native tasks and storage before building persistence. Reproduce a missing guarantee on the pinned API before adding custom machinery. Maintain one writer per workflow store.
+
 ## Building the harness
 
 These conventions apply to this repository. When the harness runs against another repository, use that project's declared toolchain and named checks.
@@ -17,8 +23,7 @@ These conventions apply to this repository. When the harness runs against anothe
 - Give numeric policy limits names that explain their purpose and units, such as `gitOutputLimitBytes` or `admissionPollIntervalMs`. Define each fixed limit once near the code that owns it. Keep the calculation in the constant declaration and pass the named value to the option. Ordinary indexing and arithmetic can stay inline.
 - Enable TypeScript `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. Receive external JSON as `unknown` and validate it at the boundary. Use discriminated unions for stage outcomes and handle each case exhaustively. Give a local justification for a type assertion or lint suppression when the tool cannot express an invariant.
 - Define each set of harness contract values once in its owning module. Use an `as const` object for named outcomes, statuses and IDs, then derive the value type with `(typeof Values)[keyof typeof Values]`. An ordered list can use an `as const` tuple and `(typeof values)[number]`. Use the named members in messages, comparisons, and switch cases, and reuse generated values such as Prisma's `IntentStatus`. Keep diagnostics and ordinary text inline. Wire-format fixtures and assertions may spell out expected values independently to catch compatibility changes.
-- Apply SOLID at the boundaries that vary. The controller decides whether a run advances. Adapters call providers, the store persists transitions, and the check runner observes executions. Give callers only the operations they need. A deterministic adapter and a live adapter must honor the same contract, including failure and cancellation. Prefer plain functions and composition inside each component. Introduce an interface when a caller needs that boundary.
-- Use the generated Prisma client inside `RunStore` for ledger reads, writes and transactions. Keep model and migration changes together. Qualify them against a populated ledger from the previous version. Document any SQLite-specific schema or locking operation beside its implementation and verify the behavior it protects.
+- Apply SOLID at the boundaries that vary. Trusted SDLC code decides whether a run advances. Pi owns agent execution and the check runner observes independent executions. Give callers only the operations they need. Controlled-provider and live runs must honor the same role contract, including failure and cancellation. Prefer plain functions and composition inside each component. Introduce an interface when a caller needs that boundary.
 - Once bootstrapped, run `node --run check` on Node 24 before declaring a harness code task complete. It checks formatting and lint with Biome, types with `tsc --noEmit`, and compiled tests with `node --test`. Use `node --run format` for intentional formatting edits. Record the checks and scenario results on the owning OpenSpec change.
 
 ### Creating commits and naming pull requests

@@ -2,7 +2,23 @@
 
 ### Requirement: Routes honor role, capability and billing policy
 
-The system SHALL resolve each role to an available adapter, model, reasoning level and credential mode allowed by policy. It SHALL record the route used, expose authentication or capability failures, and permit fallback only to a qualified route with permitted billing and isolation. The credential-bearing Pi process SHALL use controller-owned settings, resource discovery and tool configuration and start a fresh session for each role attempt.
+The public `node --run start -- ...` command SHALL execute agent roles in Pi SDK sessions by default. It SHALL resolve an available model, reasoning level and credential mode allowed by policy, record the route used, expose capability or authentication failures, and allow only qualified Pi routes with permitted billing and isolation. The credential-bearing Pi process SHALL use trusted settings, resource discovery and tool configuration and start a fresh session for each role attempt.
+
+#### Scenario: A controlled provider exercises the production role path
+
+- **WHEN** a developer starts one approved, mapped OpenSpec task with `node --run start -- ...` and a controlled model provider using the default runtime
+- **THEN** an authorized Pi implementer tool edits the isolated candidate and the named independent check executes against its sealed bytes
+- **AND** a fresh read-only Pi reviewer receives the actual diff, digest and observed check result without inheriting the implementer's conversation. Acceptance requires both a passing check and reviewer approval for that same digest.
+
+#### Scenario: The previous controller is unavailable
+
+- **WHEN** the developer starts the mapped zero/blank task through the same public command with Pi available and the prototype dispatcher disabled
+- **THEN** the run implements, checks, reviews, repairs and accepts the candidate with the required evidence
+
+#### Scenario: The required Pi runtime is unavailable
+
+- **WHEN** the developer starts that task through the same public command and Pi cannot initialize
+- **THEN** the command reports the initialization failure and stops before dispatching any role
 
 #### Scenario: A subscription session expires
 
@@ -30,7 +46,7 @@ The system SHALL enforce role-specific file, process, network and tool grants ou
 
 #### Scenario: Qualify the effective read-only reviewer profile
 
-- **WHEN** qualification exercises the selected Codex executable with the proposed reviewer configuration through its normal tools
+- **WHEN** qualification exercises the selected Pi reviewer route with its proposed configuration through its normal tools
 - **THEN** an allowed candidate read succeeds, a candidate write and a read of a synthetic credential outside the grant are both denied, and the profile record identifies the binary, effective configuration and observed outcomes before the role is enabled
 
 ### Requirement: Only the current worker can mutate or publish a candidate
@@ -64,3 +80,27 @@ The system SHALL distinguish informational review, blocking approval and escalat
 
 - **WHEN** an approval names a migration revision and its scope changes
 - **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available
+
+### Requirement: A human-in-the-loop gate resolves one scoped request
+
+The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with its action, scope, revision or candidate, choices, evidence and prior attempts. Only the trusted local operator interface outside worker access may resolve it. The controller SHALL persist outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: Knowing the request ID gives a worker no decision authority
+
+- **WHEN** a worker is given the correct pending request ID and attempts to approve through its available interfaces
+- **THEN** the request stays pending with zero accepted decisions and zero continuations
+- **WHEN** the operator approves the same ID through the trusted local interface and retries after a lost reply
+- **THEN** the controller records one decision and one continuation
+
+#### Scenario: An operator resumes a pending decision after a restart
+
+- **WHEN** a fresh process resumes run A with its whole-change Plan approval pending
+- **THEN** the operator sees the original request ID and invocation, plan revision, scope, choices, evidence and attempt history
+- **AND** a separately authorized task in run B on a different change commits while A retains its pending request and no Implement invocation for A starts
+- **WHEN** the operator approves, the controller commits the decision and stops before dispatch, and a fresh process receives the identical response again
+- **THEN** it returns the recorded decision and the ledger contains exactly one continuation for that invocation
+
+#### Scenario: Conflicting and stale gate responses preserve the accepted decision
+
+- **WHEN** a reply changes the accepted outcome or its feedback for the same request, or an operator submits the old approval for a new invocation or a superseded revision
+- **THEN** the controller rejects the conflict or stale response, preserves the original outcome, feedback and sole continuation, and leaves any newer request awaiting its own response

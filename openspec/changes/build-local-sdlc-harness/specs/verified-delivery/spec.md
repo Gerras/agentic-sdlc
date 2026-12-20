@@ -14,6 +14,11 @@ Only the trusted controller SHALL mark work verified. Every applicable gate SHAL
 - **WHEN** a candidate or an input to an applicable gate changes after that gate passed
 - **THEN** the controller retains the old record as stale and requires fresh evidence before verification
 
+#### Scenario: An operator authorizes the step before Accept
+
+- **WHEN** a gate approves submitting a named candidate to Accept
+- **THEN** Accept still requires the current checks and independent Review approval for that candidate, and the report keeps any unresolved finding visible until evidence establishes its resolution
+
 ### Requirement: Independent assessment examines the integrated feature
 
 Where required by risk, independent review and acceptance SHALL assess the actual candidate against the authoritative scenarios in fresh contexts. An implementer's summary, task checkboxes or a structurally valid spec alone SHALL be insufficient evidence of feature acceptance.
@@ -28,6 +33,11 @@ Where required by risk, independent review and acceptance SHALL assess the actua
 - **WHEN** candidate A passes its pre-review checks but a fresh reviewer examines the diff and returns `changes_requested` with evidence for the missing-value scenario against A's digest
 - **THEN** the controller records that accepted review result as the cause of exactly one repair invocation carrying A and the finding, and verifies B only after fresh review and observed passing results for both the zero and missing-value scenarios on B
 
+#### Scenario: A correct first candidate needs no repair
+
+- **WHEN** the first candidate satisfies all required scenarios, its independent checks pass and its fresh reviewer approves the same candidate digest
+- **THEN** the trusted authority may accept that candidate with zero repair invocations and an exportable patch bound to its verified tree
+
 ### Requirement: Remediation respects budgets and progress
 
 The system SHALL retain failure evidence, attempts, observed usage, elapsed time and available budgets across remediation. It SHALL detect a repeated failure without progress, escalate or replan within policy, and report a blocker with the remaining work when allowed routes or budgets are exhausted.
@@ -39,21 +49,32 @@ The system SHALL retain failure evidence, attempts, observed usage, elapsed time
 
 ### Requirement: Model dispatch reserves capacity before sending
 
-Before any live dispatch, the controller SHALL durably reserve the route's qualified maximum outbound inference submissions, including retries, fallback and output repair. An uncertain send SHALL retain capacity across restart. A resend SHALL require a fresh reservation. Settlement SHALL be idempotent and release unused capacity only on trustworthy evidence. The report SHALL distinguish reserved capacity from observed usage.
+Before live dispatch, the controller SHALL durably reserve the route's maximum outbound inference submissions, including tool follow-ups, SDK compaction summaries, retries, fallback and output repair. An uncertain send SHALL retain capacity across restart. A resend SHALL require a fresh reservation. Settlement SHALL be idempotent and release unused capacity only on trustworthy evidence. The report SHALL distinguish reservations from observed usage.
 
 #### Scenario: The final allowed call may have been sent
 
 - **WHEN** exactly one call remains, the inference endpoint receives it and the controller stops before recording its result
 - **THEN** a fresh controller process and repeated recovery retain the reservation, issue no second inference submission, and expose the unresolved send until it can be reconciled
 
+#### Scenario: Closing during an uncertain send preserves the budget
+
+- **WHEN** the runtime closes during the last reserved submission after endpoint receipt and a fresh process resumes twice
+- **THEN** the run retains the same unresolved send and held capacity and the endpoint observes no additional submission
+
 #### Scenario: Internal retries consume the same allowance
 
 - **WHEN** qualification induces a retryable failure and counts outbound inference submissions including any transport fallback at a controlled endpoint
 - **THEN** the measured behavior must fit the enforced reservation, and a route without an enforceable bound is ineligible for live budgeted work
 
+#### Scenario: Automatic compaction reaches the last allowed call
+
+- **WHEN** a large tool result crosses the compaction threshold in the actual Pi SDK role profile with one call left
+- **THEN** the counting endpoint receives at most one more submission across summaries, further assistant turns and resume, and every received submission has reserved capacity
+- **AND** a profile qualifying with automatic compaction disabled stops on the same input within the ceiling and issues no summary request
+
 ### Requirement: Each run has a stable identity and report
 
-The controller SHALL assign each newly started run a unique UUID and its own report from the start. Resume, retry and repair SHALL retain the run UUID and report location. The owning change SHALL link to its most recently started run and retain links to all earlier runs. Each run's status and evidence SHALL remain independently inspectable.
+The controller SHALL assign each newly started Pi run a unique UUID and its own report from the start. Resume, retry and repair SHALL retain the run UUID and report location. The owning change SHALL link to its most recently started Pi run and retain links to its earlier Pi runs. Each run's status and evidence SHALL remain independently inspectable.
 
 #### Scenario: Start the same change twice
 
@@ -72,7 +93,7 @@ The controller SHALL assign each newly started run a unique UUID and its own rep
 
 ### Requirement: Retrying a start returns the original run
 
-Each intentional start SHALL carry a caller-generated request key. The controller SHALL atomically associate that key and the request fingerprint with the run UUID and initial dispatch intent. Concurrent or repeated submissions with the same key and fingerprint SHALL resolve to the same run. A conflicting fingerprint SHALL be rejected. A deliberate new start SHALL use a fresh key.
+Each intentional Pi start SHALL carry a caller-generated request key. The controller SHALL atomically associate that key and the request fingerprint with the run UUID and initial dispatch intent. Concurrent or repeated submissions with the same key and fingerprint SHALL resolve to the same run. A conflicting fingerprint SHALL be rejected. A deliberate new start SHALL use a fresh key.
 
 #### Scenario: The caller loses the start reply
 
@@ -91,7 +112,7 @@ Each intentional start SHALL carry a caller-generated request key. The controlle
 
 ### Requirement: Runs recover without duplicating work
 
-The system SHALL support inspection, pause, resume and cancellation. Recovery SHALL allow one active writer per run and reconcile interrupted attempts. It SHALL preserve completed evidence, invalidate stale inputs and regenerate progress and acceptance records from committed state.
+The system SHALL support inspection, pause, resume and cancellation. Recovery SHALL enforce one writing process per workflow store, one active writer per run and isolation of interrupted attempts. It SHALL preserve completed evidence, invalidate stale inputs and regenerate progress and acceptance records from committed state.
 
 #### Scenario: Restart after a check was launched
 
@@ -103,7 +124,20 @@ The system SHALL support inspection, pause, resume and cancellation. Recovery SH
 - **WHEN** a run committed its verified state but stopped during the OpenSpec report write
 - **THEN** resuming regenerates the report from the committed evidence without repeating a completed external effect
 
-#### Scenario: Resume a ledger created by an earlier harness version
+#### Scenario: A paused Pi run retains its identity after another Pi run starts
 
-- **WHEN** the upgraded harness opens an existing local ledger containing pending run A and later completed run B, replays A's start key, and resumes A
+- **WHEN** the same Pi build starts run B while Pi run A is pending, then a fresh process replays A's start key and resumes A
 - **THEN** A keeps its UUID, sealed inputs, report location and original dispatch, earlier ownership generations remain fenced, and B retains its recorded result and position as the latest run
+
+#### Scenario: Repair stops after its workspace edit and before its result commits
+
+- **WHEN** a real Pi Repair makes an observable edit to its isolated candidate and is killed before its result commits, and two fresh processes resume the run in succession
+- **THEN** recovery either publishes one candidate with that edit applied once or exposes an interrupted attempt requiring an explicit retry from the sealed input in a new workspace with a new ownership generation
+- **AND** if retry is required, late writes cannot affect the fresh workspace, the interrupted worker's result is rejected, and the published candidate contains the edit exactly once
+
+#### Scenario: Two CLI processes advance different Pi runs
+
+- **WHEN** Pi run A waits for an operator decision and a second CLI process advances run B under the selected storage layout
+- **THEN** each store has at most one writing process, B's scheduled effects execute once, and reopening A leaves it pending
+- **WHEN** two processes race to resume A with its matching decision
+- **THEN** only one continuation runs, each scheduled effect executes once and B's committed state is preserved
