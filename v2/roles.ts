@@ -3,6 +3,8 @@ import {
   type AgentSession,
   createAgentSession,
   createExtensionRuntime,
+  createSyntheticSourceInfo,
+  type Extension,
   ModelRuntime,
   type ResourceLoader,
   SessionManager,
@@ -38,10 +40,52 @@ export async function initializePi(profile: string, selection: string) {
   return { modelRuntime, model, profile };
 }
 
-/** Supplies only the host-owned role prompt and disables ambient project and user resources. */
-function resources(role: Role): ResourceLoader {
+/** Supplies the host-owned role prompt and native preflight hook with ambient discovery disabled. */
+function resources(
+  role: Role,
+  preflight: ReturnType<typeof candidateTools>["preflight"],
+): ResourceLoader {
+  // The SDK's native tool_call hook runs before its tools resolve or queue filesystem paths.
+  const path = "<inline:candidate-path-guard>";
+  const extension: Extension = {
+    path,
+    resolvedPath: path,
+    sourceInfo: createSyntheticSourceInfo(path, { source: "harness" }),
+    handlers: new Map([
+      [
+        "tool_call",
+        [
+          async (event: unknown) => {
+            if (
+              !event ||
+              typeof event !== "object" ||
+              !("toolName" in event) ||
+              typeof event.toolName !== "string" ||
+              !("input" in event)
+            ) {
+              return { block: true, reason: "Invalid candidate tool call" };
+            }
+            try {
+              preflight(event.toolName, event.input);
+            } catch (error) {
+              return {
+                block: true,
+                reason: error instanceof Error ? error.message : String(error),
+              };
+            }
+          },
+        ],
+      ],
+    ]),
+    tools: new Map(),
+    messageRenderers: new Map(),
+    commands: new Map(),
+    flags: new Map(),
+    shortcuts: new Map(),
+  };
+  const extensions = { extensions: [extension], errors: [], runtime: createExtensionRuntime() };
   return {
-    getExtensions: () => ({ extensions: [], errors: [], runtime: createExtensionRuntime() }),
+    getExtensions: () => extensions,
     getSkills: () => ({ skills: [], diagnostics: [] }),
     getPrompts: () => ({ prompts: [], diagnostics: [] }),
     getThemes: () => ({ themes: [], diagnostics: [] }),
@@ -64,7 +108,7 @@ export async function openRole(
   scope: readonly string[],
   protectedPaths: readonly string[],
 ) {
-  const tools = candidateTools(root, scope, protectedPaths);
+  const { tools, preflight } = candidateTools(root, scope, protectedPaths);
   const { session } = await createAgentSession({
     cwd: root,
     agentDir: pi.profile,
@@ -76,7 +120,7 @@ export async function openRole(
       compaction: { enabled: false },
       retry: { enabled: false },
     }),
-    resourceLoader: resources(role),
+    resourceLoader: resources(role, preflight),
     tools: tools.map((tool) => tool.name),
     customTools: tools,
   });

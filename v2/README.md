@@ -32,6 +32,6 @@ Starting the approved change authorizes its single outstanding task. The selecte
 }
 ```
 
-The check file is protected from candidate edits. The candidate checkout, JSON report and exportable patch are kept under a unique run directory outside the source repository. Check and review failures return an unverified report and a nonzero exit code. Acceptance leaves shared OpenSpec task completion and integration for the operator.
+The check file is protected from candidate edits. Pi file paths with ambiguous normalization and patches that cannot be represented byte-for-byte as UTF-8 fail closed. The candidate checkout, JSON report and exportable patch are kept under a unique run directory outside the source repository. Check and review failures return an unverified report and a nonzero exit code. Acceptance leaves shared OpenSpec task completion and integration for the operator.
 
 The normal `node --run check` includes the production-command qualification with a real Docker check and controlled model provider. See the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md) for repair, workflow persistence, broader isolation qualification and live inference milestones.

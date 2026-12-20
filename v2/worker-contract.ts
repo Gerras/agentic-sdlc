@@ -3,6 +3,7 @@ export const Operation = {
   Read: "read",
   Access: "access",
   EditAccess: "edit-access",
+  WriteAccess: "write-access",
   Write: "write",
   Mkdir: "mkdir",
 } as const;

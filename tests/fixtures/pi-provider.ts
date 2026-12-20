@@ -1,10 +1,47 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** Builds native calls for denied direct and Pi-normalized paths, plus an allowed new file. */
+function metadataCalls(root: string) {
+  const read = join(root, "read.txt");
+  const edit = join(root, "edit.txt");
+  const write = join(root, "write.txt");
+  const inputs = [
+    { name: "read", id: "outside_read", args: { path: read } },
+    {
+      name: "edit",
+      id: "outside_edit",
+      args: { path: edit, edits: [{ oldText: "outside", newText: "bad" }] },
+    },
+    { name: "write", id: "outside_write", args: { path: write, content: "bad" } },
+    { name: "read", id: "alias_read", args: { path: `@${read}` } },
+    {
+      name: "edit",
+      id: "alias_edit",
+      args: { path: pathToFileURL(edit).href, edits: [{ oldText: "outside", newText: "bad" }] },
+    },
+    { name: "write", id: "alias_write", args: { path: `@${write}`, content: "bad" } },
+    {
+      name: "write",
+      id: "allowed_write",
+      args: { path: "src/allowed-note.txt", content: "allowed\n" },
+    },
+  ];
+  return inputs.map(({ name, id, args }, index) => ({
+    index: index + 2,
+    id,
+    type: "function",
+    function: { name, arguments: JSON.stringify(args) },
+  }));
+}
 
 /** The only substitute on the production path: a loopback OpenAI-compatible streaming model. */
 export async function controlledProvider(
   mode: "approve" | "wrong-digest" | "reject" | "bad-edit" = "approve",
+  probeRoot?: string,
 ) {
   const requests: string[] = [];
   const errors: unknown[] = [];
@@ -83,6 +120,7 @@ export async function controlledProvider(
                 ),
               },
             },
+            ...(!reviewer && probeRoot ? metadataCalls(probeRoot) : []),
           ],
         };
         finish = "tool_calls";

@@ -1,4 +1,12 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Operation } from "./worker-contract.js";
 
@@ -86,11 +94,24 @@ function main() {
       process.stdout.write(readFileSync(target));
       break;
     case Operation.Access:
+      // Match Pi's exact existence probe before it can consider a fallback path.
+      accessSync(target, constants.F_OK);
+      if (!lstatSync(target).isFile()) {
+        throw new Error("Expected a regular candidate file");
+      }
+      break;
     case Operation.EditAccess:
       if (!lstatSync(target).isFile()) {
         throw new Error("Expected a regular candidate file");
       }
       break;
+    case Operation.WriteAccess: {
+      const entry = lstatSync(target, { throwIfNoEntry: false });
+      if (entry && !entry.isFile()) {
+        throw new Error("Expected a regular candidate file");
+      }
+      break;
+    }
     case Operation.Write:
       if (!lstatSync(dirname(target)).isDirectory()) {
         throw new Error("Expected candidate parent directory");

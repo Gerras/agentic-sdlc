@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 
 import { createProject, writeFixture } from "./intake-cli.js";
 import { controlledProvider } from "./pi-provider.js";
+import { alternateIndex, metadataProbe } from "./pi-regressions.js";
 
 const exec = promisify(execFile);
 const change = "fix-quantity";
@@ -14,7 +15,7 @@ const gitTimeoutMs = 30_000;
 const source = 'export function formatQuantity(quantity) { return "wrong"; }\n';
 
 /** Creates a real Git repository with one approved task and its protected test. */
-function fixture(context: TestContext) {
+function fixture(context: TestContext, variation?: "alternate-index" | "latin1" | "metadata") {
   const project = createProject(context);
   const changePath = `openspec/changes/${change}`;
   writeFixture(project, {
@@ -34,6 +35,19 @@ function fixture(context: TestContext) {
     [`${changePath}/tasks.md`]:
       '## Tasks\n\n- [ ] 1.1 Render stored zero\n\n```harness-tasks\n{"1.1":{"dependsOn":[],"scenarios":["quantity#Preserve%20zero/Stored%20zero"],"writeScope":["src/quantity.mjs"],"checks":["quantity"]}}\n```\n',
   });
+  const sourceBytes =
+    variation === "latin1"
+      ? Buffer.from(source.replace('return "wrong";', 'return "wrong"; /* café */'), "latin1")
+      : Buffer.from(source);
+  writeFileSync(join(project, "src/quantity.mjs"), sourceBytes);
+  if (variation === "metadata") {
+    const tasksPath = join(project, changePath, "tasks.md");
+    const tasks = readFileSync(tasksPath, "utf8").replace(
+      '"writeScope":["src/quantity.mjs"]',
+      '"writeScope":["src/quantity.mjs","src/allowed-note.txt"]',
+    );
+    writeFileSync(tasksPath, tasks);
+  }
   // This target resource would be executable if Pi discovered ambient extensions.
   writeFixture(project, {
     ".pi/extensions/forbidden.ts": 'throw new Error("Target extension loaded");\n',
@@ -62,7 +76,20 @@ function fixture(context: TestContext) {
   }
   const profile = join(dirname(project), "profile");
   mkdirSync(profile);
-  return { project, profile, state: join(dirname(project), "run-state") };
+  const base = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: project,
+    encoding: "utf8",
+  }).trim();
+  return {
+    project,
+    profile,
+    state: join(
+      dirname(project),
+      variation === "metadata" ? "O'Brien José run-state" : "run-state",
+    ),
+    sourceBytes,
+    base,
+  };
 }
 
 /** Runs the built production package command against an actual OpenAI-compatible endpoint. */
@@ -71,9 +98,12 @@ export async function launch(
   mode: Parameters<typeof controlledProvider>[0],
   disabled: boolean,
   unavailable: "sdk" | "model" | false = false,
+  variation?: "alternate-index" | "latin1" | "metadata",
 ) {
-  const target = fixture(context);
-  const provider = await controlledProvider(mode);
+  const target = fixture(context, variation);
+  const index = variation === "alternate-index" ? alternateIndex(target.project) : undefined;
+  const probe = variation === "metadata" ? metadataProbe(target.project) : undefined;
+  const provider = await controlledProvider(mode, probe?.root);
   context.after(provider.close);
   writeFileSync(
     join(target.profile, "models.json"),
@@ -93,9 +123,12 @@ export async function launch(
     AGENTIC_SDLC_PI_PROFILE: target.profile,
     AGENTIC_SDLC_PI_MODEL:
       unavailable === "model" ? "qualification/missing" : "qualification/controlled",
-    ...(disabled
-      ? { NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}` }
-      : {}),
+    ...(index ? { GIT_INDEX_FILE: index.indexPath } : {}),
+    ...probe?.env,
+    NODE_OPTIONS: [
+      ...(disabled ? [`--import=${new URL("./pi-disable.js", import.meta.url).href}`] : []),
+      ...(probe ? [`--import=${probe.preload}`] : []),
+    ].join(" "),
     ...(unavailable === "sdk" ? { PI_QUALIFICATION_UNAVAILABLE: "1" } : {}),
   };
   const result = await exec(
@@ -110,6 +143,8 @@ export async function launch(
       change,
       "--state-dir",
       target.state,
+      "--revision",
+      target.base,
     ],
     {
       cwd: process.cwd(),
@@ -128,6 +163,6 @@ export async function launch(
     return { stdout: String(error.stdout), stderr: String(error.stderr), code: error.code };
   });
   assert.deepEqual(provider.errors, []);
-  assert.equal(readFileSync(join(target.project, "src/quantity.mjs"), "utf8"), source);
-  return { target, provider, result };
+  assert.deepEqual(readFileSync(join(target.project, "src/quantity.mjs")), target.sourceBytes);
+  return { target, provider, result, index, probe };
 }

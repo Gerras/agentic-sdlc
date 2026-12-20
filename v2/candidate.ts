@@ -6,18 +6,35 @@ import { join } from "node:path";
 const gitOutputLimitBytes = 16 * 1024 * 1024;
 const gitTimeoutMs = 60_000;
 
-/** Runs Git against the explicit candidate or source repository without invoking a shell. */
-export function git(cwd: string, ...args: string[]) {
+const gitEnvironmentNames = new Set([
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "COMSPEC",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LANG",
+  "LC_ALL",
+]);
+
+/** Runs local Git with only platform environment values and supervisor-owned Git settings. */
+function gitBytes(cwd: string, ...args: string[]) {
   return execFileSync(
     "git",
     ["-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", ...args],
     {
       cwd,
-      encoding: "utf8",
       maxBuffer: gitOutputLimitBytes,
       timeout: gitTimeoutMs,
       env: {
-        ...process.env,
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => gitEnvironmentNames.has(key.toUpperCase())),
+        ),
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
         GIT_TERMINAL_PROMPT: "0",
@@ -25,6 +42,20 @@ export function git(cwd: string, ...args: string[]) {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+}
+
+/** Decodes a Git result only when its UTF-8 representation preserves every byte. */
+function gitText(bytes: Buffer) {
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) {
+    throw new Error("Git output contains unsupported non-UTF-8 bytes");
+  }
+  return text;
+}
+
+/** Reads byte-preserving Git text output for metadata and paths. */
+export function git(cwd: string, ...args: string[]) {
+  return gitText(gitBytes(cwd, ...args));
 }
 
 /** Clones the pinned base to a private directory, preserving all working-tree user modifications. */
@@ -82,7 +113,7 @@ export function seal(root: string, base: string) {
       throw new Error(`Git did not seal the exact file bytes: ${path}`);
     }
   }
-  const diff = git(
+  const patch = gitBytes(
     root,
     "diff",
     "--cached",
@@ -92,6 +123,7 @@ export function seal(root: string, base: string) {
     "--no-textconv",
     base,
   );
+  const diff = gitText(patch);
   if (!diff.trim()) {
     throw new Error("Implementer produced no candidate change");
   }
@@ -99,6 +131,6 @@ export function seal(root: string, base: string) {
     digest: candidateDigest,
     tree,
     diff,
-    patchDigest: createHash("sha256").update(diff).digest("hex"),
+    patchDigest: createHash("sha256").update(patch).digest("hex"),
   };
 }
