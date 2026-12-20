@@ -6,10 +6,12 @@ import { editCandidate, requireCandidate } from "./attempt.js";
 import { digest } from "./candidate.js";
 import { repairWorkspace } from "./delivery.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
-import { initializePi } from "./roles.js";
+import { budgetedRole } from "./inference-denial.js";
+import { deliveryInputs } from "./invoke.js";
 import {
   commitRepair,
   DecisionKind,
+  failRepair,
   OperatorDecision,
   type PendingDecision,
   type RepairExecution,
@@ -113,17 +115,24 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         return;
       }
       await runtime.memo(effectKey, true, context);
-      const inputs = {
-        ...state.admission,
-        pi: await initializePi(state.admission.profile, state.admission.model),
-      };
+      const inputs = await deliveryInputs(state.admission, runtime, context);
       const root = repairWorkspace(inputs, first, execution.generation);
-      const result = await editCandidate(inputs, root, plan, {
-        generation: execution.generation,
-        invocationId: execution.invocationId,
-        previous: first,
-        review: finding,
-      });
+      const edited = await budgetedRole(
+        runtime,
+        context,
+        () =>
+          editCandidate(inputs, root, plan, {
+            generation: execution.generation,
+            invocationId: execution.invocationId,
+            previous: first,
+            review: finding,
+          }),
+        (tx) => failRepair(tx, runtime.conversationId, execution),
+      );
+      if (!edited) {
+        return;
+      }
+      const result = edited.value;
       requireCandidate(first);
       await runtime.commit(async (tx) => {
         await commitRepair(tx, runtime.conversationId, execution, result);

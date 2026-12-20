@@ -87,6 +87,7 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   assert.equal(parked.executions[0]?.restartCount, 1);
   assert.equal(parked.executions[0]?.observedDigest, digest(oldRoot));
   assert.equal(parked.pending?.kind, "retry-repair");
+  assert.equal(parked.budget.held, 1);
   assert.equal(parked.pending?.generation, 1);
   assert.ok(parked.pending);
   const second = await run.resume(marker.runId).done;
@@ -105,6 +106,15 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   assert.equal(accepted.repairTask, marker.repairTask);
   assert.equal(accepted.repairs, 1);
   assert.equal(accepted.decisions.length, 1);
+  assert.equal(accepted.budget.held, 1);
+  assert.deepEqual(
+    accepted.budget.reservations.filter((item) => item.status === "held"),
+    parked.budget.reservations.filter((item) => item.status === "held"),
+  );
+  assert.deepEqual(
+    accepted.budget.reservations.map((item) => item.sendId),
+    run.provider.sendIds,
+  );
   assert.equal(oldExecution.status, "interrupted");
   assert.equal(newExecution.status, "completed");
   assert.equal(newExecution.generation, 2);
