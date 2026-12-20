@@ -1,6 +1,6 @@
 # Pi-first Agentic SDLC harness
 
-Task 6.2 delivers one approved OpenSpec task with fresh native Pi 1.7.0 Plan, Implement and independent Review sessions. The trusted start command creates an isolated checkout of a Git commit and validates the Plan against the approved task mapping. Each named check runs in a read-only Linux container, and the reviewer receives the actual candidate diff, digest and observed check evidence.
+The delivery workflow uses fresh native Pi coding-agent 1.7.0 Plan, Implement, Review and Repair sessions with Pi Durable 1.7.0 owning its workflow tasks and committed evidence. The trusted start command creates an isolated checkout of a Git commit and validates the Plan against the approved task mapping. Each named check runs in a read-only Linux container, and the reviewer receives the actual candidate diff, digest and observed check evidence.
 
 ## Run the delivery workflow
 
@@ -40,6 +40,19 @@ Starting the approved change authorizes its single outstanding task. The selecte
 
 Every mapped check profile is validated before Plan dispatch, and every mapped check file is protected from candidate edits. The first candidate must pass the pre-review checks. If an independent reviewer approves it, the remaining acceptance checks must pass on the same unchanged digest. If the reviewer requests changes with a valid finding, the workflow charges one repair allowance and restores the exact reviewed candidate into a separate checkout. A fresh Repair receives the accepted Plan, that candidate and its finding. The repaired candidate must pass every mapped check and receive a fresh independent approval before acceptance. Invalid or exhausted review results and failed checks leave the run unverified.
 
-The unique run directory outside the source repository contains the JSON report, first candidate checkout and `candidate-a.patch`, plus the repaired checkout and `candidate-b.patch` when applicable. The report retains the accepted Plan, per-attempt candidate digests, tree IDs, patches, native role receipts, check evidence, review findings and their originating invocation identities. Its `patchPath` identifies the last sealed attempt. Pi file paths with ambiguous normalization and patches that cannot be represented byte-for-byte as UTF-8 fail closed. Acceptance leaves shared OpenSpec task completion and integration for the operator.
+The unique run directory outside the source repository contains `workflow.sqlite`, the first candidate checkout and `candidate-a.patch`, plus a generation-specific repaired checkout and patch when applicable. The native SQLite store owns the workflow state. Each Repair generation has a distinct invocation, `candidate-repair-<generation>` checkout and `candidate-b-<generation>.patch`. The JSON report is derived from the committed state. The report retains the accepted Plan, per-attempt candidate digests, tree IDs, patches, native role receipts, check evidence, review findings and their originating invocation identities. Its `patchPath` identifies the last sealed attempt. Pi file paths with ambiguous normalization and patches that cannot be represented byte-for-byte as UTF-8 fail closed. Acceptance leaves shared OpenSpec task completion and integration for the operator.
 
-The normal `node --run check` includes the production-command qualification with real Docker checks and a controlled model provider. See the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md) for workflow persistence, expanded isolation qualification and live inference milestones.
+## Resume a run
+
+Reopen the original run UUID from its state directory in a fresh process. A run that has a pending operator decision or an interrupted Repair reports its pending decision and exits nonzero.
+
+```sh
+node --run start -- --state-dir /path/to/run-state --resume <run-uuid>
+node --run start -- --state-dir /path/to/run-state --resume <run-uuid> --decision <pending-token>
+```
+
+An optional `--await-repair-approval` on the original start parks a valid Review finding before executing Repair. An interrupted Repair parks automatically when its native effect-started memo was committed but its result was not. The reported token authorizes the indicated generation only. A retry uses a new generation and workspace reconstructed from sealed A, even when the interrupted workspace is absent. The original traversal charge and accepted finding persist. The report includes the interrupted generation, observed digest or observation error, and decisions. A retired workspace cannot publish its result.
+
+One CLI owns each run database using the native SQLite connection in exclusive locking mode. Competing writers receive a database-lock error; independent run databases can advance concurrently. The workflow resumes from committed evidence in the selected original run.
+
+The normal `node --run check` includes the production-command qualification with real Docker checks and a controlled model provider. See the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md) for remaining recovery, expanded isolation qualification and live inference milestones.

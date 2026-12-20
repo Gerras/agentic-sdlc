@@ -36,6 +36,7 @@ export function fixture(
   if (
     [
       "repair",
+      "durable-repair",
       "correct-first",
       "deferred-fails",
       "stale-review",

@@ -1,0 +1,181 @@
+import { defineTask } from "@earendil-works/pi-durable";
+import { checksPass, reviewCandidate, verifyChecks } from "./assess.js";
+import { editCandidate, requireCandidate } from "./attempt.js";
+import { CheckPhase } from "./check.js";
+import { planTask } from "./delivery.js";
+import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
+import { RepairTask } from "./durable-repair.js";
+import { ReviewGate, ReviewTransition } from "./review.js";
+import { initializePi } from "./roles.js";
+import { type RunState, RunStatus, readRun, reviewed, writeRun } from "./workflow-state.js";
+
+/** Durable task phases own the workflow transitions, with a native child for the single Repair. */
+type DeliveryPhase =
+  | { phase: "plan" }
+  | { phase: "implement" }
+  | { phase: "review-a" }
+  | { phase: "accept-a" }
+  | { phase: "review-b" };
+
+/** Initializes the admitted Pi model, preserving the SDK as the exclusive role generator. */
+async function inputsFor(state: RunState) {
+  return {
+    ...state.admission,
+    pi: await initializePi(state.admission.profile, state.admission.model),
+  };
+}
+
+/** Commits the terminal policy result alongside the evidence in the same task phase. */
+function finished(state: RunState, accepted: boolean, reason?: string) {
+  state.status = accepted ? RunStatus.Accepted : RunStatus.Unverified;
+  if (reason) {
+    state.reason = reason;
+  }
+  return {
+    status: TaskStatus.Terminal,
+    outcome: { status: TaskOutcomeStatus.Completed, result: null },
+  } as const;
+}
+
+export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
+  name: "sdlc.delivery",
+  version: 1,
+  initial: () => ({ phase: "plan" }),
+  phases: {
+    plan: async (_task, runtime, context) => {
+      const state = await readRun(runtime, runtime.conversationId, context);
+      state.plan = await planTask(await inputsFor(state));
+      await runtime.commit(async (tx) => {
+        await writeRun(tx, runtime.conversationId, state);
+        return { status: TaskStatus.Running, checkpoint: { phase: "implement" } };
+      }, context);
+    },
+    implement: async (_task, runtime, context) => {
+      const state = await readRun(runtime, runtime.conversationId, context);
+      if (!state.plan) {
+        throw new Error("Missing accepted Plan");
+      }
+      const inputs = await inputsFor(state);
+      const first = await editCandidate(inputs, inputs.root, state.plan.accepted);
+      state.attempts.push(first);
+      await runtime.commit(async (tx) => {
+        await writeRun(tx, runtime.conversationId, state);
+        return { status: TaskStatus.Running, checkpoint: { phase: "review-a" } };
+      }, context);
+    },
+    "review-a": async (task, runtime, context) => {
+      const state = await readRun(runtime, runtime.conversationId, context);
+      const first = state.attempts[0];
+      if (!state.plan || !first) {
+        throw new Error("Missing accepted Plan or candidate A");
+      }
+      const inputs = await inputsFor(state);
+      const preReview = inputs.checks.filter((check) => check.phase === CheckPhase.PreReview);
+      verifyChecks(inputs, first, preReview);
+      const review = checksPass(first, preReview)
+        ? await reviewCandidate(inputs, first, state.plan.accepted, new ReviewGate())
+        : undefined;
+      await runtime.commit(async (tx) => {
+        if (review?.kind === ReviewTransition.Repair) {
+          state.finding = review.result;
+          state.repairs = 1;
+          // This child and the accepted Review/charge are one durable commit.
+          const child = await tx.createTask(RepairTask, null, {
+            ownership: { kind: TaskOwner.Task, taskId: task.id },
+          });
+          state.repairTask = child;
+          await writeRun(tx, runtime.conversationId, state);
+          return {
+            status: TaskStatus.Waiting,
+            on: [child],
+            policy: "allSettled",
+            checkpoint: { phase: "review-b" },
+          };
+        }
+        if (review?.kind === ReviewTransition.Approved) {
+          await writeRun(tx, runtime.conversationId, state);
+          return { status: TaskStatus.Running, checkpoint: { phase: "accept-a" } };
+        }
+        const terminal = finished(
+          state,
+          false,
+          checksPass(first, preReview)
+            ? (first.review?.error ?? "Review rejected")
+            : "Pre-review checks failed",
+        );
+        await writeRun(tx, runtime.conversationId, state);
+        return terminal;
+      }, context);
+      if (review?.kind === ReviewTransition.Repair) {
+        // A committed boundary visible to an operator and a process-supervised recovery test.
+        process.stderr.write(
+          `Review committed ${state.admission.runId} Repair ${state.repairTask} PID ${process.pid}\n`,
+        );
+      }
+    },
+    "accept-a": async (_task, runtime, context) => {
+      const state = await readRun(runtime, runtime.conversationId, context);
+      const first = state.attempts[0];
+      if (!first) {
+        throw new Error("Missing candidate A");
+      }
+      const inputs = await inputsFor(state);
+      verifyChecks(
+        inputs,
+        first,
+        inputs.checks.filter((check) => check.phase === CheckPhase.Acceptance),
+      );
+      requireCandidate(first);
+      const accepted = checksPass(first, inputs.checks);
+      const terminal = finished(
+        state,
+        accepted,
+        accepted ? undefined : "Required acceptance checks failed",
+      );
+      await runtime.commit(async (tx) => {
+        await writeRun(tx, runtime.conversationId, state);
+        return terminal;
+      }, context);
+    },
+    "review-b": async (_task, runtime, context) => {
+      const state = await readRun(runtime, runtime.conversationId, context);
+      const { first, plan, finding } = reviewed(state);
+      const repaired = state.attempts[1];
+      if (!state.repairTask || !repaired) {
+        throw new Error("Repair ended without committing a candidate");
+      }
+      const inputs = await inputsFor(state);
+      requireCandidate(first);
+      verifyChecks(inputs, repaired, inputs.checks);
+      let accepted = false;
+      let reason = "Repair checks failed";
+      if (checksPass(repaired, inputs.checks)) {
+        // Rebuild the narrow Review gate from the committed producer and finding, never from a prior process.
+        const gate = new ReviewGate();
+        const earlier = first.review;
+        if (
+          !earlier ||
+          gate.accept(earlier.receipt.response, earlier.binding, plan.scenarios).result.digest !==
+            finding.digest
+        ) {
+          throw new Error("Persisted Review finding changed");
+        }
+        const fresh = await reviewCandidate(inputs, repaired, plan, gate);
+        requireCandidate(first);
+        requireCandidate(repaired);
+        accepted = fresh?.kind === ReviewTransition.Approved && checksPass(repaired, inputs.checks);
+        reason = repaired.review?.error ?? "Repair review did not approve";
+      }
+      const terminal = finished(state, accepted, accepted ? undefined : reason);
+      await runtime.commit(async (tx) => {
+        await writeRun(tx, runtime.conversationId, state);
+        return terminal;
+      }, context);
+    },
+  },
+  abort: (_task, runtime, context) =>
+    runtime.commit(
+      () => ({ status: TaskStatus.Terminal, outcome: { status: TaskOutcomeStatus.Aborted } }),
+      context,
+    ),
+});

@@ -40,7 +40,11 @@ function metadataCalls(root: string) {
 }
 
 /** The only substitute on the production path: a loopback OpenAI-compatible streaming model. */
-export async function controlledProvider(mode: ProviderMode = "approve", probeRoot?: string) {
+export async function controlledProvider(
+  mode: ProviderMode = "approve",
+  probeRoot?: string,
+  beforeReply?: (body: string) => Promise<void> | void,
+) {
   const requests: string[] = [];
   const errors: unknown[] = [];
   const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : []);
@@ -57,6 +61,7 @@ export async function controlledProvider(mode: ProviderMode = "approve", probeRo
         data && typeof data === "object" && "messages" in data && Array.isArray(data.messages),
       );
       requests.push(body);
+      await beforeReply?.(body);
       const { delta, finish } = reply(data);
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
       const base = {
