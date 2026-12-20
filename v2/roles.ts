@@ -16,7 +16,12 @@ import { candidateTools } from "./tools.js";
 const MessageRole = { Assistant: "assistant" } as const;
 
 /** Explicit role names used in receipts and system prompts. */
-export const Role = { Implementer: "implementer", Reviewer: "reviewer" } as const;
+export const Role = {
+  Planner: "planner",
+  Implementer: "implementer",
+  Reviewer: "reviewer",
+  Repair: "repair",
+} as const;
 /** Identifies the Pi session role recorded in a delivery receipt. */
 export type Role = (typeof Role)[keyof typeof Role];
 
@@ -174,6 +179,7 @@ export async function dispatch(session: AgentSession, role: Role, prompt: string
     return {
       role,
       sdk: VERSION,
+      sessionId: session.sessionId,
       provider: session.model?.provider,
       model: session.model?.id,
       thinking: session.thinkingLevel,

@@ -9,11 +9,16 @@ const checkProcessLimit = 48;
 const checkCpuLimit = 1;
 const checkImage = "node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f";
 
+export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
+/** Determines when a required check first executes in the delivery loop. */
+export type CheckPhase = (typeof CheckPhase)[keyof typeof CheckPhase];
+
 /** One approved Node test file and the exact number of independently expected tests. */
 export interface NamedCheck {
   name: string;
   file: string;
   tests: number;
+  phase: CheckPhase;
 }
 
 /** Resolves the mapped check to a trusted, committed check profile before model dispatch. */
@@ -41,11 +46,20 @@ export function namedCheck(specRoot: string, name: string): NamedCheck {
   ) {
     throw new Error(`Invalid Node test profile: ${name}`);
   }
-  return { name, file: profile.file, tests: profile.tests };
+  const phase = "phase" in profile ? profile.phase : CheckPhase.PreReview;
+  if (phase !== CheckPhase.PreReview && phase !== CheckPhase.Acceptance) {
+    throw new Error(`Invalid check phase: ${name}`);
+  }
+  return { name, file: profile.file, tests: profile.tests, phase };
 }
 
 /** Executes the named check in a read-only, networkless container and independently observes TAP. */
-export function runCheck(root: string, candidateDigest: string, check: NamedCheck, runId: string) {
+export function runCheck(
+  root: string,
+  candidateDigest: string,
+  check: NamedCheck,
+  invocationId: string,
+) {
   const source = `source=${root}`;
   const mountSource = /[",]/u.test(source) ? `"${source.replaceAll('"', '""')}"` : source;
   const result = spawnSync(
@@ -54,7 +68,7 @@ export function runCheck(root: string, candidateDigest: string, check: NamedChec
       "run",
       "--rm",
       "--name",
-      `agentic-pi-${runId}`,
+      `agentic-pi-${invocationId}`,
       "--pull=never",
       "--network=none",
       "--read-only",
@@ -81,7 +95,7 @@ export function runCheck(root: string, candidateDigest: string, check: NamedChec
     },
   );
   if (result.error) {
-    spawnSync("docker", ["rm", "--force", `agentic-pi-${runId}`], {
+    spawnSync("docker", ["rm", "--force", `agentic-pi-${invocationId}`], {
       timeout: checkTimeoutMs,
       windowsHide: true,
     });
@@ -104,6 +118,7 @@ export function runCheck(root: string, candidateDigest: string, check: NamedChec
     Object.entries(expected).every(([key, value]) => Number(summary?.groups?.[key]) === value);
   return {
     name: check.name,
+    phase: check.phase,
     file: check.file,
     expectedTests: check.tests,
     image: checkImage,
