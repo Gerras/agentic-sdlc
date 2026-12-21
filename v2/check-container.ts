@@ -6,6 +6,7 @@ import {
   containerName,
   ownedContainer,
 } from "./check-docker.js";
+import { checkArguments, checkReporter } from "./check-observations.js";
 export const checkImage =
   "node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f";
 const memoryBytes = 256 * 1024 * 1024;
@@ -30,6 +31,7 @@ export const checkProfile = {
   processLimit,
   timeoutMs: checkTimeoutMs,
   outputLimitBytes: checkOutputLimitBytes,
+  reporter: checkReporter,
   environment: expectedEnvironment,
   mount: "/candidate:ro",
   capDrop: ["ALL"],
@@ -69,9 +71,7 @@ export function createCheck(
       "--workdir=/candidate",
       "--entrypoint=/usr/local/bin/node",
       checkImage,
-      "--test",
-      "--test-reporter=tap",
-      `/candidate/${file}`,
+      ...checkArguments(file),
     ]),
     "create the isolated check",
   );
@@ -118,8 +118,7 @@ export function inspectCheck(
     config.User !== "65534:65534" ||
     config.WorkingDir !== "/candidate" ||
     JSON.stringify(config.Entrypoint) !== '["/usr/local/bin/node"]' ||
-    JSON.stringify(config.Cmd) !==
-      JSON.stringify(["--test", "--test-reporter=tap", `/candidate/${file}`]) ||
+    JSON.stringify(config.Cmd) !== JSON.stringify(checkArguments(file)) ||
     !Array.isArray(env) ||
     env.length !== expectedEnvironment.length ||
     !expectedEnvironment.every((entry) => env.includes(entry)) ||

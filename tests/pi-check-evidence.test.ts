@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ObservationKind } from "../v2/check-observations.js";
+import { replaceCheckSource } from "./fixtures/pi-check-process.js";
+import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+
+const bogusTap = [
+  "TAP version 13",
+  "ok 1 - invented",
+  "1..1",
+  "# tests 1",
+  "# suites 0",
+  "# pass 1",
+  "# fail 0",
+  "# cancelled 0",
+  "# skipped 0",
+  "# todo 0",
+  "# duration_ms 1",
+].join("\n");
+const bogusCounts = {
+  tests: 1,
+  passed: 1,
+  failed: 0,
+  cancelled: 0,
+  skipped: 0,
+  todo: 0,
+  topLevel: 1,
+  suites: 0,
+};
+const bogusLogs = [
+  `console.log(${JSON.stringify(bogusTap)})`,
+  `console.error(${JSON.stringify(JSON.stringify({ kind: "test", name: "invented", passed: true, skipped: false, todo: false }))})`,
+  `console.error(${JSON.stringify(JSON.stringify({ kind: "summary", file: "/candidate/checks/quantity.test.mjs", success: true, counts: bogusCounts }))})`,
+  `console.error(${JSON.stringify(JSON.stringify({ kind: "summary", file: null, success: true, counts: bogusCounts }))})`,
+].join(";\n");
+
+const cases = [
+  {
+    name: "comment-only",
+    source: "// No registered acceptance test.\n",
+    exit: 0,
+    counts: undefined,
+  },
+  { name: "exit-zero", source: "process.exit(0);", exit: 0, counts: undefined },
+  { name: "printed-pass", source: bogusLogs, exit: 0, counts: undefined },
+  {
+    name: "skipped",
+    source: 'import {test} from "node:test"; test("skipped", {skip: true}, () => {});',
+    exit: 0,
+    counts: { skipped: 1, passed: 0 },
+  },
+  {
+    name: "todo",
+    source: 'import {test} from "node:test"; test("todo", {todo: true}, () => {});',
+    exit: 0,
+    counts: { todo: 1, passed: 0 },
+  },
+  {
+    name: "mismatched",
+    source: 'import {test} from "node:test"; test("one", () => {}); test("two", () => {});',
+    exit: 0,
+    counts: { tests: 2, passed: 2 },
+  },
+  {
+    name: "failed with fake pass",
+    source: `import {test} from "node:test"; test("real failure", () => { ${bogusLogs}; throw new Error("actual failure"); });`,
+    exit: 1,
+    counts: { failed: 1, passed: 0 },
+  },
+];
+
+for (const fixture of cases) {
+  test(`a real isolated check refuses ${fixture.name} before Review`, async (context) => {
+    const run = await recoveryProject(context, "approve");
+    replaceCheckSource(run.target, fixture.source);
+    const stopped = await run.startRun().done;
+    assert.equal(stopped.code, 1, stopped.stderr);
+    const report = reportOf(stopped.stdout);
+    assert.equal(report.status, "unverified");
+    assert.equal(report.acceptance, undefined);
+    assert.equal(report.attempts.length, 1);
+    assert.equal(report.attempts[0]?.review, undefined);
+    assert.equal(run.provider.requests.length, 4);
+    const receipt = report.attempts[0]?.checks[0];
+    assert.ok(receipt);
+    assert.equal(receipt.passed, false);
+    assert.equal(receipt.exitCode, fixture.exit);
+    const file = receipt.observations?.find(
+      (event) => event.kind === ObservationKind.Summary && event.file !== null,
+    );
+    if (fixture.counts) {
+      assert.ok(file?.kind === ObservationKind.Summary);
+      assert.partialDeepStrictEqual(file.counts, fixture.counts);
+    } else {
+      // Node's synthetic file wrapper still reports one pass, but provided no registered-test summary.
+      assert.equal(file, undefined);
+      assert.match(receipt.stdout, /# tests 1\r?\n# suites 0\r?\n# pass 1/u);
+      assert.ok(
+        receipt.observations?.some(
+          (event) => event.kind === ObservationKind.Summary && event.file === null,
+        ),
+      );
+    }
+    assert.deepEqual(reportOf((await run.resume(report.runId).done).stdout), report);
+    assert.equal(run.provider.requests.length, 4);
+  });
+}
+
+test("native registered suite tests with incidental stdout and stderr remain verifiable", async (context) => {
+  const run = await recoveryProject(context, "approve");
+  replaceCheckSource(
+    run.target,
+    `import {describe,it} from "node:test";
+import assert from "node:assert/strict";
+import {formatQuantity} from "../src/quantity.mjs";
+describe("quantity", () => it("zero", () => {
+  ${bogusLogs};
+  assert.equal(formatQuantity(0), "0");
+}));`,
+  );
+  const result = await run.startRun().done;
+  assert.equal(result.code, 0, result.stderr);
+  const accepted = reportOf(result.stdout);
+  assert.equal(accepted.status, "accepted");
+  assert.ok(accepted.acceptance);
+  assert.equal(run.provider.requests.length, 6);
+  const receipt = accepted.attempts[0]?.checks[0];
+  assert.ok(receipt?.passed);
+  const observed = receipt.observations;
+  assert.deepEqual(
+    observed?.filter((event) => event.kind === ObservationKind.Test),
+    [{ kind: ObservationKind.Test, name: "zero", passed: true, skipped: false, todo: false }],
+  );
+  assert.match(receipt.stdout, /# ok 1 - invented/u);
+  assert.ok(
+    observed?.some(
+      (event) =>
+        event.kind === ObservationKind.Summary && event.file !== null && event.counts.suites === 1,
+    ),
+  );
+});

@@ -42,13 +42,9 @@ export async function startedContainer(runId: string) {
   throw new Error("The real check did not start");
 }
 
-/** Commits the actual fixture check body before admission. */
-export function qualifyCheck(target: { project: string; base: string }, body: string) {
-  const file = join(target.project, "checks", "quantity.test.mjs");
-  writeFileSync(
-    file,
-    readFileSync(file, "utf8").replace('() => assert.equal(formatQuantity(0), "0")', body),
-  );
+/** Commits a controlled fixture's exact named test source before admission. */
+export function replaceCheckSource(target: { project: string; base: string }, source: string) {
+  writeFileSync(join(target.project, "checks", "quantity.test.mjs"), source);
   execFileSync("git", ["add", "checks/quantity.test.mjs"], { cwd: target.project });
   execFileSync(
     "git",
@@ -67,6 +63,15 @@ export function qualifyCheck(target: { project: string; base: string }, body: st
     cwd: target.project,
     encoding: "utf8",
   }).trim();
+}
+
+/** Commits a changed fixture test callback before admission. */
+export function qualifyCheck(target: { project: string; base: string }, body: string) {
+  const file = join(target.project, "checks", "quantity.test.mjs");
+  replaceCheckSource(
+    target,
+    readFileSync(file, "utf8").replace('() => assert.equal(formatQuantity(0), "0")', body),
+  );
 }
 
 /** Counts actual staged check launch directories as well as daemon-assigned receipt IDs. */

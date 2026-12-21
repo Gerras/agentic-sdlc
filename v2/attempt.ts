@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -70,7 +69,14 @@ export function requireCandidate(attempt: Attempt) {
   }
 }
 
-/** Executes a fresh scoped Implement or Repair and seals its actual bytes and independent patch. */
+/** Determines the derived export path for this exact candidate-producing generation. */
+export function candidatePatchPath(directory: string, execution: WriterExecution, repair: boolean) {
+  const initial =
+    execution.generation === 1 ? "candidate-a.patch" : `candidate-a-${execution.generation}.patch`;
+  return join(directory, repair ? `candidate-b-${execution.generation}.patch` : initial);
+}
+
+/** Executes a fresh scoped writer and seals actual candidate and patch bytes for the native receipt. */
 export async function editCandidate(
   inputs: DeliveryInputs,
   root: string,
@@ -163,12 +169,6 @@ export async function editCandidate(
   if (candidate.digest === initial) {
     throw new Error(`Pi ${role} did not change the candidate`);
   }
-  const initialPatch =
-    execution.generation === 1 ? "candidate-a.patch" : `candidate-a-${execution.generation}.patch`;
-  const patchPath = join(
-    inputs.directory,
-    repair ? `candidate-b-${execution.generation}.patch` : initialPatch,
-  );
-  writeFileSync(patchPath, candidate.diff);
+  const patchPath = candidatePatchPath(inputs.directory, execution, Boolean(repair));
   return { root, candidate, patchPath, implementation, checks: [] };
 }

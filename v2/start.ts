@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
-import { artifactDigest } from "./bindings.js";
+import { requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
 import { runDelivery } from "./durable-host.js";
@@ -108,7 +108,7 @@ export async function start(request: StartRequest) {
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");
   }
-  const requirementsDigest = artifactDigest({
+  const requirementsDigest = requirementsIdentity({
     change: request.change,
     base,
     task,
