@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { assertCounted, budgetProject } from "./fixtures/pi-budget.js";
 import { event, reportOf } from "./fixtures/pi-recovery.js";
@@ -51,3 +53,41 @@ for (const interruption of ["kill", "close"] as const) {
     assert.equal(run.provider.requests.length, 1);
   });
 }
+
+test("a final held Implement send retires its original writer without creating a successor", async (context) => {
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const run = await budgetProject(context, {
+    hook: async (body) => {
+      if (
+        body.includes("Implement this approved OpenSpec task") ||
+        body.includes("Implement this approved task")
+      ) {
+        reached.resolve();
+        await release.promise;
+      }
+    },
+  });
+  context.after(() => release.resolve());
+  const initial = run.start(3, true);
+  const admitted = await event(initial.admitted);
+  await event(reached.promise);
+  initial.close();
+  assert.match((await event(initial.done)).stderr, /Durable graceful close completed/u);
+  release.resolve();
+  const resumed = await run.resume(admitted.runId).done;
+  assert.equal(resumed.code, 1, resumed.stderr);
+  const parked = reportOf(resumed.stdout);
+  assert.equal(parked.status, "budget_blocked");
+  assert.equal(parked.implementations.length, 1);
+  assert.equal(parked.implementations[0]?.status, "interrupted");
+  assert.equal(parked.implementations[0]?.effectStarted, true);
+  assert.equal(parked.attempts.length, 0);
+  assert.equal(parked.budget.remaining, 0);
+  assert.equal(parked.budget.held, 1);
+  assert.equal(existsSync(join(run.target.state, admitted.runId, "candidate-implement-2")), false);
+  assertCounted(parked, run.provider.sendIds);
+  assert.equal(run.provider.requests.length, 3);
+  assert.deepEqual(reportOf((await run.resume(admitted.runId).done).stdout), parked);
+  assert.equal(run.provider.requests.length, 3);
+});

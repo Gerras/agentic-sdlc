@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 
 export type ProviderMode =
   | "approve"
+  | "isolation"
+  | "implement-handoff"
   | "wrong-digest"
   | "reject"
   | "bad-edit"

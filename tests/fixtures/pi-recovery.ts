@@ -26,6 +26,12 @@ export async function recoveryProject(
   context: TestContext,
   mode: ProviderMode = "durable-repair",
   hook?: (body: string) => Promise<void> | void,
+  options?: {
+    preload?: URL;
+    env?: NodeJS.ProcessEnv;
+    closeOnInput?: boolean;
+    maximumSubmissions?: number;
+  },
 ) {
   const target = fixture(context, mode);
   const provider = await controlledProvider(mode, undefined, hook);
@@ -45,9 +51,10 @@ export async function recoveryProject(
   );
   const env = {
     ...process.env,
+    ...options?.env,
     AGENTIC_SDLC_PI_PROFILE: target.profile,
     AGENTIC_SDLC_PI_MODEL: "qualification/controlled",
-    NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}`,
+    NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}${options?.preload ? ` --import=${options.preload.href}` : ""}`,
   };
   /** Invokes the same ordinary start command or reopens a particular run in a fresh process. */
   function launch(args: string[], killOnReview = false, stateDir = target.state) {
@@ -70,12 +77,19 @@ export async function recoveryProject(
     let stderr = "";
     let killed = false;
     const marker = Promise.withResolvers<{ runId: string; pid: number; repairTask: number }>();
+    const admitted = Promise.withResolvers<{ runId: string; pid: number }>();
     let identified: { runId: string; pid: number; repairTask: number } | undefined;
+    let admittedIdentity: { runId: string; pid: number } | undefined;
     child.stdout.on("data", (data) => {
       stdout += String(data);
     });
     child.stderr.on("data", (data) => {
       stderr += String(data);
+      const admission = /Run admitted ([0-9a-f-]+) PID (\d+)/u.exec(stderr);
+      if (admission?.[1] && !admittedIdentity) {
+        admittedIdentity = { runId: admission[1], pid: Number(admission[2]) };
+        admitted.resolve(admittedIdentity);
+      }
       const match = /Review committed ([0-9a-f-]+) Repair (\d+) PID (\d+)/u.exec(stderr);
       if (match?.[1] && !identified) {
         identified = { runId: match[1], repairTask: Number(match[2]), pid: Number(match[3]) };
@@ -96,9 +110,10 @@ export async function recoveryProject(
     });
     context.after(() => {
       if (child.exitCode === null && child.signalCode === null) {
-        if (identified) {
+        const identity = identified ?? admittedIdentity;
+        if (identity) {
           try {
-            process.kill(identified.pid, "SIGKILL");
+            process.kill(identity.pid, "SIGKILL");
           } catch {
             /* Already exited. */
           }
@@ -106,7 +121,12 @@ export async function recoveryProject(
         child.kill("SIGKILL");
       }
     });
-    return { done, marker: marker.promise };
+    return {
+      done,
+      marker: marker.promise,
+      admitted: admitted.promise,
+      close: () => child.stdin.write("close\n"),
+    };
   }
   /** Starts the approved committed task with optional operator repair approval. */
   function startRun(approval = false, killOnReview = false, stateDir = target.state) {
@@ -119,6 +139,10 @@ export async function recoveryProject(
         "--revision",
         target.base,
         ...(approval ? ["--await-repair-approval"] : []),
+        ...(options?.closeOnInput ? ["--close-on-input"] : []),
+        ...(options?.maximumSubmissions === undefined
+          ? []
+          : ["--max-submissions", String(options.maximumSubmissions)]),
       ],
       killOnReview,
       stateDir,

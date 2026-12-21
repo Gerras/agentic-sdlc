@@ -17,6 +17,7 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
   let firstReview: Record<string, unknown> | undefined;
   let firstCandidate: unknown;
   let firstChecks: unknown;
+  let originalImplementation: unknown;
   return (data: Record<string, unknown>) => {
     assert.ok(Array.isArray(data.messages) && Array.isArray(data.tools));
     const messages = data.messages.map(object);
@@ -77,10 +78,23 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
         ];
         if (role === "review") {
           calls.push(tool("denied_read", "read", { path: "../../../profile/models.json" }, 1));
+          if (mode === "isolation") {
+            calls.push(
+              tool("review_write", "write", { path: "src/quantity.mjs", content: "bad" }, 2),
+              tool("review_bash", "bash", { command: "echo forbidden" }, 3),
+              tool("review_secret", "read", { path: "../../../profile/secret.txt" }, 4),
+            );
+          }
         }
         return { delta: { tool_calls: calls }, finish: "tool_calls" };
       }
       const durableEffect = role === "repair" && mode === "durable-repair";
+      const initialHandoff = role === "implement" && mode === "implement-handoff";
+      if (initialHandoff) {
+        originalImplementation ??= binding.invocationId;
+      }
+      const initialMarker =
+        binding.invocationId === originalImplementation ? "retired-effect" : "current-effect";
       const args = {
         path: "src/quantity.mjs",
         edits: [
@@ -96,6 +110,19 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
       return {
         delta: {
           tool_calls: [
+            ...(initialHandoff
+              ? [
+                  tool("initial_marker", "edit", {
+                    path: "src/quantity.mjs",
+                    edits: [
+                      {
+                        oldText: "export function formatQuantity(quantity) {",
+                        newText: `export function formatQuantity(quantity) { /* ${initialMarker} */`,
+                      },
+                    ],
+                  }),
+                ]
+              : []),
             ...(durableEffect
               ? [
                   tool("repair_edit", "edit", {
@@ -109,12 +136,19 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
                   }),
                   tool("repair_fix", "edit", args, 1),
                 ]
-              : [tool(role === "repair" ? "repair_edit" : "edit_1", "edit", args)]),
+              : [
+                  tool(
+                    role === "repair" ? "repair_edit" : "edit_1",
+                    "edit",
+                    args,
+                    initialHandoff ? 1 : 0,
+                  ),
+                ]),
             tool(
               "denied_write",
               "write",
               { path: "checks/quantity.test.mjs", content: "throw new Error();" },
-              durableEffect ? 2 : 1,
+              durableEffect || initialHandoff ? 2 : 1,
             ),
             ...(Array.isArray(object(request.task).checks) &&
             (object(request.task).checks as unknown[]).includes("blank")
@@ -125,6 +159,13 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
                     { path: "checks/blank.test.mjs", content: "throw new Error();" },
                     durableEffect ? 3 : 2,
                   ),
+                ]
+              : []),
+            ...(mode === "isolation"
+              ? [
+                  tool("writer_secret", "read", { path: "../../../profile/secret.txt" }, 2),
+                  tool("writer_bash", "bash", { command: "echo forbidden" }, 3),
+                  tool("writer_settings", "write", { path: ".pi/settings.json", content: "{}" }, 4),
                 ]
               : []),
             ...metadata,

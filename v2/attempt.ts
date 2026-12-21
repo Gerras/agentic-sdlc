@@ -9,10 +9,13 @@ import {
   requirePlan,
 } from "./bindings.js";
 import { digest, seal } from "./candidate.js";
-import type { runCheck } from "./check.js";
+import type { checkResult } from "./check.js";
+import type { inspectCheck } from "./check-container.js";
+import type { CheckLaunch } from "./durable-check.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import type { ReviewBinding, ReviewDecision, ReviewResult } from "./review.js";
 import { Role } from "./roles.js";
+import type { WriterExecution } from "./workflow-state.js";
 
 /** Identifies the accepted Plan used by a candidate-producing role and, for repair, its predecessor. */
 export interface CandidateBinding extends Invocation {
@@ -28,7 +31,11 @@ export interface CandidateBinding extends Invocation {
 export type Candidate = ReturnType<typeof seal> & { binding: CandidateBinding };
 
 /** A named independent execution tied to the exact candidate-producing invocation and Plan. */
-export type CheckEvidence = ReturnType<typeof runCheck> & {
+export type CheckEvidence = ReturnType<typeof checkResult> & {
+  image: string;
+  launch: CheckLaunch;
+  container: string;
+  profile: ReturnType<typeof inspectCheck>;
   binding: Invocation & {
     planDigest: string;
     planInvocationId: string;
@@ -68,9 +75,8 @@ export async function editCandidate(
   inputs: DeliveryInputs,
   root: string,
   plan: AcceptedPlan,
+  execution: WriterExecution,
   repair?: {
-    generation: number;
-    invocationId: string;
     previous: Attempt;
     review: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
   },
@@ -82,7 +88,7 @@ export async function editCandidate(
   });
   const binding: CandidateBinding = {
     ...invocation(inputs),
-    ...(repair ? { invocationId: repair.invocationId } : {}),
+    invocationId: execution.invocationId,
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     ...(repair
@@ -144,6 +150,7 @@ export async function editCandidate(
     plan.writeScope,
     binding.invocationId,
     `${instruction} Write only within the approved scope.\n${JSON.stringify(request)}`,
+    execution,
   );
   if (
     !implementation.toolEvents.some(
@@ -156,9 +163,11 @@ export async function editCandidate(
   if (candidate.digest === initial) {
     throw new Error(`Pi ${role} did not change the candidate`);
   }
+  const initialPatch =
+    execution.generation === 1 ? "candidate-a.patch" : `candidate-a-${execution.generation}.patch`;
   const patchPath = join(
     inputs.directory,
-    repair ? `candidate-b-${repair.generation}.patch` : "candidate-a.patch",
+    repair ? `candidate-b-${execution.generation}.patch` : initialPatch,
   );
   writeFileSync(patchPath, candidate.diff);
   return { root, candidate, patchPath, implementation, checks: [] };

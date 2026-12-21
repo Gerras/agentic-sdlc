@@ -5,7 +5,7 @@ import type { Harness, TaskOutcome } from "@earendil-works/pi-durable";
 import { TaskStatus } from "./durable-contract.js";
 import type { readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial } from "./inference-denial.js";
-import { RepairExecutionStatus, type RunState, RunStatus } from "./workflow-state.js";
+import { type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
 /** Provides a stable budget blocker while preserving an interrupted or parked workflow state. */
 export function exhaustedReason(budget: Awaited<ReturnType<typeof readBudget>>) {
@@ -44,10 +44,12 @@ export function report(
     fault: failure,
     plan: state.plan,
     attempts: state.attempts,
+    activeCheck: state.activeCheck,
     repairs: state.repairs,
     workflowTask: state.workflowTask,
     repairTask: state.repairTask,
     executions: state.executions,
+    implementations: state.implementations,
     decisions: state.decisions,
     pending: state.pending,
     reason: failure ?? blocked ?? state.reason,
@@ -68,7 +70,7 @@ export async function failedReport(
 ) {
   let reason = `Delivery task ended: ${JSON.stringify(outcome)}`;
   let denial = recordedDenial(outcome);
-  if (state.repairTask && state.executions.at(-1)?.status === RepairExecutionStatus.Failed) {
+  if (state.repairTask && state.executions.at(-1)?.status === WriterExecutionStatus.Failed) {
     const child = await harness.getTask(state.repairTask, context);
     if (child?.state.status === TaskStatus.Terminal) {
       reason += ` Repair task ended: ${JSON.stringify(child.state.outcome)}`;

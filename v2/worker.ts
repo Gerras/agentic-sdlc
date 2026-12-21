@@ -30,6 +30,9 @@ function admitted(
   protectedPaths: string[],
   operation: string,
 ) {
+  if (!lstatSync(root).isDirectory() || canonical(realpathSync(root)) !== canonical(root)) {
+    throw new Error("Candidate root is not a regular directory");
+  }
   const rel = relative(root, resolve(path));
   const name = canonical(rel);
   const parts = name.split("/").filter(Boolean);
@@ -65,6 +68,7 @@ function admitted(
       entry &&
       ((!entry.isDirectory() && !entry.isFile()) ||
         entry.isSymbolicLink() ||
+        (entry.isFile() && entry.nlink !== 1) ||
         canonical(realpathSync(current)) !== canonical(current))
     ) {
       throw new Error("Candidate contains a non-regular or aliased path");

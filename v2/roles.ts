@@ -114,8 +114,9 @@ export async function openRole(
   role: Role,
   scope: readonly string[],
   protectedPaths: readonly string[],
+  grantWrite?: () => Promise<void>,
 ) {
-  const { tools, preflight } = candidateTools(root, scope, protectedPaths);
+  const { tools, preflight } = candidateTools(root, scope, protectedPaths, grantWrite);
   const { session } = await createAgentSession({
     cwd: root,
     agentDir: pi.profile,
@@ -183,6 +184,20 @@ export async function dispatch(session: AgentSession, role: Role, prompt: string
     return {
       role,
       sdk: VERSION,
+      binary: process.execPath,
+      node: process.version,
+      profile: {
+        cacheWarming: session.settingsManager.getCacheWarmingMode(),
+        transport: session.settingsManager.getTransport(),
+        compaction: session.settingsManager.getCompactionEnabled(),
+        retry: session.settingsManager.getRetryEnabled(),
+        extensions: session.resourceLoader
+          .getExtensions()
+          .extensions.map((extension) => extension.path),
+        skills: session.resourceLoader.getSkills().skills.length,
+        prompts: session.resourceLoader.getPrompts().prompts.length,
+        agentsFiles: session.resourceLoader.getAgentsFiles().agentsFiles.length,
+      },
       sessionId: session.sessionId,
       provider: session.model?.provider,
       model: session.model?.id,

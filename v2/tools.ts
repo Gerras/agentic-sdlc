@@ -14,11 +14,12 @@ const workerContract = fileURLToPath(new URL("./worker-contract.js", import.meta
 const operationTimeoutMs = 10_000;
 const operationOutputLimitBytes = 4 * 1024 * 1024;
 
-/** Binds native tools and their preflight to the isolated worker without provider environment. */
+/** Binds Pi tools to the scoped worker, admitting mutations through the current writer grant. */
 export function candidateTools(
   root: string,
   scopes: readonly string[],
   protectedPaths: readonly string[],
+  grantWrite?: () => Promise<void>,
 ) {
   /** Runs a file operation under Node's permission model; the worker enforces the narrower file grants. */
   function run(operation: Operation, path: string, input?: string) {
@@ -112,6 +113,7 @@ export function candidateTools(
   }
   /** Writes only after the worker has admitted the requested path. */
   const writeFile = async (path: string, content: string) => {
+    await grantWrite?.();
     run(Operation.Write, path, content);
   };
   return {
@@ -134,6 +136,7 @@ export function candidateTools(
           operations: {
             writeFile,
             mkdir: async (path) => {
+              await grantWrite?.();
               run(Operation.Mkdir, path);
             },
           },
