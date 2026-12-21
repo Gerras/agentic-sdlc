@@ -1,7 +1,13 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { BudgetAccess } from "./inference-access.js";
 import type { SendOrigin } from "./inference-budget.js";
-import { MessageRole, type Role } from "./roles.js";
+import { MessageRole, Role } from "./roles.js";
+import { oneShotRequest, submitSubscription } from "./subscription-network.js";
+import {
+  isSubscriptionModel,
+  requireProbePayload,
+  subscriptionRoute,
+} from "./subscription-policy.js";
 
 const providerRetryLimit = 1;
 export const sendIdentityHeader = "x-agentic-sdlc-send-id";
@@ -28,9 +34,32 @@ function usagePresent(value: unknown) {
 }
 
 /** Recognizes the last usage supplied in either location that the native adapter parses. */
-function observedUsage(chunk: unknown): boolean | undefined {
+function observedUsage(chunk: unknown, subscription: boolean): boolean | undefined {
   if (!chunk || typeof chunk !== "object") {
     return undefined;
+  }
+  if (subscription) {
+    if (
+      !("type" in chunk) ||
+      !["response.completed", "response.done", "response.incomplete"].includes(String(chunk.type))
+    ) {
+      return undefined;
+    }
+    if (
+      !("response" in chunk) ||
+      !chunk.response ||
+      typeof chunk.response !== "object" ||
+      !("usage" in chunk.response) ||
+      !chunk.response.usage ||
+      typeof chunk.response.usage !== "object"
+    ) {
+      return false;
+    }
+    const usage = chunk.response.usage;
+    return ["input_tokens", "output_tokens", "total_tokens"].every((key) => {
+      const count = Reflect.get(usage, key);
+      return Number.isSafeInteger(count) && count >= 0;
+    });
   }
   if ("usage" in chunk && chunk.usage) {
     return usagePresent(chunk.usage);
@@ -57,7 +86,13 @@ export function bindInference(
   endpoint: string,
 ) {
   const selected = session.model;
-  if (selected?.api !== "openai-completions" || inferenceEndpoint(selected.baseUrl) !== endpoint) {
+  const subscription = role === Role.SubscriptionProbe;
+  if (
+    !selected ||
+    (subscription
+      ? !isSubscriptionModel(selected) || endpoint !== subscriptionRoute.endpoint
+      : selected.api !== "openai-completions" || inferenceEndpoint(selected.baseUrl) !== endpoint)
+  ) {
     throw new Error("Pi inference route differs from admission");
   }
   const origin: SendOrigin = {
@@ -75,16 +110,26 @@ export function bindInference(
       model.provider !== origin.provider ||
       model.id !== origin.model ||
       model.api !== selected.api ||
-      inferenceEndpoint(model.baseUrl) !== endpoint ||
+      (subscription
+        ? !isSubscriptionModel(model)
+        : inferenceEndpoint(model.baseUrl) !== endpoint) ||
       active
     ) {
       throw new Error("Unqualified Pi inference route, fallback or concurrent stream");
+    }
+    if (
+      subscription &&
+      (options?.apiKey !== undefined ||
+        options?.headers !== undefined ||
+        options?.env !== undefined)
+    ) {
+      throw new Error("Unqualified subscription auth override");
     }
     const observation: StreamReceipt = { usageSeen: false };
     active = observation;
     return original(model, transcript, {
       ...options,
-      maxRetries: providerRetryLimit,
+      maxRetries: subscription ? subscriptionRoute.maximumRetries : providerRetryLimit,
       transport: "sse",
       cacheRetention: "none",
       onPayload: async (payload, requestModel) => {
@@ -95,14 +140,18 @@ export function bindInference(
           !actual ||
           typeof actual !== "object" ||
           !("model" in actual) ||
-          actual.model !== origin.model
+          actual.model !== origin.model ||
+          (subscription && !isSubscriptionModel(requestModel))
         ) {
           throw new Error("Unqualified native inference payload model");
+        }
+        if (subscription) {
+          requireProbePayload(actual);
         }
         return actual;
       },
       onProviderStreamEvent: async (chunk, requestModel) => {
-        const observed = observedUsage(chunk);
+        const observed = observedUsage(chunk, subscription);
         if (observed !== undefined) {
           observation.usageSeen = observed;
         }
@@ -119,19 +168,7 @@ export function bindInference(
         try {
           const headers = new Headers(request.headers);
           headers.set(sendIdentityHeader, id);
-          // Node fetch can retry HTTP 421 internally with a replayable body.
-          // Pass the original body as a one-shot stream to prevent a second HTTP attempt.
-          if (!request.body) {
-            throw new Error("Missing inference request body");
-          }
-          outbound = new Request(request, {
-            headers,
-            body: request.body,
-            redirect: "error",
-            signal,
-            // Node's native Request supports duplex for one-shot streams.
-            ...{ duplex: "half" as const },
-          });
+          outbound = oneShotRequest(request, headers, signal);
         } catch (error) {
           await budget.release(id);
           throw error;
@@ -142,7 +179,7 @@ export function bindInference(
           signal.throwIfAborted();
         }
         // Once invoked, a thrown transport error is uncertain, including redirect failures.
-        const response = await fetch(outbound);
+        const response = subscription ? await submitSubscription(outbound) : await fetch(outbound);
         if (!response.ok) {
           await budget.settle(id, response.status, null);
         } else {
