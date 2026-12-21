@@ -1,13 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-const checkTimeoutMs = 60_000;
-const checkOutputLimitBytes = 1024 * 1024;
-const checkMemoryMiB = 256;
-const checkProcessLimit = 48;
-const checkCpuLimit = 1;
-const checkImage = "node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f";
 
 export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
 /** Determines when a required check first executes in the delivery loop. */
@@ -53,54 +45,12 @@ export function namedCheck(specRoot: string, name: string): NamedCheck {
   return { name, file: profile.file, tests: profile.tests, phase };
 }
 
-/** Executes the named check in a read-only, networkless container and independently observes TAP. */
-export function runCheck(
-  root: string,
+/** Observes the independently executed Node test output, binding the result to its sealed input. */
+export function checkResult(
   candidateDigest: string,
   check: NamedCheck,
-  invocationId: string,
+  result: { stdout: string; stderr: string; status: number },
 ) {
-  const source = `source=${root}`;
-  const mountSource = /[",]/u.test(source) ? `"${source.replaceAll('"', '""')}"` : source;
-  const result = spawnSync(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "--name",
-      `agentic-pi-${invocationId}`,
-      "--pull=never",
-      "--network=none",
-      "--read-only",
-      "--cap-drop=ALL",
-      "--security-opt=no-new-privileges",
-      "--user=65534:65534",
-      `--memory=${checkMemoryMiB}m`,
-      `--pids-limit=${checkProcessLimit}`,
-      `--cpus=${checkCpuLimit}`,
-      "--mount",
-      `type=bind,${mountSource},target=/candidate,readonly`,
-      "--workdir=/candidate",
-      "--entrypoint=/usr/local/bin/node",
-      checkImage,
-      "--test",
-      "--test-reporter=tap",
-      `/candidate/${check.file}`,
-    ],
-    {
-      encoding: "utf8",
-      timeout: checkTimeoutMs,
-      maxBuffer: checkOutputLimitBytes,
-      windowsHide: true,
-    },
-  );
-  if (result.error) {
-    spawnSync("docker", ["rm", "--force", `agentic-pi-${invocationId}`], {
-      timeout: checkTimeoutMs,
-      windowsHide: true,
-    });
-    throw result.error;
-  }
   const expected = {
     tests: check.tests,
     pass: check.tests,
@@ -121,7 +71,6 @@ export function runCheck(
     phase: check.phase,
     file: check.file,
     expectedTests: check.tests,
-    image: checkImage,
     digest: candidateDigest,
     passed,
     exitCode: result.status,

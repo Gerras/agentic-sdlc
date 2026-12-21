@@ -4,15 +4,17 @@ import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import type { Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
+import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
 import { InferenceDeniedError } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
-import { dispatch, initializePi, openRole, type Role } from "./roles.js";
-import type { Admission } from "./workflow-state.js";
+import { dispatch, initializePi, openRole, Role } from "./roles.js";
+import { type Admission, grantRepairWrite, type WriterExecution } from "./workflow-state.js";
 /** The approved immutable context shared by every role and independent check in one run. */
 export interface DeliveryInputs {
   runId: string;
   directory: string;
+  project: string;
   root: string;
   base: string;
   original: string;
@@ -24,6 +26,7 @@ export interface DeliveryInputs {
   protectedPaths: readonly string[];
   pi: Awaited<ReturnType<typeof initializePi>>;
   budget: BudgetAccess;
+  grantWrite: (root: string, role: Role, execution?: WriterExecution) => Promise<void>;
   endpoint: string;
 }
 
@@ -36,14 +39,43 @@ export async function deliveryInputs(
   return {
     ...admission,
     budget: budgetAccess(runtime, context),
+    grantWrite: async (root, role, execution) => {
+      runtime.signal.throwIfAborted();
+      if (!execution || execution.root !== root) {
+        throw new Error("Missing or incompatible writer generation");
+      }
+      await runtime.commit(async (tx) => {
+        if (role === Role.Repair) {
+          await grantRepairWrite(tx, runtime.conversationId, execution);
+        } else if (role === Role.Implementer) {
+          await grantImplementationWrite(tx, runtime.conversationId, execution);
+        } else {
+          throw new Error("Read-only role cannot receive a mutation grant");
+        }
+        return undefined;
+      }, context);
+      runtime.signal.throwIfAborted();
+    },
     pi: await initializePi(admission.profile, admission.model),
   };
 }
-/** Evidence from a native Pi session, with a distinct application invocation identity. */
-export type RoleReceipt = Awaited<ReturnType<typeof dispatch>> & { invocationId: string };
+/** Evidence from a native Pi session, its worker grant and distinct invocation identity. */
+export type RoleReceipt = Awaited<ReturnType<typeof dispatch>> & {
+  invocationId: string;
+  worker: {
+    binary: string;
+    root: string;
+    writeScope: readonly string[];
+    protectedPaths: readonly string[];
+    permission: boolean;
+    environment: readonly string[];
+  };
+};
 
 /** Creates the application identity for one native Pi role or named check invocation. */
-export function invocation(inputs: DeliveryInputs): Invocation {
+export function invocation(
+  inputs: Pick<DeliveryInputs, "runId" | "requirementsDigest">,
+): Invocation {
   return {
     runId: inputs.runId,
     invocationId: randomUUID(),
@@ -59,12 +91,13 @@ export async function invokeRole(
   scope: readonly string[],
   id: string,
   prompt: string,
+  execution?: WriterExecution,
 ): Promise<RoleReceipt> {
-  const session = await openRole(inputs.pi, root, role, scope, inputs.protectedPaths).catch(
-    (error: unknown) => {
-      throw new Error("Pi initialization failed", { cause: error });
-    },
-  );
+  const session = await openRole(inputs.pi, root, role, scope, inputs.protectedPaths, () =>
+    inputs.grantWrite(root, role, execution),
+  ).catch((error: unknown) => {
+    throw new Error("Pi initialization failed", { cause: error });
+  });
   let aborting: Promise<void> | undefined;
   let unbind: (() => void) | undefined;
   // Native Durable close aborts the native AgentSession and waits for its task to finish.
@@ -75,7 +108,18 @@ export async function invokeRole(
     unbind = bindInference(session, inputs.budget, role, id, inputs.endpoint);
     inputs.budget.signal.throwIfAborted();
     inputs.budget.signal.addEventListener("abort", abort, { once: true });
-    return { ...(await dispatch(session, role, prompt)), invocationId: id };
+    return {
+      ...(await dispatch(session, role, prompt)),
+      invocationId: id,
+      worker: {
+        binary: process.execPath,
+        root,
+        writeScope: scope,
+        protectedPaths: inputs.protectedPaths,
+        permission: true,
+        environment: process.platform === "win32" ? ["SystemRoot"] : [],
+      },
+    };
   } catch (error) {
     const denial = inputs.budget.denial();
     if (denial) {

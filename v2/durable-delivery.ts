@@ -1,10 +1,17 @@
 import { defineTask } from "@earendil-works/pi-durable";
-import { checksPass, reviewCandidate, verifyChecks } from "./assess.js";
+import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
 import { planTask } from "./delivery.js";
+import { verifyChecks } from "./durable-check.js";
 import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { RepairTask } from "./durable-repair.js";
+import {
+  commitImplementation,
+  failImplementation,
+  implementationWorkspace,
+  prepareImplementation,
+} from "./implementation-state.js";
 import { budgetedRole } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
@@ -49,23 +56,38 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         return { status: TaskStatus.Running, checkpoint: { phase: "implement" } };
       }, context);
     },
-    implement: async (_task, runtime, context) => {
+    implement: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
       if (!state.plan) {
         throw new Error("Missing accepted Plan");
       }
-      const inputs = await deliveryInputs(state.admission, runtime, context);
+      const execution = await prepareImplementation(state, runtime, context, task.restarts ?? 0);
+      if (!execution) {
+        await runtime.commit(
+          () => ({
+            status: TaskStatus.Terminal,
+            outcome: { status: TaskOutcomeStatus.Completed, result: null },
+          }),
+          context,
+        );
+        return;
+      }
       const plan = state.plan.accepted;
-      const implemented = await budgetedRole(runtime, context, () =>
-        editCandidate(inputs, inputs.root, plan),
+      const implemented = await budgetedRole(
+        runtime,
+        context,
+        async () => {
+          const inputs = await deliveryInputs(state.admission, runtime, context);
+          const root = await implementationWorkspace(state, execution, runtime, context);
+          return editCandidate(inputs, root, plan, execution);
+        },
+        (tx) => failImplementation(tx, runtime.conversationId, execution),
       );
       if (!implemented) {
         return;
       }
-      const first = implemented.value;
-      state.attempts.push(first);
       await runtime.commit(async (tx) => {
-        await writeRun(tx, runtime.conversationId, state);
+        await commitImplementation(tx, runtime.conversationId, execution, implemented.value);
         return { status: TaskStatus.Running, checkpoint: { phase: "review-a" } };
       }, context);
     },
@@ -75,13 +97,19 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!state.plan || !first) {
         throw new Error("Missing accepted Plan or candidate A");
       }
-      const inputs = await deliveryInputs(state.admission, runtime, context);
-      const preReview = inputs.checks.filter((check) => check.phase === CheckPhase.PreReview);
-      verifyChecks(inputs, first, preReview);
+      const preReview = state.admission.checks.filter(
+        (check) => check.phase === CheckPhase.PreReview,
+      );
+      await verifyChecks(state, first, preReview, runtime, context);
       const plan = state.plan.accepted;
       const reviewedAttempt = checksPass(first, preReview)
-        ? await budgetedRole(runtime, context, () =>
-            reviewCandidate(inputs, first, plan, new ReviewGate()),
+        ? await budgetedRole(runtime, context, async () =>
+            reviewCandidate(
+              await deliveryInputs(state.admission, runtime, context),
+              first,
+              plan,
+              new ReviewGate(),
+            ),
           )
         : { value: undefined };
       if (!reviewedAttempt) {
@@ -132,14 +160,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!first) {
         throw new Error("Missing candidate A");
       }
-      const inputs = await deliveryInputs(state.admission, runtime, context);
-      verifyChecks(
-        inputs,
+      await verifyChecks(
+        state,
         first,
-        inputs.checks.filter((check) => check.phase === CheckPhase.Acceptance),
+        state.admission.checks.filter((check) => check.phase === CheckPhase.Acceptance),
+        runtime,
+        context,
       );
       requireCandidate(first);
-      const accepted = checksPass(first, inputs.checks);
+      const accepted = checksPass(first, state.admission.checks);
       const terminal = finished(
         state,
         accepted,
@@ -157,12 +186,10 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!state.repairTask || !repaired) {
         throw new Error("Repair ended without committing a candidate");
       }
-      const inputs = await deliveryInputs(state.admission, runtime, context);
-      requireCandidate(first);
-      verifyChecks(inputs, repaired, inputs.checks);
+      await verifyChecks(state, repaired, state.admission.checks, runtime, context, first);
       let accepted = false;
       let reason = "Repair checks failed";
-      if (checksPass(repaired, inputs.checks)) {
+      if (checksPass(repaired, state.admission.checks)) {
         // Rebuild the narrow Review gate from the committed producer and finding, never from a prior process.
         const gate = new ReviewGate();
         const earlier = first.review;
@@ -173,8 +200,13 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         ) {
           throw new Error("Persisted Review finding changed");
         }
-        const reviewedAttempt = await budgetedRole(runtime, context, () =>
-          reviewCandidate(inputs, repaired, plan, gate),
+        const reviewedAttempt = await budgetedRole(runtime, context, async () =>
+          reviewCandidate(
+            await deliveryInputs(state.admission, runtime, context),
+            repaired,
+            plan,
+            gate,
+          ),
         );
         if (!reviewedAttempt) {
           return;
@@ -182,7 +214,8 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         const fresh = reviewedAttempt.value;
         requireCandidate(first);
         requireCandidate(repaired);
-        accepted = fresh?.kind === ReviewTransition.Approved && checksPass(repaired, inputs.checks);
+        accepted =
+          fresh?.kind === ReviewTransition.Approved && checksPass(repaired, state.admission.checks);
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
       const terminal = finished(state, accepted, accepted ? undefined : reason);

@@ -13,10 +13,10 @@ import {
   type Admission,
   DecisionKind,
   OperatorDecision,
-  RepairExecutionStatus,
   Run,
   RunStatus,
   readRun,
+  WriterExecutionStatus,
   writeRun,
 } from "./workflow-state.js";
 
@@ -83,6 +83,7 @@ export async function runDelivery(
           attempts: [],
           repairs: 0,
           executions: [],
+          implementations: [],
           decisions: [],
         });
       }, context);
@@ -103,12 +104,15 @@ export async function runDelivery(
       throw new Error("Missing Durable delivery task");
     }
     const originalTask = await harness.getTask(state.workflowTask, context);
-    // Even at the ceiling Durable must reconcile an already-started Repair memo and park it.
-    const recoveringRepair = state.executions.at(-1)?.status === RepairExecutionStatus.Running;
+    // Even at the ceiling Durable must retire an interrupted writer or reconcile an owned check.
+    const recoveringWriter =
+      state.executions.at(-1)?.status === WriterExecutionStatus.Running ||
+      state.implementations.at(-1)?.status === WriterExecutionStatus.Running;
     if (
       originalTask?.state.status !== TaskStatus.Terminal &&
       state.status === RunStatus.Running &&
-      !recoveringRepair &&
+      !recoveringWriter &&
+      !state.activeCheck &&
       initialBudget.remaining === 0 &&
       initialBudget.held > 0
     ) {
@@ -127,7 +131,7 @@ export async function runDelivery(
           ? state.status === RunStatus.Waiting &&
             pending.generation === (execution?.generation ?? 0) + 1
           : state.status === RunStatus.Interrupted &&
-            execution?.status === RepairExecutionStatus.Interrupted &&
+            execution?.status === WriterExecutionStatus.Interrupted &&
             pending?.generation === execution.generation;
       if (
         !pending ||
@@ -183,7 +187,10 @@ export async function runDelivery(
     if (settled.status === RunStatus.Running) {
       throw new Error("Durable stopped without a terminal result or operator decision");
     }
-    const blocked = settled.pending && budget.remaining === 0 ? exhaustedReason(budget) : undefined;
+    const blocked =
+      (settled.pending || settled.status === RunStatus.BudgetBlocked) && budget.remaining === 0
+        ? exhaustedReason(budget)
+        : undefined;
     return report(settled, budget, blocked);
   } catch (error) {
     if (closing) {

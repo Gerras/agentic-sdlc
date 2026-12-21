@@ -123,6 +123,7 @@ export async function start(request: StartRequest) {
       requestKey: request.requestKey,
       change: request.change,
       directory,
+      project,
       root,
       base,
       original,

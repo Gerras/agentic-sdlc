@@ -38,29 +38,36 @@ type DeniedOutcome = {
   };
 };
 
-/** The native task operation that records an authoritative denied role outcome. */
+/** Native task access for recording role denials and retiring a failed writer. */
 type FailureWriter = {
+  signal: AbortSignal;
   commit(
-    change: (tx: Tx) => DeniedOutcome | Promise<DeniedOutcome>,
+    change: (tx: Tx) => DeniedOutcome | undefined | Promise<DeniedOutcome | undefined>,
     context: Context,
   ): Promise<void>;
 };
 
-/** Records only actual inference refusals as typed native failures; other faults propagate normally. */
+/** Records actual inference refusals as typed native failures, retiring a writer before other faults propagate. */
 export async function budgetedRole<T>(
   runtime: FailureWriter,
   context: Context,
   run: () => Promise<T>,
-  onDenied?: (tx: Tx) => Promise<void>,
+  onFailure?: (tx: Tx) => Promise<void>,
 ) {
   try {
     return { value: await run() };
   } catch (error) {
     if (!(error instanceof InferenceDeniedError)) {
+      if (onFailure && !runtime.signal.aborted) {
+        await runtime.commit(async (tx) => {
+          await onFailure(tx);
+          return undefined;
+        }, context);
+      }
       throw error;
     }
     await runtime.commit(async (tx) => {
-      await onDenied?.(tx);
+      await onFailure?.(tx);
       return {
         status: TaskStatus.Terminal,
         outcome: {

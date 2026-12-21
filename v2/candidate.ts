@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 const gitOutputLimitBytes = 16 * 1024 * 1024;
@@ -58,7 +58,7 @@ export function git(cwd: string, ...args: string[]) {
   return gitText(gitBytes(cwd, ...args));
 }
 
-/** Clones the pinned base to a private directory, preserving all working-tree user modifications. */
+/** Clones a supported pinned Git tree into a private directory, preserving user work. */
 export function checkout(project: string, destination: string, revision: string) {
   const base = git(
     project,
@@ -68,12 +68,19 @@ export function checkout(project: string, destination: string, revision: string)
     `${revision}^{commit}`,
   ).trim();
   git(project, "clone", "--quiet", "--no-local", "--no-checkout", "--", project, destination);
+  const modes = git(destination, "ls-tree", "-r", "-z", base).split("\0").filter(Boolean);
+  if (modes.some((entry) => !/^(?:100644|100755) blob /u.test(entry))) {
+    throw new Error("Pinned tree contains unsupported Git entries");
+  }
   git(destination, "checkout", "--quiet", "--detach", base);
   return base;
 }
 
-/** Hashes the exact candidate file bytes, names and executable modes; rejects non-regular entries. */
+/** Hashes exact candidate bytes, names and executable modes, rejecting linked or non-regular entries. */
 export function digest(root: string) {
+  if (!lstatSync(root).isDirectory() || realpathSync(root) !== root) {
+    throw new Error("Candidate digest requires the original canonical directory");
+  }
   const hash = createHash("sha256");
   /** Visits files in stable path order without traversing Git metadata or symlinks. */
   function visit(directory: string, prefix: string) {
@@ -86,7 +93,7 @@ export function digest(root: string) {
       const entry = lstatSync(path);
       if (entry.isDirectory()) {
         visit(path, `${relative}/`);
-      } else if (entry.isFile()) {
+      } else if (entry.isFile() && entry.nlink === 1) {
         const contents = readFileSync(path);
         hash.update(JSON.stringify([relative, entry.mode & 0o111, contents.length]));
         hash.update(contents);

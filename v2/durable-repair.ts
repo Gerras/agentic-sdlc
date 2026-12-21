@@ -14,19 +14,19 @@ import {
   failRepair,
   OperatorDecision,
   type PendingDecision,
-  type RepairExecution,
-  RepairExecutionStatus,
   RunStatus,
   readRun,
   requireRepairWriter,
   reviewed,
+  type WriterExecution,
+  WriterExecutionStatus,
   writeRun,
 } from "./workflow-state.js";
 
 /** Native Repair phases isolate each SDK effect between a durable identity and receipt. */
 type RepairPhase =
   | { phase: "prepare" }
-  | { phase: "effect"; execution: RepairExecution }
+  | { phase: "effect"; execution: WriterExecution }
   | { phase: "decision"; pending: PendingDecision };
 
 export const RepairTask = defineTask<null, RepairPhase, null>({
@@ -59,11 +59,11 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         }, context);
         return;
       }
-      const execution: RepairExecution = {
+      const execution: WriterExecution = {
         generation,
         invocationId: randomUUID(),
         root: join(state.admission.directory, `candidate-repair-${generation}`),
-        status: RepairExecutionStatus.Running,
+        status: WriterExecutionStatus.Running,
       };
       state.executions.push(execution);
       state.status = RunStatus.Running;
@@ -94,7 +94,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         if (!current) {
           throw new Error("Missing interrupted Repair execution");
         }
-        current.status = RepairExecutionStatus.Interrupted;
+        current.status = WriterExecutionStatus.Interrupted;
         current.restartCount = task.restarts ?? 0;
         current.effectStarted = started === true;
         try {
@@ -115,18 +115,17 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         return;
       }
       await runtime.memo(effectKey, true, context);
-      const inputs = await deliveryInputs(state.admission, runtime, context);
-      const root = repairWorkspace(inputs, first, execution.generation);
       const edited = await budgetedRole(
         runtime,
         context,
-        () =>
-          editCandidate(inputs, root, plan, {
-            generation: execution.generation,
-            invocationId: execution.invocationId,
+        async () => {
+          const inputs = await deliveryInputs(state.admission, runtime, context);
+          const root = repairWorkspace(inputs, first, execution.generation);
+          return editCandidate(inputs, root, plan, execution, {
             previous: first,
             review: finding,
-          }),
+          });
+        },
         (tx) => failRepair(tx, runtime.conversationId, execution),
       );
       if (!edited) {

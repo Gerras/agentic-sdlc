@@ -24,8 +24,12 @@ export function dockerRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Carries bounded TAP and the Docker CLI exit code for reconciliation against daemon state. */
-export type AttachedCheck = { readonly stdout: string; readonly exitCode: number };
+/** Carries bounded TAP, optional stderr and the observed CLI exit code for daemon reconciliation. */
+export type AttachedCheck = {
+  readonly stdout: string;
+  readonly stderr?: string;
+  readonly exitCode: number;
+};
 
 /** Bounds the CLI and captures both streams even on timeout, overflow or a failed exit. */
 export const runDocker: RunDocker = (executable, args, env, timeoutMs = metadataTimeoutMs) => {
@@ -79,12 +83,13 @@ export function localDockerEndpoint(run: RunDocker, executable: string, context:
   return endpoint;
 }
 
-/** Binds all qualification operations to the resolved socket and a fresh Docker CLI config. */
+/** Binds qualification to a resolved socket, private CLI config and bounded attached output. */
 export function isolatedDocker(
   run: RunDocker,
   executable: string,
   endpoint: string,
   configDir: string,
+  attachedOutputLimitBytes = maxOutputBytes,
 ) {
   // The absolute executable needs no PATH. Windows may need SystemRoot to start the process.
   const env =
@@ -105,13 +110,13 @@ export function isolatedDocker(
         const output = await exec(executable, [...flags, "start", "--attach", containerId], {
           encoding: "utf8",
           timeout: timeoutMs,
-          maxBuffer: maxOutputBytes,
+          maxBuffer: attachedOutputLimitBytes,
           windowsHide: true,
           ...(signal === undefined ? {} : { signal }),
           // Match the environment of create and inspect.
           env,
         });
-        return { stdout: output.stdout, exitCode: 0 };
+        return { stdout: output.stdout, stderr: output.stderr, exitCode: 0 };
       } catch (error) {
         if (signal?.aborted) {
           return undefined;
@@ -121,7 +126,11 @@ export function isolatedDocker(
           typeof error.code === "number" &&
           typeof error.stdout === "string"
         ) {
-          return { stdout: error.stdout, exitCode: error.code };
+          return {
+            stdout: error.stdout,
+            ...(typeof error.stderr === "string" ? { stderr: error.stderr } : {}),
+            exitCode: error.code,
+          };
         }
         throw new QualificationError("Docker check exit could not be observed");
       }

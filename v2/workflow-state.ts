@@ -11,12 +11,13 @@ import {
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Attempt } from "./attempt.js";
 import type { planTask } from "./delivery.js";
+import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
 import type { ReviewDecision, ReviewResult } from "./review.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
-export type Admission = Omit<DeliveryInputs, "pi" | "budget"> & {
+export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite"> & {
   change: string;
   requestKey: string;
   profile: string;
@@ -34,19 +35,19 @@ export const RunStatus = {
   Unverified: "unverified",
 } as const;
 
-export const RepairExecutionStatus = {
+export const WriterExecutionStatus = {
   Running: "running",
   Interrupted: "interrupted",
   Completed: "completed",
   Failed: "failed",
 } as const;
 
-/** A single durable repair execution generation, including its private workspace and producer identity. */
-export type RepairExecution = {
+/** A durable candidate writer generation, including its private workspace and producer identity. */
+export type WriterExecution = {
   generation: number;
   invocationId: string;
   root: string;
-  status: (typeof RepairExecutionStatus)[keyof typeof RepairExecutionStatus];
+  status: (typeof WriterExecutionStatus)[keyof typeof WriterExecutionStatus];
   restartCount?: number;
   effectStarted?: boolean;
   observedDigest?: string;
@@ -68,17 +69,19 @@ export type PendingDecision = {
   kind: (typeof DecisionKind)[keyof typeof DecisionKind];
 };
 
-/** The conversation document owns admission, accepted evidence and the bounded repair traversal. */
+/** The native Run document owns admission, writer generations, check launches and delivery evidence. */
 export type RunState = {
   admission: Admission;
   workflowTask?: TaskId<null>;
   status: (typeof RunStatus)[keyof typeof RunStatus];
   plan?: Awaited<ReturnType<typeof planTask>>;
   attempts: Attempt[];
+  activeCheck?: CheckLaunch;
   repairs: number;
   repairTask?: TaskId<null>;
   finding?: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
-  executions: RepairExecution[];
+  executions: WriterExecution[];
+  implementations: WriterExecution[];
   pending?: PendingDecision;
   decisions: PendingDecision[];
   reason?: string;
@@ -122,16 +125,20 @@ export async function writeRun(tx: Tx, id: ConversationId, state: RunState) {
   doc.state = JSON.parse(JSON.stringify(state)) as JsonValue;
 }
 
+/** Materializes the current authoritative Run document within a native transaction. */
+export async function readTransactionalRun(tx: Tx, id: ConversationId) {
+  const doc = await tx.doc(Run, id);
+  return stateOf(JSON.parse(JSON.stringify(doc.state)) as JsonValue);
+}
+
 /** Reads the authoritative generation in a native transaction and rejects stale receipts. */
 async function currentRepair(
   tx: Tx,
   id: ConversationId,
-  execution: RepairExecution,
+  execution: WriterExecution,
   result?: Attempt,
 ) {
-  const doc = await tx.doc(Run, id);
-  // A transaction draft is a proxy; materialize JSON before checking its current generation.
-  const state = stateOf(JSON.parse(JSON.stringify(doc.state)) as JsonValue);
+  const state = await readTransactionalRun(tx, id);
   requireRepairWriter(state, execution, result);
   const current = state.executions.at(-1);
   if (!current) {
@@ -140,23 +147,28 @@ async function currentRepair(
   return { state, current };
 }
 
+/** Admits a mutation only while the native transaction still owns the exact Repair generation. */
+export async function grantRepairWrite(tx: Tx, id: ConversationId, execution: WriterExecution) {
+  await currentRepair(tx, id, execution);
+}
+
 /** Commits a Repair receipt only if the current transactional document still grants its generation. */
 export async function commitRepair(
   tx: Tx,
   id: ConversationId,
-  execution: RepairExecution,
+  execution: WriterExecution,
   result: Attempt,
 ) {
   const { state, current } = await currentRepair(tx, id, execution, result);
-  current.status = RepairExecutionStatus.Completed;
+  current.status = WriterExecutionStatus.Completed;
   state.attempts.push(result);
   await writeRun(tx, id, state);
 }
 
-/** Records the failed generation atomically with its native task's terminal budget denial. */
-export async function failRepair(tx: Tx, id: ConversationId, execution: RepairExecution) {
+/** Records the failed Repair generation before the native task ends. */
+export async function failRepair(tx: Tx, id: ConversationId, execution: WriterExecution) {
   const { state, current } = await currentRepair(tx, id, execution);
-  current.status = RepairExecutionStatus.Failed;
+  current.status = WriterExecutionStatus.Failed;
   await writeRun(tx, id, state);
 }
 /** Requires the accepted Plan and exact A before a repair or review can proceed. */
@@ -169,10 +181,19 @@ export function reviewed(state: RunState) {
 }
 
 /** Rejects an old generation or a result with a producer different from its active workspace. */
-export function requireRepairWriter(state: RunState, execution: RepairExecution, result?: Attempt) {
-  const current = state.executions.at(-1);
+export function requireRepairWriter(state: RunState, execution: WriterExecution, result?: Attempt) {
+  requireWriter(state.executions.at(-1), execution, "Repair", result);
+}
+
+/** Uses the current generation and producer identity to fence new grants and late results. */
+export function requireWriter(
+  current: WriterExecution | undefined,
+  execution: WriterExecution,
+  role: string,
+  result?: Attempt,
+) {
   if (
-    current?.status !== RepairExecutionStatus.Running ||
+    current?.status !== WriterExecutionStatus.Running ||
     current.generation !== execution.generation ||
     current.invocationId !== execution.invocationId ||
     current.root !== execution.root ||
@@ -181,6 +202,6 @@ export function requireRepairWriter(state: RunState, execution: RepairExecution,
         result.candidate.binding.invocationId !== execution.invocationId ||
         result.implementation.invocationId !== execution.invocationId))
   ) {
-    throw new Error("Stale Repair ownership generation or result");
+    throw new Error(`Stale ${role} ownership generation or result`);
   }
 }

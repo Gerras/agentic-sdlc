@@ -1,30 +1,10 @@
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requirePlan } from "./bindings.js";
-import { type NamedCheck, runCheck } from "./check.js";
+import type { NamedCheck } from "./check.js";
+import { checkImage, checkProfile } from "./check-container.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import type { ReviewAdmission, ReviewBinding, ReviewGate } from "./review.js";
 import { Role } from "./roles.js";
-/** Runs each specified check independently and binds its actual receipt to the current attempt. */
-export function verifyChecks(
-  inputs: DeliveryInputs,
-  attempt: Attempt,
-  required: readonly NamedCheck[],
-) {
-  for (const check of required) {
-    requireCandidate(attempt);
-    const binding = {
-      ...invocation(inputs),
-      planDigest: attempt.candidate.binding.planDigest,
-      planInvocationId: attempt.candidate.binding.planInvocationId,
-      candidateInvocationId: attempt.candidate.binding.invocationId,
-      candidateDigest: attempt.candidate.digest,
-    };
-    const evidence = runCheck(attempt.root, attempt.candidate.digest, check, binding.invocationId);
-    requireCandidate(attempt);
-    attempt.checks.push({ ...evidence, binding });
-  }
-}
-
 /** Requires each named check exactly once, with current candidate and Plan evidence. */
 export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
   return (
@@ -44,6 +24,12 @@ export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
         item.binding.planDigest === attempt.candidate.binding.planDigest &&
         item.binding.planInvocationId === attempt.candidate.binding.planInvocationId &&
         item.phase === check.phase &&
+        item.image === checkImage &&
+        item.profile.imageId === item.launch.imageId &&
+        item.container === item.launch.container &&
+        artifactDigest(item.launch.profile) === artifactDigest(checkProfile) &&
+        artifactDigest(item.launch.binding) === artifactDigest(item.binding) &&
+        artifactDigest(item.launch.check) === artifactDigest(check) &&
         item.binding.requirementsDigest === attempt.candidate.binding.requirementsDigest &&
         item.binding.runId === attempt.candidate.binding.runId
       );
