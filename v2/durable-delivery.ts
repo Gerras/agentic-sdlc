@@ -5,8 +5,9 @@ import { CheckPhase } from "./check.js";
 import { planTask } from "./delivery.js";
 import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { RepairTask } from "./durable-repair.js";
+import { budgetedRole } from "./inference-denial.js";
+import { deliveryInputs } from "./invoke.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
-import { initializePi } from "./roles.js";
 import { type RunState, RunStatus, readRun, reviewed, writeRun } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
@@ -16,14 +17,6 @@ type DeliveryPhase =
   | { phase: "review-a" }
   | { phase: "accept-a" }
   | { phase: "review-b" };
-
-/** Initializes the admitted Pi model, preserving the SDK as the exclusive role generator. */
-async function inputsFor(state: RunState) {
-  return {
-    ...state.admission,
-    pi: await initializePi(state.admission.profile, state.admission.model),
-  };
-}
 
 /** Commits the terminal policy result alongside the evidence in the same task phase. */
 function finished(state: RunState, accepted: boolean, reason?: string) {
@@ -44,7 +37,13 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
   phases: {
     plan: async (_task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
-      state.plan = await planTask(await inputsFor(state));
+      const planned = await budgetedRole(runtime, context, async () =>
+        planTask(await deliveryInputs(state.admission, runtime, context)),
+      );
+      if (!planned) {
+        return;
+      }
+      state.plan = planned.value;
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return { status: TaskStatus.Running, checkpoint: { phase: "implement" } };
@@ -55,8 +54,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!state.plan) {
         throw new Error("Missing accepted Plan");
       }
-      const inputs = await inputsFor(state);
-      const first = await editCandidate(inputs, inputs.root, state.plan.accepted);
+      const inputs = await deliveryInputs(state.admission, runtime, context);
+      const plan = state.plan.accepted;
+      const implemented = await budgetedRole(runtime, context, () =>
+        editCandidate(inputs, inputs.root, plan),
+      );
+      if (!implemented) {
+        return;
+      }
+      const first = implemented.value;
       state.attempts.push(first);
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
@@ -69,12 +75,19 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!state.plan || !first) {
         throw new Error("Missing accepted Plan or candidate A");
       }
-      const inputs = await inputsFor(state);
+      const inputs = await deliveryInputs(state.admission, runtime, context);
       const preReview = inputs.checks.filter((check) => check.phase === CheckPhase.PreReview);
       verifyChecks(inputs, first, preReview);
-      const review = checksPass(first, preReview)
-        ? await reviewCandidate(inputs, first, state.plan.accepted, new ReviewGate())
-        : undefined;
+      const plan = state.plan.accepted;
+      const reviewedAttempt = checksPass(first, preReview)
+        ? await budgetedRole(runtime, context, () =>
+            reviewCandidate(inputs, first, plan, new ReviewGate()),
+          )
+        : { value: undefined };
+      if (!reviewedAttempt) {
+        return;
+      }
+      const review = reviewedAttempt.value;
       await runtime.commit(async (tx) => {
         if (review?.kind === ReviewTransition.Repair) {
           state.finding = review.result;
@@ -119,7 +132,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!first) {
         throw new Error("Missing candidate A");
       }
-      const inputs = await inputsFor(state);
+      const inputs = await deliveryInputs(state.admission, runtime, context);
       verifyChecks(
         inputs,
         first,
@@ -144,7 +157,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
       if (!state.repairTask || !repaired) {
         throw new Error("Repair ended without committing a candidate");
       }
-      const inputs = await inputsFor(state);
+      const inputs = await deliveryInputs(state.admission, runtime, context);
       requireCandidate(first);
       verifyChecks(inputs, repaired, inputs.checks);
       let accepted = false;
@@ -160,7 +173,13 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         ) {
           throw new Error("Persisted Review finding changed");
         }
-        const fresh = await reviewCandidate(inputs, repaired, plan, gate);
+        const reviewedAttempt = await budgetedRole(runtime, context, () =>
+          reviewCandidate(inputs, repaired, plan, gate),
+        );
+        if (!reviewedAttempt) {
+          return;
+        }
+        const fresh = reviewedAttempt.value;
         requireCandidate(first);
         requireCandidate(repaired);
         accepted = fresh?.kind === ReviewTransition.Approved && checksPass(repaired, inputs.checks);

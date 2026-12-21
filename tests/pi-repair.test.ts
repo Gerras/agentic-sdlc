@@ -32,6 +32,7 @@ test("production Pi Plan, A review finding, one Repair and fresh B review verify
   assert.equal(report.attempts.length, 2);
   const [a, b] = report.attempts;
   assert.ok(a?.review?.result && b?.review?.result);
+  assert.ok(report.plan);
   const plan = report.plan.accepted;
   const { digest: planDigest, ...planBytes } = plan;
   assert.equal(artifactDigest(planBytes), planDigest);

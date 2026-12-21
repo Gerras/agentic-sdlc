@@ -16,18 +16,20 @@ import type { DeliveryInputs } from "./invoke.js";
 import type { ReviewDecision, ReviewResult } from "./review.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
-export type Admission = Omit<DeliveryInputs, "pi"> & {
+export type Admission = Omit<DeliveryInputs, "pi" | "budget"> & {
   change: string;
   requestKey: string;
   profile: string;
   model: string;
   awaitRepairApproval: boolean;
+  maximumSubmissions: number;
 };
 
 export const RunStatus = {
   Running: "running",
   Waiting: "waiting",
   Interrupted: "interrupted",
+  BudgetBlocked: "budget_blocked",
   Accepted: "accepted",
   Unverified: "unverified",
 } as const;
@@ -36,6 +38,7 @@ export const RepairExecutionStatus = {
   Running: "running",
   Interrupted: "interrupted",
   Completed: "completed",
+  Failed: "failed",
 } as const;
 
 /** A single durable repair execution generation, including its private workspace and producer identity. */
@@ -119,12 +122,12 @@ export async function writeRun(tx: Tx, id: ConversationId, state: RunState) {
   doc.state = JSON.parse(JSON.stringify(state)) as JsonValue;
 }
 
-/** Commits a Repair receipt only if the current transactional document still grants its generation. */
-export async function commitRepair(
+/** Reads the authoritative generation in a native transaction and rejects stale receipts. */
+async function currentRepair(
   tx: Tx,
   id: ConversationId,
   execution: RepairExecution,
-  result: Attempt,
+  result?: Attempt,
 ) {
   const doc = await tx.doc(Run, id);
   // A transaction draft is a proxy; materialize JSON before checking its current generation.
@@ -134,11 +137,28 @@ export async function commitRepair(
   if (!current) {
     throw new Error("Missing Repair execution");
   }
+  return { state, current };
+}
+
+/** Commits a Repair receipt only if the current transactional document still grants its generation. */
+export async function commitRepair(
+  tx: Tx,
+  id: ConversationId,
+  execution: RepairExecution,
+  result: Attempt,
+) {
+  const { state, current } = await currentRepair(tx, id, execution, result);
   current.status = RepairExecutionStatus.Completed;
   state.attempts.push(result);
   await writeRun(tx, id, state);
 }
 
+/** Records the failed generation atomically with its native task's terminal budget denial. */
+export async function failRepair(tx: Tx, id: ConversationId, execution: RepairExecution) {
+  const { state, current } = await currentRepair(tx, id, execution);
+  current.status = RepairExecutionStatus.Failed;
+  await writeRun(tx, id, state);
+}
 /** Requires the accepted Plan and exact A before a repair or review can proceed. */
 export function reviewed(state: RunState) {
   const first = state.attempts[0];

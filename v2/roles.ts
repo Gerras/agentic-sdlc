@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { candidateTools } from "./tools.js";
 
-const MessageRole = { Assistant: "assistant" } as const;
+export const MessageRole = { Assistant: "assistant" } as const;
 
 /** Explicit role names used in receipts and system prompts. */
 export const Role = {
@@ -37,6 +37,8 @@ export async function initializePi(profile: string, selection: string) {
     provider && modelId && rest.length === 0 ? modelRuntime.getModel(provider, modelId) : undefined;
   if (
     model?.api !== "openai-completions" ||
+    model.provider !== provider ||
+    model.id !== modelId ||
     !/^http:\/\/127\.0\.0\.1:\d+\//u.test(model.baseUrl) ||
     !(await modelRuntime.getAuth(model))
   ) {
@@ -122,6 +124,8 @@ export async function openRole(
     thinkingLevel: "off",
     sessionManager: SessionManager.inMemory(root),
     settingsManager: SettingsManager.inMemory({
+      cacheWarming: "off",
+      transport: "sse",
       compaction: { enabled: false },
       retry: { enabled: false },
     }),

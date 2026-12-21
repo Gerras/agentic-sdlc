@@ -39,13 +39,22 @@ function metadataCalls(root: string) {
   }));
 }
 
+/** Optional HTTP response from the controlled endpoint before its normal scripted model reply. */
+export type ProviderDirective = { status: number; headers?: Record<string, string> };
+
+/** An optional action at the controlled endpoint receipt boundary. */
+export type ProviderHook = (
+  body: string,
+) => Promise<void> | Promise<ProviderDirective | undefined> | void | ProviderDirective;
+
 /** The only substitute on the production path: a loopback OpenAI-compatible streaming model. */
 export async function controlledProvider(
   mode: ProviderMode = "approve",
   probeRoot?: string,
-  beforeReply?: (body: string) => Promise<void> | void,
+  beforeReply?: ProviderHook,
 ) {
   const requests: string[] = [];
+  const sendIds: (string | undefined)[] = [];
   const errors: unknown[] = [];
   const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : []);
   const server = createServer(async (request, response) => {
@@ -61,7 +70,15 @@ export async function controlledProvider(
         data && typeof data === "object" && "messages" in data && Array.isArray(data.messages),
       );
       requests.push(body);
-      await beforeReply?.(body);
+      const identity = request.headers["x-agentic-sdlc-send-id"];
+      sendIds.push(typeof identity === "string" ? identity : undefined);
+      const directive = await beforeReply?.(body);
+      if (directive) {
+        response
+          .writeHead(directive.status, directive.headers ?? {})
+          .end(JSON.stringify({ error: { message: "controlled HTTP failure" } }));
+        return;
+      }
       const { delta, finish } = reply(data);
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
       const base = {
@@ -89,6 +106,7 @@ export async function controlledProvider(
   return {
     url: `http://127.0.0.1:${address.port}/v1`,
     requests,
+    sendIds,
     errors,
     close: () => {
       server.closeAllConnections();

@@ -8,6 +8,7 @@ export const TaskStatus = {
 
 export const TaskOutcomeStatus = {
   Completed: "completed",
+  Failed: "failed",
   Aborted: "aborted",
 } as const;
 

@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -6,14 +6,15 @@ import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-dur
 import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { RepairTask } from "./durable-repair.js";
+import { exhaustedReason, failedReport, report } from "./durable-report.js";
 import { openRunStorage } from "./durable-storage.js";
+import { Budget, readBudget } from "./inference-budget.js";
 import {
   type Admission,
   DecisionKind,
   OperatorDecision,
   RepairExecutionStatus,
   Run,
-  type RunState,
   RunStatus,
   readRun,
   writeRun,
@@ -21,39 +22,13 @@ import {
 
 export const databaseFile = "workflow.sqlite";
 
-/** Derives the portable report from the authoritative Durable document. */
-function report(state: RunState) {
-  if (!state.plan) {
-    throw new Error("Delivery has no accepted Plan");
-  }
-  const { admission } = state;
-  const reportPath = join(admission.directory, "report.json");
-  const output = {
-    runId: admission.runId,
-    requestKey: admission.requestKey,
-    change: admission.change,
-    task: admission.task.id,
-    base: admission.base,
-    requirementsDigest: admission.requirementsDigest,
-    status: state.status,
-    plan: state.plan,
-    attempts: state.attempts,
-    repairs: state.repairs,
-    workflowTask: state.workflowTask,
-    repairTask: state.repairTask,
-    executions: state.executions,
-    decisions: state.decisions,
-    pending: state.pending,
-    reason: state.reason,
-    patchPath: state.attempts.at(-1)?.patchPath,
-    reportPath,
-  };
-  writeFileSync(reportPath, JSON.stringify(output, null, 2));
-  return output;
-}
-
 /** Owns one native writer for the CLI invocation and lets Durable schedule until no phase can run. */
-export async function runDelivery(directory: string, admission?: Admission, decision?: string) {
+export async function runDelivery(
+  directory: string,
+  admission?: Admission,
+  decision?: string,
+  closeSignal?: AbortSignal,
+) {
   const file = join(directory, databaseFile);
   if (!admission && !existsSync(file)) {
     throw new Error("Unknown Pi run");
@@ -84,6 +59,10 @@ export async function runDelivery(directory: string, admission?: Admission, deci
     await storage.close(context);
     throw error;
   }
+  let closing: Promise<void> | undefined;
+  const requestClose = () => {
+    closing ??= harness.close(context);
+  };
   try {
     const root = await harness.root(context);
     if (admission) {
@@ -92,6 +71,8 @@ export async function runDelivery(directory: string, admission?: Admission, deci
         if (doc.state !== null) {
           throw new Error("Run already admitted");
         }
+        const budget = await tx.doc(Budget, root.id);
+        budget.maximumSubmissions = admission.maximumSubmissions;
         const workflowTask = await tx.createTask(DeliveryTask, null, {
           ownership: { kind: TaskOwner.Conversation },
         });
@@ -113,6 +94,31 @@ export async function runDelivery(directory: string, admission?: Admission, deci
     ) {
       throw new Error("Stored Pi run identity does not match the requested run");
     }
+    const initialBudget = await readBudget(harness, root.id, context);
+    if (initialBudget.maximumSubmissions !== state.admission.maximumSubmissions) {
+      throw new Error("Invalid admitted inference budget");
+    }
+    process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
+    if (!state.workflowTask) {
+      throw new Error("Missing Durable delivery task");
+    }
+    const originalTask = await harness.getTask(state.workflowTask, context);
+    // Even at the ceiling Durable must reconcile an already-started Repair memo and park it.
+    const recoveringRepair = state.executions.at(-1)?.status === RepairExecutionStatus.Running;
+    if (
+      originalTask?.state.status !== TaskStatus.Terminal &&
+      state.status === RunStatus.Running &&
+      !recoveringRepair &&
+      initialBudget.remaining === 0 &&
+      initialBudget.held > 0
+    ) {
+      return report(state, initialBudget, exhaustedReason(initialBudget));
+    }
+    closeSignal?.addEventListener("abort", requestClose, { once: true });
+    if (closeSignal?.aborted) {
+      requestClose();
+      throw new Error("Run close requested");
+    }
     if (decision !== undefined) {
       const pending = state.pending;
       const execution = state.executions.at(-1);
@@ -132,6 +138,9 @@ export async function runDelivery(directory: string, admission?: Admission, deci
         pending.reviewDigest !== state.finding?.digest
       ) {
         throw new Error("Incompatible or stale operator decision");
+      }
+      if (initialBudget.remaining === 0) {
+        return report(state, initialBudget, exhaustedReason(initialBudget));
       }
       const delivered = await harness.signal(
         pending.taskId,
@@ -156,7 +165,11 @@ export async function runDelivery(directory: string, admission?: Admission, deci
         }),
       ]);
     }
+    if (closing) {
+      throw new Error("Run close requested");
+    }
     const settled = await readRun(harness, root.id, context);
+    const budget = await readBudget(harness, root.id, context);
     if (!settled.workflowTask) {
       throw new Error("Missing Durable delivery task");
     }
@@ -165,13 +178,21 @@ export async function runDelivery(directory: string, admission?: Admission, deci
       task?.state.status === TaskStatus.Terminal &&
       task.state.outcome.status !== TaskOutcomeStatus.Completed
     ) {
-      throw new Error(`Delivery task ended: ${JSON.stringify(task.state.outcome)}`);
+      return failedReport(harness, settled, budget, task.state.outcome, context);
     }
     if (settled.status === RunStatus.Running) {
       throw new Error("Durable stopped without a terminal result or operator decision");
     }
-    return report(settled);
+    const blocked = settled.pending && budget.remaining === 0 ? exhaustedReason(budget) : undefined;
+    return report(settled, budget, blocked);
+  } catch (error) {
+    if (closing) {
+      await closing;
+      throw new Error("Durable graceful close completed; resume the original run");
+    }
+    throw error;
   } finally {
-    await harness.close(context);
+    closeSignal?.removeEventListener("abort", requestClose);
+    await (closing ?? harness.close(context));
   }
 }

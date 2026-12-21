@@ -55,4 +55,12 @@ An optional `--await-repair-approval` on the original start parks a valid Review
 
 One CLI owns each run database using the native SQLite connection in exclusive locking mode. Competing writers receive a database-lock error; independent run databases can advance concurrently. The workflow resumes from committed evidence in the selected original run.
 
+## Inference submission budget
+
+Each new run admits a fixed positive submission ceiling with `--max-submissions <count>` (default 64). The maximum and unique per-fetch reservation identities are committed in a native budget document inside the run workflow database before HTTP I/O. Resume retains this ceiling. The report records held and settled submissions, remaining capacity, and SDK-observed usage separately. Failed HTTP responses consume one submission, while uncertain sends remain held. Only a proven-unsent reservation releases capacity.
+
+This qualification profile uses the native Pi OpenAI-compatible loopback HTTP/SSE client, permits one provider retry with a separate reservation, and refuses redirects and unqualified model requests. Automatic compaction, cache warming, outer retries and fallback remain disabled. The report exposes a budget blocker even before Plan succeeds. An actual denied reservation records typed native task failure evidence, and unrelated terminal faults retain their original diagnostics. An interrupted Repair retains its pending retry decision at the ceiling and cannot consume that decision or start another workspace until capacity is available under its admitted budget.
+
+Request a graceful close with SIGINT, or start with `--close-on-input` and send the line `close`. This closes the native Durable Harness and aborts the native AgentSession; any uncertain in-flight submission remains held after resume.
+
 The normal `node --run check` includes the production-command qualification with real Docker checks and a controlled model provider. See the [active tasks](../openspec/changes/build-local-sdlc-harness/tasks.md) and [architecture decision](../openspec/changes/build-local-sdlc-harness/design.md) for remaining recovery, expanded isolation qualification and live inference milestones.

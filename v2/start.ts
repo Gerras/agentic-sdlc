@@ -8,6 +8,7 @@ import { artifactDigest } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
 import { runDelivery } from "./durable-host.js";
+import { inferenceEndpoint } from "./inference-transport.js";
 import { initializePi } from "./roles.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
@@ -21,7 +22,11 @@ export interface StartRequest {
   profile: string;
   model: string;
   awaitRepairApproval?: boolean;
+  maximumSubmissions?: number;
+  closeSignal?: AbortSignal;
 }
+
+const defaultSubmissionLimit = 64;
 
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
 
@@ -98,7 +103,11 @@ export async function start(request: StartRequest) {
     readFileSync(join(changeDir, file), "utf8"),
   );
 
-  await initializePi(request.profile, request.model).catch(initializationFailure);
+  const pi = await initializePi(request.profile, request.model).catch(initializationFailure);
+  const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
+  if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
+    throw new Error("Expected a positive maximum submission count");
+  }
   const requirementsDigest = artifactDigest({
     change: request.change,
     base,
@@ -107,30 +116,42 @@ export async function start(request: StartRequest) {
     artifacts,
     checks,
   });
-  return runDelivery(directory, {
-    runId,
-    requestKey: request.requestKey,
-    change: request.change,
+  return runDelivery(
     directory,
-    root,
-    base,
-    original,
-    task,
-    requirements,
-    artifacts,
-    requirementsDigest,
-    checks,
-    protectedPaths,
-    profile: request.profile,
-    model: request.model,
-    awaitRepairApproval: request.awaitRepairApproval ?? false,
-  });
+    {
+      runId,
+      requestKey: request.requestKey,
+      change: request.change,
+      directory,
+      root,
+      base,
+      original,
+      task,
+      requirements,
+      artifacts,
+      requirementsDigest,
+      checks,
+      protectedPaths,
+      profile: request.profile,
+      model: request.model,
+      endpoint: inferenceEndpoint(pi.model.baseUrl),
+      maximumSubmissions,
+      awaitRepairApproval: request.awaitRepairApproval ?? false,
+    },
+    undefined,
+    request.closeSignal,
+  );
 }
 
 /** Reopens the selected run by its UUID; a scoped decision can release a parked Repair. */
-export async function resume(stateDir: string, runId: string, decision?: string) {
+export async function resume(
+  stateDir: string,
+  runId: string,
+  decision?: string,
+  closeSignal?: AbortSignal,
+) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
     throw new Error("Expected a Pi run UUID");
   }
-  return runDelivery(join(realpathSync(stateDir), runId), undefined, decision);
+  return runDelivery(join(realpathSync(stateDir), runId), undefined, decision, closeSignal);
 }
