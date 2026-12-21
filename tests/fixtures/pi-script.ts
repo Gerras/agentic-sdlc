@@ -31,6 +31,9 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
     const request = object(JSON.parse(text.slice(newline + 1)));
     const binding = object(request.binding);
     const role = promptRole(text);
+    if (mode === "pilot-plan") {
+      assert.equal(role, "plan", "The pilot qualification must stop before Implement");
+    }
     const readOnly = role === "plan" || role === "review";
     assert.deepEqual(
       data.tools.map((value: unknown) => object(object(value).function).name).sort(),
@@ -74,7 +77,9 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
     if (!followup) {
       if (readOnly) {
         const calls = [
-          tool(role === "plan" ? "plan_read" : "read_1", "read", { path: "src/quantity.mjs" }),
+          tool(role === "plan" ? "plan_read" : "read_1", "read", {
+            path: mode === "pilot-plan" ? "v2/cli.ts" : "src/quantity.mjs",
+          }),
         ];
         if (role === "review") {
           calls.push(tool("denied_read", "read", { path: "../../../profile/models.json" }, 1));
@@ -184,7 +189,11 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
         scenarios: task.scenarios,
         writeScope: task.writeScope,
         checks: mode === "missing-check" ? [] : task.checks,
-        steps: ["Adjust the quantity formatter and preserve the approved scenarios."],
+        steps: [
+          mode === "pilot-plan"
+            ? "Add the specified worked resume command to help and preserve both usage lines."
+            : "Adjust the quantity formatter and preserve the approved scenarios.",
+        ],
       };
       return {
         delta: {

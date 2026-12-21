@@ -1,0 +1,10 @@
+{
+  "checks": ["resume-help"],
+  "checkProfiles": {
+    "resume-help": {
+      "file": "openspec/changes/add-resume-help-example/resume-help.test.mjs",
+      "tests": 1,
+      "phase": "pre-review"
+    }
+  }
+}
