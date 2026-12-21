@@ -33,8 +33,8 @@ async function main() {
   }
   const controller = new AbortController();
   const close = () => controller.abort();
-  process.once("SIGINT", close);
-  process.once("SIGTERM", close);
+  process.on("SIGINT", close);
+  process.on("SIGTERM", close);
   const input = values["close-on-input"] ? createInterface({ input: process.stdin }) : undefined;
   input?.on("line", (line) => {
     if (line.trim() === "close") {

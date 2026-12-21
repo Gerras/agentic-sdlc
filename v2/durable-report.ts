@@ -4,8 +4,8 @@ import type { Harness, TaskOutcome } from "@earendil-works/pi-durable";
 import { type Acceptance, committedAcceptanceBinding } from "./acceptance.js";
 import { artifactDigest } from "./bindings.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
-import type { readBudget } from "./inference-budget.js";
-import { denialMessage, recordedDenial } from "./inference-denial.js";
+import { ReservationStatus, type readBudget } from "./inference-budget.js";
+import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { publishFile, publishPatches } from "./publication.js";
 import { type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
@@ -82,19 +82,25 @@ export async function failedReport(
 ) {
   let reason = `Delivery task ended: ${JSON.stringify(outcome)}`;
   let denial = recordedDenial(outcome);
+  let unresolved = recordedUnresolvedSend(outcome);
   if (state.repairTask && state.executions.at(-1)?.status === WriterExecutionStatus.Failed) {
     const child = await harness.getTask(state.repairTask, context);
     if (child?.state.status === TaskStatus.Terminal) {
       reason += ` Repair task ended: ${JSON.stringify(child.state.outcome)}`;
       denial ??= recordedDenial(child.state.outcome);
+      unresolved ??= recordedUnresolvedSend(child.state.outcome);
     }
   }
-  const unresolvedAtCeiling = budget.remaining === 0 && budget.held > 0;
+  const unresolvedAtCeiling =
+    budget.remaining === 0 &&
+    budget.reservations.some(
+      (item) => item.sendId === unresolved && item.status === ReservationStatus.Held,
+    );
   let blocker: string | undefined;
-  if (unresolvedAtCeiling) {
-    blocker = exhaustedReason(budget);
-  } else if (denial) {
+  if (denial) {
     blocker = denialMessage(denial);
+  } else if (unresolvedAtCeiling) {
+    blocker = exhaustedReason(budget);
   }
   if (blocker) {
     return report(state, budget, blocker, reason);

@@ -6,7 +6,7 @@ import { editCandidate, requireCandidate } from "./attempt.js";
 import { digest } from "./candidate.js";
 import { repairWorkspace } from "./delivery.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
-import { budgetedRole } from "./inference-denial.js";
+import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import {
   commitRepair,
@@ -128,7 +128,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         },
         (tx) => failRepair(tx, runtime.conversationId, execution),
       );
-      if (!edited) {
+      if (edited.kind === RoleCompletion.Failed) {
         return;
       }
       const result = edited.value;
