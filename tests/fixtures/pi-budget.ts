@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { cliLauncher } from "./pi-cli-launch.js";
 import { change, fixture } from "./pi-project.js";
 import { controlledProvider, type ProviderHook } from "./pi-provider.js";
 import type { Report } from "./pi-recovery.js";
 import type { ProviderMode } from "./pi-script-input.js";
 
-const cliTimeoutMs = 120_000;
 const largeToolLines = 1_400;
 
 /** Runs the ordinary CLI against a counting endpoint and captures native run identity. */
@@ -20,6 +20,8 @@ export async function budgetProject(
     large?: boolean;
     alternate?: boolean;
     overrideModel?: string;
+    preload?: URL;
+    env?: NodeJS.ProcessEnv;
   } = {},
 ) {
   const mode = options.mode ?? "approve";
@@ -88,57 +90,12 @@ export async function budgetProject(
   }
   const env = {
     ...process.env,
+    ...options.env,
     AGENTIC_SDLC_PI_PROFILE: target.profile,
     AGENTIC_SDLC_PI_MODEL: "qualification/controlled",
-    NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}`,
+    NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}${options.preload ? ` --import=${options.preload.href}` : ""}`,
   };
-  /** Launches a fresh process with the actual package start command and optional explicit close channel. */
-  function launch(args: string[]) {
-    const child = spawn(
-      process.execPath,
-      ["--run", "start", "--", "--state-dir", target.state, ...args],
-      {
-        cwd: process.cwd(),
-        env,
-        timeout: cliTimeoutMs,
-        windowsHide: true,
-      },
-    );
-    let stdout = "";
-    let stderr = "";
-    const admitted = Promise.withResolvers<{ runId: string; pid: number }>();
-    let identity: { runId: string; pid: number } | undefined;
-    child.stdout.on("data", (value) => {
-      stdout += String(value);
-    });
-    child.stderr.on("data", (value) => {
-      stderr += String(value);
-      const match = /Run admitted ([0-9a-f-]+) PID (\d+)/u.exec(stderr);
-      if (match?.[1] && !identity) {
-        identity = { runId: match[1], pid: Number(match[2]) };
-        admitted.resolve(identity);
-      }
-    });
-    const done = new Promise<{ code: number | null; stdout: string; stderr: string }>(
-      (resolve, reject) => {
-        child.once("error", reject);
-        child.once("close", (code) => resolve({ code, stdout, stderr }));
-      },
-    );
-    context.after(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        if (identity) {
-          try {
-            process.kill(identity.pid, "SIGKILL");
-          } catch {
-            /* exited */
-          }
-        }
-        child.kill("SIGKILL");
-      }
-    });
-    return { done, admitted: admitted.promise, close: () => child.stdin.write("close\n") };
-  }
+  const launch = cliLauncher(context, env, target.state);
   /** Opens the admitted run with a fixed maximum submission count. */
   function start(limit: number, closeOnInput = false) {
     return launch([

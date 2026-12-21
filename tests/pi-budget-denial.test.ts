@@ -98,3 +98,76 @@ for (const limit of [7, 8] as const) {
     assert.equal(run.provider.requests.length, limit);
   });
 }
+
+test("an old held Plan send does not misclassify an unrelated exactly-spent Plan validation failure", async (context) => {
+  const received = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let first = true;
+  const run = await budgetProject(context, {
+    mode: "missing-plan",
+    hook: async () => {
+      if (first) {
+        first = false;
+        received.resolve();
+        await release.promise;
+      }
+    },
+  });
+  context.after(() => release.resolve());
+  const initial = run.start(3, true);
+  const { runId } = await event(initial.admitted);
+  await event(received.promise);
+  initial.close();
+  assert.match((await event(initial.done)).stderr, /Durable graceful close completed/u);
+  release.resolve();
+  const path = join(run.target.state, runId, "report.json");
+  const failure = await run.resume(runId).done;
+  assert.equal(failure.code, 1);
+  assert.match(failure.stderr, /Missing Plan binding/u);
+  const report = reportOf(readFileSync(path, "utf8"));
+  assert.equal(report.status, "unverified");
+  assert.equal(report.budgetBlocker, undefined);
+  assert.equal(report.budget.remaining, 0);
+  assert.equal(report.budget.held, 1);
+  assert.equal(report.budget.settled, 2);
+  assertCounted(report, run.provider.sendIds);
+  for (let i = 0; i < 2; i += 1) {
+    const replay = await run.resume(runId).done;
+    assert.equal(replay.code, 1);
+    assert.match(replay.stderr, /Missing Plan binding/u);
+    assert.deepEqual(reportOf(readFileSync(path, "utf8")), report);
+  }
+  assert.equal(run.provider.arrivals.length, 3);
+});
+
+test("a failed final retry retains the exact unresolved send even without another reservation denial", async (context) => {
+  let first = true;
+  const run = await budgetProject(context, {
+    hook: () => {
+      if (first) {
+        first = false;
+        return { status: 429, headers: { "Retry-After": "0" } };
+      }
+      return { status: 307, headers: { Location: "/v1/redirect-target" } };
+    },
+  });
+  const result = await run.start(2).done;
+  assert.equal(result.code, 1, result.stderr);
+  const report = reportOf(result.stdout);
+  assert.equal(report.status, "budget_blocked");
+  assert.equal(report.budget.settled, 1);
+  assert.equal(report.budget.held, 1);
+  const hold = report.budget.reservations[1];
+  assert.ok(hold);
+  assert.match(report.fault ?? "", /unresolvedSendId/u);
+  assert.ok(report.fault?.includes(hold.sendId));
+  assert.doesNotMatch(report.fault ?? "", /inferenceDenial/u);
+  assertCounted(report, run.provider.sendIds);
+  assert.equal(run.provider.arrivals.length, 2);
+  for (let i = 0; i < 2; i += 1) {
+    const resumed = await run.resume(report.runId).done;
+    assert.equal(resumed.code, 1);
+    assert.deepEqual(reportOf(resumed.stdout), report);
+  }
+  assert.equal(run.provider.arrivals.length, 2);
+});

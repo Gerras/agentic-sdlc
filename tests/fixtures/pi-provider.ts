@@ -54,15 +54,22 @@ export async function controlledProvider(
   beforeReply?: ProviderHook,
 ) {
   const requests: string[] = [];
+  const arrivals: { method: string | undefined; url: string | undefined; bytes: number }[] = [];
   const sendIds: (string | undefined)[] = [];
   const errors: unknown[] = [];
   const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : []);
   const server = createServer(async (request, response) => {
+    const arrival = { method: request.method, url: request.url, bytes: 0 };
+    arrivals.push(arrival);
+    const identity = request.headers["x-agentic-sdlc-send-id"];
+    sendIds.push(typeof identity === "string" ? identity : undefined);
     try {
       assert.equal(request.url, "/v1/chat/completions");
       const chunks: Buffer[] = [];
       for await (const chunk of request) {
-        chunks.push(Buffer.from(chunk));
+        const bytes = Buffer.from(chunk);
+        arrival.bytes += bytes.length;
+        chunks.push(bytes);
       }
       const body = Buffer.concat(chunks).toString();
       const data: unknown = JSON.parse(body);
@@ -70,8 +77,6 @@ export async function controlledProvider(
         data && typeof data === "object" && "messages" in data && Array.isArray(data.messages),
       );
       requests.push(body);
-      const identity = request.headers["x-agentic-sdlc-send-id"];
-      sendIds.push(typeof identity === "string" ? identity : undefined);
       const directive = await beforeReply?.(body);
       if (directive) {
         response
@@ -106,6 +111,7 @@ export async function controlledProvider(
   return {
     url: `http://127.0.0.1:${address.port}/v1`,
     requests,
+    arrivals,
     sendIds,
     errors,
     close: () => {

@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertCounted, budgetProject } from "./fixtures/pi-budget.js";
 import { event, reportOf } from "./fixtures/pi-recovery.js";
 
-for (const interruption of ["kill", "close"] as const) {
+for (const interruption of ["kill", "close", "SIGINT", "SIGTERM"] as const) {
   test(`production ${interruption} after final admitted POST preserves one held send on two resumes`, async (context) => {
     const received = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
+    const directory = mkdtempSync(join(tmpdir(), "pi-signal-"));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const signalFile = join(directory, "deliver");
+    const signal = interruption === "SIGINT" || interruption === "SIGTERM";
+    const windowsEvent = signal && process.platform === "win32";
     const run = await budgetProject(context, {
+      ...(windowsEvent
+        ? {
+            preload: new URL("./fixtures/pi-process-signal.js", import.meta.url),
+            env: { PI_TEST_SIGNAL_FILE: signalFile, PI_TEST_SIGNAL: interruption },
+          }
+        : {}),
       hook: async () => {
         received.resolve();
         await release.promise;
@@ -23,15 +35,23 @@ for (const interruption of ["kill", "close"] as const) {
     assert.ok(run.provider.sendIds[0]);
     if (interruption === "kill") {
       process.kill(admission.pid, "SIGKILL");
-    } else {
+    } else if (interruption === "close") {
       initial.close();
+    } else if (windowsEvent) {
+      writeFileSync(signalFile, "deliver");
+    } else {
+      process.kill(admission.pid, interruption);
     }
     // The endpoint deliberately has not replied: graceful close must finish anyway.
     const stopped = await event(initial.done);
     assert.notEqual(stopped.code, 0);
-    if (interruption === "close") {
+    if (interruption !== "kill") {
       assert.match(stopped.stderr, /Durable graceful close completed/u);
+      if (windowsEvent) {
+        assert.match(stopped.stderr, /Qualification process event/u);
+      }
     }
+    rmSync(signalFile, { force: true });
     release.resolve();
     const resumed = await run.resume(admission.runId).done;
     assert.equal(resumed.code, 1, resumed.stderr);
@@ -90,4 +110,50 @@ test("a final held Implement send retires its original writer without creating a
   assert.equal(run.provider.requests.length, 3);
   assert.deepEqual(reportOf((await run.resume(admitted.runId).done).stdout), parked);
   assert.equal(run.provider.requests.length, 3);
+});
+
+test("a committed approved candidate completes deferred checks at the ceiling with a historical hold", async (context) => {
+  const received = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let first = true;
+  const run = await budgetProject(context, {
+    mode: "correct-first",
+    preload: new URL("./fixtures/pi-terminal-probe.js", import.meta.url),
+    env: { PI_TEST_KILL_AT: "Review approved" },
+    hook: async () => {
+      if (first) {
+        first = false;
+        received.resolve();
+        await release.promise;
+      }
+    },
+  });
+  context.after(() => release.resolve());
+  const initial = run.start(7, true);
+  const { runId } = await event(initial.admitted);
+  await event(received.promise);
+  initial.close();
+  assert.match((await event(initial.done)).stderr, /Durable graceful close completed/u);
+  release.resolve();
+  const approved = await run.resume(runId).done;
+  assert.notEqual(approved.code, 0);
+  assert.match(approved.stderr, /Review approved [0-9a-f-]+ PID \d+/u);
+  assert.equal(run.provider.arrivals.length, 7);
+  const resumed = await run.resume(runId).done;
+  assert.equal(resumed.code, 0, resumed.stderr);
+  const report = reportOf(resumed.stdout);
+  assert.equal(report.status, "accepted");
+  assert.equal(report.budget.remaining, 0);
+  assert.equal(report.budget.held, 1);
+  assert.equal(report.budget.settled, 6);
+  assert.deepEqual(
+    report.attempts[0]?.checks.map((check) => [check.name, check.passed]),
+    [
+      ["quantity", true],
+      ["blank", true],
+    ],
+  );
+  assertCounted(report, run.provider.sendIds);
+  assert.deepEqual(reportOf((await run.resume(runId).done).stdout), report);
+  assert.equal(run.provider.arrivals.length, 7);
 });

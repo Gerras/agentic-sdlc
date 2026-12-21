@@ -22,6 +22,7 @@ export class InferenceDeniedError extends Error {
   constructor(
     readonly denial: InferenceDenial,
     error: unknown,
+    readonly unresolvedSendId?: string,
   ) {
     super(`${denialMessage(denial)}: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
@@ -29,12 +30,34 @@ export class InferenceDeniedError extends Error {
   }
 }
 
+/** Identifies a failed role's own unresolved transport submission for terminal classification. */
+export class UnresolvedInferenceError extends Error {
+  constructor(
+    readonly sendId: string,
+    error: unknown,
+  ) {
+    super(error instanceof Error ? error.message : String(error), { cause: error });
+  }
+}
+
+export const RoleCompletion = { Completed: "completed", Failed: "failed" } as const;
+
+/** Distinguishes a committed terminal failure from a successfully returned role value. */
+type RoleOutcome<T> =
+  | { kind: typeof RoleCompletion.Completed; value: T }
+  | { kind: typeof RoleCompletion.Failed };
+
+/** The native failure carries either a denied reservation or the failing role's unresolved send. */
+type InferenceFailureDetail =
+  | { inferenceDenial: InferenceDenial; unresolvedSendId?: string }
+  | { unresolvedSendId: string };
+
 /** A native task failure that retains the typed gate's refusal alongside its role diagnostic. */
 type DeniedOutcome = {
   status: typeof TaskStatus.Terminal;
   outcome: {
     status: typeof TaskOutcomeStatus.Failed;
-    error: { message: string; detail: { inferenceDenial: InferenceDenial } };
+    error: { message: string; detail: InferenceFailureDetail };
   };
 };
 
@@ -47,17 +70,17 @@ type FailureWriter = {
   ): Promise<void>;
 };
 
-/** Records actual inference refusals as typed native failures, retiring a writer before other faults propagate. */
+/** Records actual inference refusals or unresolved sends as native failures, retiring the writer atomically. */
 export async function budgetedRole<T>(
   runtime: FailureWriter,
   context: Context,
   run: () => Promise<T>,
   onFailure?: (tx: Tx) => Promise<void>,
-) {
+): Promise<RoleOutcome<T>> {
   try {
-    return { value: await run() };
+    return { kind: RoleCompletion.Completed, value: await run() };
   } catch (error) {
-    if (!(error instanceof InferenceDeniedError)) {
+    if (!(error instanceof InferenceDeniedError || error instanceof UnresolvedInferenceError)) {
       if (onFailure && !runtime.signal.aborted) {
         await runtime.commit(async (tx) => {
           await onFailure(tx);
@@ -72,11 +95,22 @@ export async function budgetedRole<T>(
         status: TaskStatus.Terminal,
         outcome: {
           status: TaskOutcomeStatus.Failed,
-          error: { message: error.message, detail: { inferenceDenial: error.denial } },
+          error: {
+            message: error.message,
+            detail:
+              error instanceof InferenceDeniedError
+                ? {
+                    inferenceDenial: error.denial,
+                    ...(error.unresolvedSendId === undefined
+                      ? {}
+                      : { unresolvedSendId: error.unresolvedSendId }),
+                  }
+                : { unresolvedSendId: error.sendId },
+          },
         },
       };
     }, context);
-    return undefined;
+    return { kind: RoleCompletion.Failed };
   }
 }
 
@@ -98,6 +132,24 @@ export function recordedDenial(outcome: TaskOutcome<unknown> | undefined) {
     ) {
       return detail.inferenceDenial;
     }
+  }
+  return undefined;
+}
+
+/** Reads the exact unresolved send associated with a native terminal role failure. */
+export function recordedUnresolvedSend(outcome: TaskOutcome<unknown> | undefined) {
+  if (outcome?.status !== TaskOutcomeStatus.Failed) {
+    return undefined;
+  }
+  const detail = outcome.error.detail;
+  if (
+    detail &&
+    typeof detail === "object" &&
+    !Array.isArray(detail) &&
+    "unresolvedSendId" in detail &&
+    typeof detail.unresolvedSendId === "string"
+  ) {
+    return detail.unresolvedSendId;
   }
   return undefined;
 }

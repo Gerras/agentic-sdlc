@@ -119,7 +119,19 @@ export function bindInference(
         try {
           const headers = new Headers(request.headers);
           headers.set(sendIdentityHeader, id);
-          outbound = new Request(request, { headers, redirect: "error", signal });
+          // Node fetch can retry HTTP 421 internally with a replayable body.
+          // Pass the original body as a one-shot stream to prevent a second HTTP attempt.
+          if (!request.body) {
+            throw new Error("Missing inference request body");
+          }
+          outbound = new Request(request, {
+            headers,
+            body: request.body,
+            redirect: "error",
+            signal,
+            // Node's native Request supports duplex for one-shot streams.
+            ...{ duplex: "half" as const },
+          });
         } catch (error) {
           await budget.release(id);
           throw error;

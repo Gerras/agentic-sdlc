@@ -123,8 +123,15 @@ export async function runDelivery(
     const recoveringWriter =
       state.executions.at(-1)?.status === WriterExecutionStatus.Running ||
       state.implementations.at(-1)?.status === WriterExecutionStatus.Running;
+    const checkpoint = originalTask.state.checkpoint;
+    const localAcceptance =
+      checkpoint &&
+      typeof checkpoint === "object" &&
+      "phase" in checkpoint &&
+      checkpoint.phase === "accept-a";
     if (
       state.status === RunStatus.Running &&
+      !localAcceptance &&
       !recoveringWriter &&
       !state.activeCheck &&
       initialBudget.remaining === 0 &&

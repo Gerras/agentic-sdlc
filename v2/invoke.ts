@@ -6,7 +6,7 @@ import type { Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
-import { InferenceDeniedError } from "./inference-denial.js";
+import { InferenceDeniedError, UnresolvedInferenceError } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { dispatch, initializePi, openRole, Role } from "./roles.js";
 import { type Admission, grantRepairWrite, type WriterExecution } from "./workflow-state.js";
@@ -123,7 +123,11 @@ export async function invokeRole(
   } catch (error) {
     const denial = inputs.budget.denial();
     if (denial) {
-      throw new InferenceDeniedError(denial, error);
+      throw new InferenceDeniedError(denial, error, inputs.budget.unresolved());
+    }
+    const unresolved = inputs.budget.unresolved();
+    if (unresolved && !inputs.budget.signal.aborted) {
+      throw new UnresolvedInferenceError(unresolved, error);
     }
     throw error;
   } finally {

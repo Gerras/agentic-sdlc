@@ -19,9 +19,11 @@ export type BudgetWriter = {
 /** Connects the native task transaction line to a single role's HTTP fetch guard. */
 export function budgetAccess(runtime: BudgetWriter, context: Context) {
   let denied: InferenceDenial | undefined;
+  let unresolvedSend: string | undefined;
   return {
     signal: runtime.signal,
     denial: () => denied,
+    unresolved: () => unresolvedSend,
     reserve: async (origin: SendOrigin) => {
       let result: Awaited<ReturnType<typeof reserveSend>> | undefined;
       await runtime.commit(async (tx) => {
@@ -35,6 +37,7 @@ export function budgetAccess(runtime: BudgetWriter, context: Context) {
         denied = result.denial;
         throw new Error(denialMessage(denied));
       }
+      unresolvedSend = result.sendId;
       return result.sendId;
     },
     settle: async (sendId: string, httpStatus: number, usage: ObservedUsage | null) => {
@@ -42,12 +45,18 @@ export function budgetAccess(runtime: BudgetWriter, context: Context) {
         await settleSend(tx, runtime.conversationId, sendId, httpStatus, usage);
         return undefined;
       }, context);
+      if (unresolvedSend === sendId) {
+        unresolvedSend = undefined;
+      }
     },
     release: async (sendId: string) => {
       await runtime.commit(async (tx) => {
         await releaseUnsent(tx, runtime.conversationId, sendId);
         return undefined;
       }, context);
+      if (unresolvedSend === sendId) {
+        unresolvedSend = undefined;
+      }
     },
   };
 }

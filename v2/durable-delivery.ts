@@ -13,7 +13,7 @@ import {
   implementationWorkspace,
   prepareImplementation,
 } from "./implementation-state.js";
-import { budgetedRole } from "./inference-denial.js";
+import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
 import { type RunState, RunStatus, readRun, reviewed, writeRun } from "./workflow-state.js";
@@ -48,7 +48,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       const planned = await budgetedRole(runtime, context, async () =>
         planTask(await deliveryInputs(state.admission, runtime, context)),
       );
-      if (!planned) {
+      if (planned.kind === RoleCompletion.Failed) {
         return;
       }
       state.plan = planned.value;
@@ -84,7 +84,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         },
         (tx) => failImplementation(tx, runtime.conversationId, execution),
       );
-      if (!implemented) {
+      if (implemented.kind === RoleCompletion.Failed) {
         return;
       }
       await runtime.commit(async (tx) => {
@@ -103,20 +103,21 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       );
       await verifyChecks(state, first, preReview, runtime, context);
       const plan = state.plan.accepted;
-      const reviewedAttempt = checksPass(first, preReview)
-        ? await budgetedRole(runtime, context, async () =>
-            reviewCandidate(
-              await deliveryInputs(state.admission, runtime, context),
-              first,
-              plan,
-              new ReviewGate(),
-            ),
-          )
-        : { value: undefined };
-      if (!reviewedAttempt) {
-        return;
+      let review: Awaited<ReturnType<typeof reviewCandidate>>;
+      if (checksPass(first, preReview)) {
+        const reviewedAttempt = await budgetedRole(runtime, context, async () =>
+          reviewCandidate(
+            await deliveryInputs(state.admission, runtime, context),
+            first,
+            plan,
+            new ReviewGate(),
+          ),
+        );
+        if (reviewedAttempt.kind === RoleCompletion.Failed) {
+          return;
+        }
+        review = reviewedAttempt.value;
       }
-      const review = reviewedAttempt.value;
       await runtime.commit(async (tx) => {
         if (review?.kind === ReviewTransition.Repair) {
           state.finding = review.result;
@@ -217,7 +218,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
             gate,
           ),
         );
-        if (!reviewedAttempt) {
+        if (reviewedAttempt.kind === RoleCompletion.Failed) {
           return;
         }
         const fresh = reviewedAttempt.value;

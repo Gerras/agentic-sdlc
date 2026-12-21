@@ -62,6 +62,7 @@ test("each actual retry and tool follow-up has a separate reservation retained a
   assert.equal(report.budget.remaining, 0);
   assertCounted(report, run.provider.sendIds);
   assert.equal(run.provider.requests.length, 7);
+  assert.equal(run.provider.arrivals.length, 7);
   const [failed, retry, followup] = report.budget.reservations;
   assert.ok(failed && retry && followup);
   assert.equal(failed.httpStatus, 429);
@@ -93,6 +94,8 @@ test("local 307 cannot submit a redirected POST or replay its uncertain reservat
   const report = reportOf(result.stdout);
   assert.equal(report.status, "budget_blocked");
   assert.equal(report.budget.held, 1);
+  assert.match(report.fault ?? "", /unresolvedSendId/u);
+  assert.ok(report.fault?.includes(run.provider.sendIds[0] ?? "missing"));
   assertCounted(report, run.provider.sendIds);
   assert.equal(run.provider.requests.length, 1);
   assert.deepEqual(reportOf((await run.resume(report.runId).done).stdout), report);
@@ -197,4 +200,29 @@ test("native model payload override cannot send on an unqualified model", async 
   );
   assert.equal(report.budget.reservations.length, 0);
   assert.equal(report.budget.remaining, 3);
+});
+
+test("HTTP 421 cannot replay a one-shot native POST below its single reservation", async (context) => {
+  const run = await budgetProject(context, { hook: () => ({ status: 421 }) });
+  const initial = run.start(1);
+  const { runId } = await event(initial.admitted);
+  const result = await initial.done;
+  assert.equal(result.code, 1, result.stderr);
+  assert.equal(run.provider.arrivals.length, 1);
+  assert.equal(run.provider.arrivals[0]?.method, "POST");
+  assert.ok((run.provider.arrivals[0]?.bytes ?? 0) > 0);
+  const report = reportOf(readFileSync(join(run.target.state, runId, "report.json"), "utf8"));
+  assert.equal(report.status, "unverified");
+  assert.equal(report.budget.held, 0);
+  assert.equal(report.budget.settled, 1);
+  assert.equal(report.budget.reservations[0]?.httpStatus, 421);
+  assertCounted(report, run.provider.sendIds);
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal((await run.resume(runId).done).code, 1);
+    assert.deepEqual(
+      reportOf(readFileSync(join(run.target.state, runId, "report.json"), "utf8")),
+      report,
+    );
+  }
+  assert.equal(run.provider.arrivals.length, 1);
 });
