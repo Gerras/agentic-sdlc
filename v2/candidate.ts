@@ -22,8 +22,8 @@ const gitEnvironmentNames = new Set([
   "LC_ALL",
 ]);
 
-/** Runs local Git with only platform environment values and supervisor-owned Git settings. */
-function gitBytes(cwd: string, ...args: string[]) {
+/** Runs local Git with a restricted environment and optional committed patch bytes on stdin. */
+function gitBytes(cwd: string, args: readonly string[], input?: Buffer) {
   return execFileSync(
     "git",
     ["-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", ...args],
@@ -39,7 +39,8 @@ function gitBytes(cwd: string, ...args: string[]) {
         GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
         GIT_TERMINAL_PROMPT: "0",
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      ...(input === undefined ? {} : { input }),
     },
   );
 }
@@ -55,7 +56,24 @@ function gitText(bytes: Buffer) {
 
 /** Reads byte-preserving Git text output for metadata and paths. */
 export function git(cwd: string, ...args: string[]) {
-  return gitText(gitBytes(cwd, ...args));
+  return gitText(gitBytes(cwd, args));
+}
+
+/** Applies exact committed patch bytes through Git's stdin rather than a derived file. */
+export function applyPatch(root: string, patch: Buffer) {
+  gitBytes(root, ["apply", "--index", "-"], patch);
+}
+
+/** Reconstructs and validates exact UTF-8 patch bytes from committed candidate evidence. */
+export function patchBytes(candidate: { diff: string; patchDigest: string }) {
+  const bytes = Buffer.from(candidate.diff, "utf8");
+  if (
+    !candidate.diff.trim() ||
+    createHash("sha256").update(bytes).digest("hex") !== candidate.patchDigest
+  ) {
+    throw new Error("Committed candidate patch digest changed");
+  }
+  return bytes;
 }
 
 /** Clones a supported pinned Git tree into a private directory, preserving user work. */
@@ -120,8 +138,7 @@ export function seal(root: string, base: string) {
       throw new Error(`Git did not seal the exact file bytes: ${path}`);
     }
   }
-  const patch = gitBytes(
-    root,
+  const patch = gitBytes(root, [
     "diff",
     "--cached",
     "--binary",
@@ -129,7 +146,7 @@ export function seal(root: string, base: string) {
     "--no-ext-diff",
     "--no-textconv",
     base,
-  );
+  ]);
   const diff = gitText(patch);
   if (!diff.trim()) {
     throw new Error("Implementer produced no candidate change");

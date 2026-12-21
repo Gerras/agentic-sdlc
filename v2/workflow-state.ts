@@ -9,6 +9,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
+import type { Acceptance } from "./acceptance.js";
 import type { Attempt } from "./attempt.js";
 import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
@@ -72,7 +73,7 @@ export type PendingDecision = {
 /** The native Run document owns admission, writer generations, check launches and delivery evidence. */
 export type RunState = {
   admission: Admission;
-  workflowTask?: TaskId<null>;
+  workflowTask?: TaskId<Acceptance | null>;
   status: (typeof RunStatus)[keyof typeof RunStatus];
   plan?: Awaited<ReturnType<typeof planTask>>;
   attempts: Attempt[];

@@ -1,6 +1,6 @@
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requirePlan } from "./bindings.js";
-import type { NamedCheck } from "./check.js";
+import { checkResult, type NamedCheck } from "./check.js";
 import { checkImage, checkProfile } from "./check-container.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import type { ReviewAdmission, ReviewBinding, ReviewGate } from "./review.js";
@@ -12,9 +12,20 @@ export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
     required.every((check) => {
       const evidence = attempt.checks.filter((receipt) => receipt.name === check.name);
       const item = evidence[0];
+      if (!item) {
+        return false;
+      }
+      const observed = checkResult(attempt.candidate.digest, check, {
+        stdout: item.stdout,
+        stderr: item.stderr,
+        status: item.exitCode,
+      });
+      const { imageId, ...profile } = item.profile;
       return (
         evidence.length === 1 &&
-        item?.passed === true &&
+        item.passed === true &&
+        observed.passed &&
+        artifactDigest(observed.observations) === artifactDigest(item.observations ?? null) &&
         item.exitCode === 0 &&
         item.file === check.file &&
         item.expectedTests === check.tests &&
@@ -25,7 +36,10 @@ export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
         item.binding.planInvocationId === attempt.candidate.binding.planInvocationId &&
         item.phase === check.phase &&
         item.image === checkImage &&
-        item.profile.imageId === item.launch.imageId &&
+        /^sha256:[a-f0-9]{64}$/u.test(imageId) &&
+        imageId === item.launch.imageId &&
+        artifactDigest(profile) === artifactDigest(checkProfile) &&
+        /^[a-f0-9]{64}$/u.test(item.container) &&
         item.container === item.launch.container &&
         artifactDigest(item.launch.profile) === artifactDigest(checkProfile) &&
         artifactDigest(item.launch.binding) === artifactDigest(item.binding) &&

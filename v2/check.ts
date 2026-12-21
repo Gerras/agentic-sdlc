@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { observedTestsPass, observeTestRunner } from "./check-observations.js";
 
 export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
 /** Determines when a required check first executes in the delivery loop. */
@@ -45,7 +46,7 @@ export function namedCheck(specRoot: string, name: string): NamedCheck {
   return { name, file: profile.file, tests: profile.tests, phase };
 }
 
-/** Observes the independently executed Node test output, binding the result to its sealed input. */
+/** Binds the observed native completions, summaries, TAP and process exit to the sealed input. */
 export function checkResult(
   candidateDigest: string,
   check: NamedCheck,
@@ -62,8 +63,10 @@ export function checkResult(
   const summary = result.stdout.match(
     /(?:^|\r?\n)# tests (?<tests>\d+)\r?\n# suites \d+\r?\n# pass (?<pass>\d+)\r?\n# fail (?<fail>\d+)\r?\n# cancelled (?<cancelled>\d+)\r?\n# skipped (?<skipped>\d+)\r?\n# todo (?<todo>\d+)\r?\n# duration_ms \d+(?:\.\d+)?\r?\n?$/u,
   );
+  const observations = observeTestRunner(result.stderr);
   const passed =
     result.status === 0 &&
+    observedTestsPass(observations, check.file, check.tests) &&
     /^TAP version 13\r?\n/u.test(result.stdout) &&
     Object.entries(expected).every(([key, value]) => Number(summary?.groups?.[key]) === value);
   return {
@@ -76,5 +79,6 @@ export function checkResult(
     exitCode: result.status,
     stdout: result.stdout,
     stderr: result.stderr,
+    observations,
   };
 }

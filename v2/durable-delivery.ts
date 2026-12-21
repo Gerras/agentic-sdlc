@@ -1,4 +1,5 @@
 import { defineTask } from "@earendil-works/pi-durable";
+import { type Acceptance, acceptanceBinding } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
@@ -26,18 +27,18 @@ type DeliveryPhase =
   | { phase: "review-b" };
 
 /** Commits the terminal policy result alongside the evidence in the same task phase. */
-function finished(state: RunState, accepted: boolean, reason?: string) {
-  state.status = accepted ? RunStatus.Accepted : RunStatus.Unverified;
+function finished(state: RunState, acceptance: Acceptance | null, reason?: string) {
+  state.status = acceptance ? RunStatus.Accepted : RunStatus.Unverified;
   if (reason) {
     state.reason = reason;
   }
   return {
     status: TaskStatus.Terminal,
-    outcome: { status: TaskOutcomeStatus.Completed, result: null },
+    outcome: { status: TaskOutcomeStatus.Completed, result: acceptance },
   } as const;
 }
 
-export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
+export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   name: "sdlc.delivery",
   version: 1,
   initial: () => ({ phase: "plan" }),
@@ -139,7 +140,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         }
         const terminal = finished(
           state,
-          false,
+          null,
           checksPass(first, preReview)
             ? (first.review?.error ?? "Review rejected")
             : "Pre-review checks failed",
@@ -147,6 +148,9 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
+      if (review?.kind === ReviewTransition.Approved) {
+        process.stderr.write(`Review approved ${state.admission.runId} PID ${process.pid}\n`);
+      }
       if (review?.kind === ReviewTransition.Repair) {
         // A committed boundary visible to an operator and a process-supervised recovery test.
         process.stderr.write(
@@ -168,16 +172,21 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
         context,
       );
       requireCandidate(first);
-      const accepted = checksPass(first, state.admission.checks);
+      const acceptance = checksPass(first, state.admission.checks)
+        ? acceptanceBinding(state)
+        : null;
       const terminal = finished(
         state,
-        accepted,
-        accepted ? undefined : "Required acceptance checks failed",
+        acceptance,
+        acceptance ? undefined : "Required acceptance checks failed",
       );
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
+      if (acceptance) {
+        process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
+      }
     },
     "review-b": async (_task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
@@ -218,11 +227,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, null>({
           fresh?.kind === ReviewTransition.Approved && checksPass(repaired, state.admission.checks);
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
-      const terminal = finished(state, accepted, accepted ? undefined : reason);
+      const acceptance = accepted ? acceptanceBinding(state) : null;
+      const terminal = finished(state, acceptance, acceptance ? undefined : reason);
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
+      if (acceptance) {
+        process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
+      }
     },
   },
   abort: (_task, runtime, context) =>

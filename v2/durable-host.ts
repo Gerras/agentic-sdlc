@@ -3,10 +3,10 @@ import { basename, join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
-import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
+import { TaskOwner, TaskStatus } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { RepairTask } from "./durable-repair.js";
-import { exhaustedReason, failedReport, report } from "./durable-report.js";
+import { exhaustedReason, report, terminalReport } from "./durable-report.js";
 import { openRunStorage } from "./durable-storage.js";
 import { Budget, readBudget } from "./inference-budget.js";
 import {
@@ -22,7 +22,7 @@ import {
 
 export const databaseFile = "workflow.sqlite";
 
-/** Owns one native writer for the CLI invocation and lets Durable schedule until no phase can run. */
+/** Owns the native writer, projects terminal results directly, and schedules pending phases through Durable. */
 export async function runDelivery(
   directory: string,
   admission?: Admission,
@@ -104,12 +104,26 @@ export async function runDelivery(
       throw new Error("Missing Durable delivery task");
     }
     const originalTask = await harness.getTask(state.workflowTask, context);
+    if (!originalTask) {
+      throw new Error("Missing native delivery task record");
+    }
+    if (originalTask.state.status === TaskStatus.Terminal) {
+      if (decision !== undefined) {
+        throw new Error("Incompatible or stale operator decision");
+      }
+      return await terminalReport(
+        harness,
+        state,
+        initialBudget,
+        originalTask.state.outcome,
+        context,
+      );
+    }
     // Even at the ceiling Durable must retire an interrupted writer or reconcile an owned check.
     const recoveringWriter =
       state.executions.at(-1)?.status === WriterExecutionStatus.Running ||
       state.implementations.at(-1)?.status === WriterExecutionStatus.Running;
     if (
-      originalTask?.state.status !== TaskStatus.Terminal &&
       state.status === RunStatus.Running &&
       !recoveringWriter &&
       !state.activeCheck &&
@@ -178,11 +192,8 @@ export async function runDelivery(
       throw new Error("Missing Durable delivery task");
     }
     const task = await harness.getTask(settled.workflowTask, context);
-    if (
-      task?.state.status === TaskStatus.Terminal &&
-      task.state.outcome.status !== TaskOutcomeStatus.Completed
-    ) {
-      return failedReport(harness, settled, budget, task.state.outcome, context);
+    if (task?.state.status === TaskStatus.Terminal) {
+      return await terminalReport(harness, settled, budget, task.state.outcome, context);
     }
     if (settled.status === RunStatus.Running) {
       throw new Error("Durable stopped without a terminal result or operator decision");

@@ -1,23 +1,19 @@
-import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { acceptPlan } from "./bindings.js";
-import { checkout, digest, git } from "./candidate.js";
+import { applyPatch, checkout, digest, git, patchBytes } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { Role } from "./roles.js";
 
-/** Restores A into another isolated checkout and verifies exact bytes before handing it to Repair. */
+/** Restores A from committed patch bytes in a separate checkout and verifies its exact digest and tree. */
 export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, generation: number) {
   requireCandidate(previous);
-  const patch = readFileSync(previous.patchPath);
-  if (createHash("sha256").update(patch).digest("hex") !== previous.candidate.patchDigest) {
-    throw new Error("Reviewed candidate patch changed");
-  }
+  const patch = patchBytes(previous.candidate);
   const destination = join(inputs.directory, `candidate-repair-${generation}`);
   checkout(previous.root, destination, inputs.base);
   const root = realpathSync(destination);
-  git(root, "apply", "--index", previous.patchPath);
+  applyPatch(root, patch);
   if (
     digest(root) !== previous.candidate.digest ||
     git(root, "write-tree").trim() !== previous.candidate.tree
