@@ -15,6 +15,7 @@ A coding agent can finish a task while the feature still fails its acceptance cr
 - Give each bounded loop one declared re-entry node. A reusable subflow returns its outcome to the exact caller invocation at its saved call site. The caller owns the next routing decision, including after a restart.
 - Trusted application code owns permissions, independent checks, bounded remediation and final acceptance. Pi owns role generation and its tool loop. Connect native tool operations to the isolated worker. Evaluate Pi Durable's task, checkpoint and storage APIs first, including recovery after an external file edit and writer exclusion across CLI processes. Reserve inference capacity for every submission, including SDK compaction. Fence stale writers and reconcile interrupted sends on resume.
 - Give each intentional Pi start its own request key, run UUID and stable report. Retrying that start returns its original UUID. Resuming continues that run. The change links to its most recently started Pi run and lists earlier Pi reports.
+- Let a developer run `agentic-sdlc start` in an adopted repository, select an OpenSpec change and follow the work through checks, review and any operator decisions. Use Pi's terminal components and session events with Pi Durable's existing state. Keep the headless command and machine-readable results on the same execution path. [Project vision, sections 12–13](../../../agentic-sdlc-vision.md#12-observability-and-usage-efficiency)
 - Begin with empty Pi workflow storage. The prototype has no users or runs to migrate. Keep its code, fixtures and test results as references for observable behavior.
 - Track implementation and verification in the [phased roadmap](tasks.md). The [design](design.md) and [capability assessment](assessment.md) record the architectural decisions and what was checked on this workstation.
 
@@ -22,9 +23,9 @@ A coding agent can finish a task while the feature still fails its acceptance cr
 
 ### New Capabilities
 
-- `openspec-lifecycle` covers change intake, risk-based work selection, task dependencies and the spec-to-implementation handoff.
-- `bounded-execution` covers model selection, task isolation, permissions and human decisions.
-- `verified-delivery` covers evidence, independent assessment, remediation, resumption and closure.
+- `openspec-lifecycle` covers repository discovery, change selection, risk-based intake, task dependencies and the spec-to-implementation handoff.
+- `bounded-execution` covers model selection, task isolation, permissions, operator controls and human decisions.
+- `verified-delivery` covers live progress, evidence, independent assessment, remediation, resumption, run history and closure.
 
 ### Modified Capabilities
 

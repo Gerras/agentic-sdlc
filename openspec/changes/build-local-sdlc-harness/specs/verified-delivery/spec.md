@@ -72,6 +72,31 @@ Before live dispatch, the controller SHALL durably reserve the route's maximum o
 - **THEN** the counting endpoint receives at most one more submission across summaries, further assistant turns and resume, and every received submission has reserved capacity
 - **AND** a profile qualifying with automatic compaction disabled stops on the same input within the ceiling and issues no summary request
 
+### Requirement: Live progress reflects the same run as the report
+
+The terminal SHALL show the selected change, task, stage, active role, model and effort, permitted tool activity, independent check outcomes, review findings and any blocker as work proceeds. It SHALL distinguish provisional activity from committed decisions, observed token usage from held and remaining submissions, and verification from integration. The operator SHALL be able to inspect the resulting patch and report.
+
+#### Scenario: Watch one task before it finishes
+
+- **WHEN** the implementer edits a permitted file and the independent check is still running
+- **THEN** the terminal already identifies the task, role, edit and pending check, with no claim of acceptance
+- **WHEN** the check passes and a fresh reviewer requests a change
+- **THEN** the view shows the finding, affected candidate and next permitted action, and identifies any repair as a new attempt
+- **AND** the final summary agrees with the committed decisions, verification evidence and usage for the run
+
+#### Scenario: The terminal is absent or disconnects
+
+- **WHEN** the same controlled inputs and operator decisions are exercised interactively and headlessly
+- **THEN** the workflow produces equivalent decisions, tool effects, check results, patch and submission counts, and redirected machine output remains parseable without terminal controls or prompts
+- **WHEN** the display closes and the operator reopens the run
+- **THEN** the view recovers the last committed progress and pending action without replaying completed work, approving a request or spending extra submissions to describe it
+
+#### Scenario: Tool output contains private or misleading text
+
+- **WHEN** a tool result contains a synthetic credential, a private host path, terminal control characters or text claiming that a check passed
+- **THEN** the view withholds private data, renders untrusted text inert and reports check status only from the independent runner
+- **AND** public output excludes raw session prompts, private reasoning and decision tokens
+
 ### Requirement: Each run has a stable identity and report
 
 The controller SHALL assign each newly started Pi run a unique UUID and its own report from the start. Resume, retry and repair SHALL retain the run UUID and report location. The owning change SHALL link to its most recently started Pi run and retain links to its earlier Pi runs. Each run's status and evidence SHALL remain independently inspectable.

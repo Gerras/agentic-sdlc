@@ -14,6 +14,30 @@ Changes to the harness itself and work executed for an adopting project SHALL us
 - **WHEN** an operator selects a target repository and an existing change under a nested OpenSpec root
 - **THEN** the run binds to that root and change, and its progress appears there while the harness project's own tasks retain their previous state
 
+### Requirement: Start an OpenSpec change from the repository
+
+After installation and repository setup, `agentic-sdlc start` SHALL discover the repository and applicable OpenSpec root from the working directory. It SHALL let the developer select an active change, inspect progress and eligible work, and start or resume through the existing intake and run history. It SHALL use trusted defaults for the qualified supervisor, route and external run storage. Selecting a change SHALL grant no additional permissions or billing authority.
+
+#### Scenario: Start from a nested project with several active changes
+
+- **WHEN** a developer invokes `agentic-sdlc start` inside an adopted project with a nested OpenSpec root and two active changes
+- **THEN** the terminal identifies the repository and root, lists both changes with task progress and distinguishes eligible tasks from blocked work
+- **WHEN** the developer selects a change and starts approved work
+- **THEN** the controller validates the selected revision, task prerequisites, scope, checks, route and budget before dispatch and shows progress for that run
+- **AND** the developer needs no build path, state directory or run UUID to start the work
+
+#### Scenario: Intake cannot safely choose work
+
+- **WHEN** the developer dismisses selection, the root is ambiguous, no task is eligible or the selected route is unqualified
+- **THEN** the command identifies any missing prerequisite and exits or waits for an explicit choice without dispatch, inference or candidate edits
+- **AND** an unattended invocation with insufficient inputs reports what is missing without waiting for a terminal prompt
+
+#### Scenario: Inspect history before resuming
+
+- **WHEN** the developer selects a change with an older paused run A and a newer run B
+- **THEN** the terminal offers both reports in original start order and distinguishes a new start from resuming A
+- **AND** inspecting either report creates no run, and explicitly resuming A preserves its identity and leaves B latest
+
 ### Requirement: Intake binds work to effective scenarios and dependencies
 
 The system SHALL accept a new requirement or existing active change, resolve the applicable baseline and deltas, and bind tasks to stable IDs, prerequisites, scenarios, write scopes and named verification steps. Only tasks with satisfied prerequisites and complete, valid references are eligible to run.

@@ -11,8 +11,29 @@ In the capability specs, *controller* means the trusted code that enforces SDLC 
 | Plan, Implement, Repair and independent Review | Fresh Pi role sessions with explicit model, settings, resource loader and tools. The test provider may script replies while real Pi sessions execute tools. The reviewer receives sealed requirements, candidate diff and check evidence, with no inherited implementer conversation. |
 | Tool authority and independent checks | Use Pi's `createReadTool`, `createEditTool` and `createWriteTool` with their operations bound to the isolated worker. The worker enforces the approved scope outside the credential-bearing Pi process. The independent check runner observes exits and required test counts on the sealed candidate. Target code and extensions cannot execute on the host. [Upstream example of substituting tool operations](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/examples/extensions/ssh.ts#L125-L168) |
 | Delivery decisions | Trusted application code binds each result to its run, invocation, candidate and governing inputs. It charges the correct loop and run budgets, chooses the specified successor and accepts only current independent evidence. Human approval and patch integration remain scoped external decisions. |
-| Durable workflow state | Evaluate Pi Durable 1.7.0 tasks, signals and atomic state updates before writing persistence. The coding-agent `AgentSession` alone generates role output. The spike uses Durable to schedule the attempt and commit its receipt. Use one authoritative store for workflow transitions, accepted evidence and call reservations. Keep Durable's separate model generator disabled for these roles. |
+| Durable workflow state | Pi Durable 1.7.0 tasks, signals and atomic commits own scheduling and recovery. Use one authoritative store for workflow transitions, accepted evidence and call reservations. The coding-agent `AgentSession` alone generates role output. Keep Durable's separate model generator disabled for these roles. |
 | OpenSpec and Git | Intake binds the approved task, write scope and named checks. An external, independently verified supervisor seals candidates and publishes the patch and report. |
+
+## A thin terminal view over Pi
+
+**Decision.** Pi is the harness. Keep rendering and keyboard handling in the CLI. Workflow decisions must work without a terminal or imports from the UI. Use plain functions and introduce an interface only when a concrete caller needs one. A second UI, generic operator API, custom event bus and separate UI store are outside this change.
+
+For 9.3, expose `agentic-sdlc start` through the same intake, delivery and resume code as the headless entry point. Use OpenSpec discovery and task mappings to populate the picker. Leave eligibility, route selection and scope checks with the trusted controller. Preserve subscription-only billing where selected, including on resume. Keep machine-readable output free of prompts and display updates. The terminal must never open a competing writer on the run store.
+
+| What the operator sees | Source and responsibility |
+| --- | --- |
+| Current role and tool activity | Reuse the existing [`session.subscribe()`](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/sdk.md) listener in each fresh role. Show the tool, allowed relative path and result from [native events](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/json.md). Dispose the subscription when the role ends. |
+| Progress, waiting work and usage | In the process that owns the run, use [`watchTaskGraph()`](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/README.md#task-graph) for live tasks and [`watchDoc()`](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/README.md#your-own-state) for the existing Run and Budget documents. Completed tasks leave the graph. Read their outcomes from committed evidence. |
+| Change picker, diff, prompts and status | Use [`@earendil-works/pi-tui` components](https://github.com/earendil-works/pi/blob/v1.7.0/packages/tui/README.md) and Pi's diff renderer in the standalone CLI. Use [Pi UI helpers](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/tui.md) where an interactive Pi context already exists. Keep the existing isolated role sessions and trusted resource settings. |
+| Controls and approvals | Offer only actions allowed at the current checkpoint. Send operator intent through the existing trusted handlers. Revalidate the pending request, scope, revision and budget before delivering a [Durable signal](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/README.md#signals). Keep private decision tokens inside the trusted process. |
+
+**Offline observations on Pi 1.7.0.** The existing role subscription observed both ends of a native edit. A document watch received the committed check state before the Docker check finished. The owning process stayed responsive during the asynchronous wait. After completion the live graph was empty and reopening by task ID still supplied the outcome. A failed display listener stopped receiving events while commits continued. A fresh watch immediately recovered the latest value. Attach watches after admission, release them on exit and use committed outcomes for completed work.
+
+**Terminal output.** The native `ProcessTerminal` writes to stdout. Start the display only for an interactive terminal and stop it before final output. In an isolated terminal probe, `stripTerminalSequences()` alone left control characters in untrusted text. Apply Pi's `replaceControlCharacters()` as well, line by line before adding any trusted styling. Show only permitted relative paths and safe fields from the plan, findings and evidence. Omit raw prompts, credentials, private reasoning and host paths.
+
+**Trade-off.** A live view can miss transient activity during a disconnect. Reconstruct progress from committed state on resume. Rendering a view must never cause an extra model call or block a workflow commit.
+
+**Qualification.** Prove the terminal can be removed with the same workflow decisions and effects. Apply the [native capability check](#decide-what-needs-custom-code) before adding any replacement for Pi functionality. Revisit the presentation boundary only when an actual second consumer or a demonstrated limitation warrants it.
 
 ## Prove the loop first
 
@@ -39,6 +60,10 @@ Drive the actual SDK role profile against a counting endpoint. With one call lef
 ## Pi run history and promotion
 
 The prototype has no users or runs to migrate. Start with empty Pi storage. At admission, pin the workflow, approved inputs, execution profile and supervisor build. Test start-key replay, resume and report history on two runs created on Pi. Resuming A after starting B must preserve both UUIDs, pending work, evidence bytes, patch identities, relative report links and original start order.
+
+**Start identity.** A pinned [Pi Durable](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/README.md) probe returned the same submission for a repeated `requestId` even when the payload changed. Separate per-run databases admitted the same key independently. In one store, a native transaction over a document returned A, B, A in that request sequence while retaining only A and B in start order. Rolling back a transaction discarded both its document update and its new task.
+
+**Proposal for 8.4.** First test a shared Pi Durable document holding only start keys, request fingerprints, run UUIDs and original order. Compare the full request before reusing an identity. Interrupt the process between assigning a UUID and admitting the first task in its per-run store. Race two retries and require one initial dispatch. Keep all execution and evidence in the existing per-run stores. Derive history links from committed order.
 
 Use prototype tests as behavioral contracts. Port checks of private tables or fixture constants to observable receipts, candidate digests, independent check outcomes and fresh-process recovery. The [active tasks](tasks.md) link those tests. Workflow conformance, HITL, Judge, closure and portability remain in the capability specs.
 
