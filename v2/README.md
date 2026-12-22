@@ -55,6 +55,17 @@ The explicit qualification command is a live operation. Use an external state di
 
 Profile model overrides and API-key credentials are refused or ignored by the subscription qualification. Only the native OAuth refresh POST and the budget-guarded inference POST are admitted. The report excludes raw provider text and credentials. The isolated synthetic qualification tests use the same actual CLI and pinned SDK with a counted controlled endpoint. See [8.2 verification](../openspec/changes/build-local-sdlc-harness/verification-8.2.md).
 
+## Supervised subscription delivery
+
+The explicit `--subscription-delivery` activation is limited to the first approved `add-resume-help-example` pilot. Use a clean, independently built external supervisor at the same pinned Git revision as a separate disposable adopter. The supervisor checks the approved OpenSpec artifact and scenario blobs, the exact one-task file grant, its own compiled build and dependency lock, and requires a finite maximum of at most 14 submissions and explicit approval before Repair.
+
+```sh
+node --run start -- --subscription-delivery --project /path/to/disposable-adopter --change add-resume-help-example --revision <pinned-commit> --state-dir /path/to/private-run-state --max-submissions 14 --await-repair-approval
+node --run start -- --subscription-delivery --resume <run-uuid> --state-dir /path/to/private-run-state
+```
+
+Use this live activation only for the authorized supervised run. Active resume requires the same pinned supervisor build and admitted route. An ordinary delivery resume cannot activate the subscription route. Every live role uses the fixed native OAuth model/effort, explicit relative file scope, fresh Pi session and native budget. The public CLI returns a redacted projection of the private native report: original digests, role and check identities, usage, and any pending decision metadata. The actual decision token and exact raw evidence stay in the private run directory; inspect that local evidence before delivering a scoped approval. If subscription initialization blocks a role, its native phase sleeps on a separate authentication checkpoint. Restore the dedicated profile and explicitly resume the same UUID without a repair decision. The exported patch remains a separate artifact for developer review.
+
 ## Resume a run
 
 Reopen the original run UUID from its state directory in a fresh process. A run that has a pending operator decision or an interrupted Repair reports its pending decision and exits nonzero.

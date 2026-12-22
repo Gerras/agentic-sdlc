@@ -33,14 +33,20 @@ export async function planTask(inputs: DeliveryInputs) {
     artifacts: inputs.artifacts,
     checks: inputs.checks,
   };
+  const guidance = inputs.pilot
+    ? " Read v2/cli.ts once. Copy the binding object and all mapped arrays verbatim. Return raw JSON only, without Markdown fences."
+    : "";
   const receipt = await invokeRole(
     inputs,
     inputs.root,
     Role.Planner,
     [],
     binding.invocationId,
-    `Plan this approved OpenSpec task. Read relevant files. Return JSON with the exact binding, scenarios, writeScope, checks and nonempty steps arrays. Preserve the approved mapping.\n${JSON.stringify(request)}`,
+    `Plan this approved OpenSpec task. Read relevant files. Return JSON with the exact binding, scenarios, writeScope, checks and nonempty steps arrays. Preserve the approved mapping.${guidance}\n${JSON.stringify(request)}`,
   );
+  if (inputs.pilot && !receipt.toolEvents.some((event) => event.name === "read" && !event.error)) {
+    throw new Error("Subscription Plan made no successful file read");
+  }
   if (digest(inputs.root) !== inputs.original) {
     throw new Error("Read-only Plan changed the admitted candidate");
   }

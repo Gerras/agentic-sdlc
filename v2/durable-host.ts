@@ -9,6 +9,9 @@ import { RepairTask } from "./durable-repair.js";
 import { exhaustedReason, report, terminalReport } from "./durable-report.js";
 import { openRunStorage } from "./durable-storage.js";
 import { Budget, readBudget } from "./inference-budget.js";
+import { requirePilotSupervisor } from "./pilot-admission.js";
+import { wakePilotAuthentication } from "./pilot-auth.js";
+import { restrictSubscriptionNetwork } from "./subscription-network.js";
 import {
   type Admission,
   DecisionKind,
@@ -28,6 +31,7 @@ export async function runDelivery(
   admission?: Admission,
   decision?: string,
   closeSignal?: AbortSignal,
+  subscriptionDelivery = false,
 ) {
   const file = join(directory, databaseFile);
   if (!admission && !existsSync(file)) {
@@ -50,8 +54,11 @@ export async function runDelivery(
             idle?.();
           }
         },
-        onReport: (message) =>
-          process.stderr.write(`Durable ${message.kind}: ${String(message.error)}\n`),
+        onReport: (message) => {
+          if (!subscriptionDelivery) {
+            process.stderr.write(`Durable ${message.kind}: ${String(message.error)}\n`);
+          }
+        },
       },
       context,
     );
@@ -60,6 +67,7 @@ export async function runDelivery(
     throw error;
   }
   let closing: Promise<void> | undefined;
+  let restoreSubscriptionNetwork: (() => void) | undefined;
   const requestClose = () => {
     closing ??= harness.close(context);
   };
@@ -95,6 +103,9 @@ export async function runDelivery(
     ) {
       throw new Error("Stored Pi run identity does not match the requested run");
     }
+    if (Boolean(state.admission.pilot) !== subscriptionDelivery) {
+      throw new Error("Explicit delivery route does not match stored admission");
+    }
     const initialBudget = await readBudget(harness, root.id, context);
     if (initialBudget.maximumSubmissions !== state.admission.maximumSubmissions) {
       throw new Error("Invalid admitted inference budget");
@@ -118,6 +129,10 @@ export async function runDelivery(
         originalTask.state.outcome,
         context,
       );
+    }
+    if (state.admission.pilot) {
+      requirePilotSupervisor(state.admission.pilot);
+      restoreSubscriptionNetwork = restrictSubscriptionNetwork();
     }
     // Even at the ceiling Durable must retire an interrupted writer or reconcile an owned check.
     const recoveringWriter =
@@ -143,6 +158,12 @@ export async function runDelivery(
     if (closeSignal?.aborted) {
       requestClose();
       throw new Error("Run close requested");
+    }
+    if (state.authPending) {
+      if (initialBudget.remaining === 0) {
+        return report(state, initialBudget, exhaustedReason(initialBudget));
+      }
+      await wakePilotAuthentication(harness, state, decision, context);
     }
     if (decision !== undefined) {
       const pending = state.pending;
@@ -218,6 +239,10 @@ export async function runDelivery(
     throw error;
   } finally {
     closeSignal?.removeEventListener("abort", requestClose);
-    await (closing ?? harness.close(context));
+    try {
+      await (closing ?? harness.close(context));
+    } finally {
+      restoreSubscriptionNetwork?.();
+    }
   }
 }

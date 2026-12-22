@@ -16,6 +16,7 @@ async function main() {
     options: {
       resume: { type: "string" },
       "qualify-subscription": { type: "boolean" },
+      "subscription-delivery": { type: "boolean" },
       "max-submissions": { type: "string" },
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
@@ -49,6 +50,7 @@ async function main() {
     if (values["qualify-subscription"]) {
       if (
         !values["state-dir"] ||
+        values["subscription-delivery"] ||
         values.project !== undefined ||
         values.change !== undefined ||
         values["spec-root"] !== undefined ||
@@ -74,6 +76,28 @@ async function main() {
       }
       return;
     }
+    const live = values["subscription-delivery"] === true;
+    if (
+      live &&
+      (!values["state-dir"] ||
+        (!values.resume &&
+          (!values.project || !values.revision || values["max-submissions"] === undefined)))
+    ) {
+      throw new Error(
+        "Subscription delivery requires explicit project, commit, state directory and budget",
+      );
+    }
+    if (
+      live &&
+      values.resume &&
+      (values.project !== undefined ||
+        values.revision !== undefined ||
+        values["spec-root"] !== undefined ||
+        values["request-key"] !== undefined ||
+        values.workflow !== undefined)
+    ) {
+      throw new Error("Subscription resume cannot override admitted inputs");
+    }
     if (values.resume) {
       if (
         !values["state-dir"] ||
@@ -91,8 +115,15 @@ async function main() {
         values.resume,
         values.decision,
         controller.signal,
+        live,
       );
-      console.log(JSON.stringify(report, null, 2));
+      console.log(
+        JSON.stringify(
+          live ? (await import("./pilot-report.js")).pilotReport(report) : report,
+          null,
+          2,
+        ),
+      );
       if (report.status !== DeliveryStatus.Accepted) {
         process.exitCode = 1;
       }
@@ -105,8 +136,12 @@ async function main() {
     ) {
       throw new Error(usage);
     }
-    const profile = process.env.AGENTIC_SDLC_PI_PROFILE;
-    const model = process.env.AGENTIC_SDLC_PI_MODEL;
+    const profile = live
+      ? (await import("./subscription-session.js")).subscriptionProfile()
+      : process.env.AGENTIC_SDLC_PI_PROFILE;
+    const model = live
+      ? (await import("./subscription-policy.js")).subscriptionRoute.model
+      : process.env.AGENTIC_SDLC_PI_MODEL;
     if (!profile || !model) {
       throw new Error(
         "Pi initialization failed: specify AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL",
@@ -129,11 +164,26 @@ async function main() {
         ? {}
         : { maximumSubmissions: Number(values["max-submissions"]) }),
       closeSignal: controller.signal,
+      subscriptionDelivery: live,
     });
-    console.log(JSON.stringify(report, null, 2));
+    console.log(
+      JSON.stringify(
+        live ? (await import("./pilot-report.js")).pilotReport(report) : report,
+        null,
+        2,
+      ),
+    );
     if (report.status !== DeliveryStatus.Accepted) {
       process.exitCode = 1;
     }
+  } catch (error) {
+    if (values["subscription-delivery"]) {
+      const { safePilotDiagnostic } = await import("./pilot-report.js");
+      console.error(safePilotDiagnostic(error));
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
   } finally {
     process.removeListener("SIGINT", close);
     process.removeListener("SIGTERM", close);

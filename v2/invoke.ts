@@ -6,9 +6,15 @@ import type { Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
-import { InferenceDeniedError, UnresolvedInferenceError } from "./inference-denial.js";
+import {
+  InferenceDenial,
+  InferenceDeniedError,
+  UnresolvedInferenceError,
+} from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
-import { dispatch, initializePi, openRole, Role } from "./roles.js";
+import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
+import { dispatch, initializePi, MessageRole, openRole, Role } from "./roles.js";
+
 import { type Admission, grantRepairWrite, type WriterExecution } from "./workflow-state.js";
 /** The approved immutable context shared by every role and independent check in one run. */
 export interface DeliveryInputs {
@@ -28,6 +34,7 @@ export interface DeliveryInputs {
   budget: BudgetAccess;
   grantWrite: (root: string, role: Role, execution?: WriterExecution) => Promise<void>;
   endpoint: string;
+  pilot?: PilotAdmission;
 }
 
 /** Opens the admitted SDK profile and attaches the current native task's reservation access. */
@@ -35,7 +42,14 @@ export async function deliveryInputs(
   admission: Admission,
   runtime: BudgetWriter,
   context: Context,
+  prepared?: Awaited<ReturnType<typeof initializePi>>,
 ): Promise<DeliveryInputs> {
+  if (admission.pilot && !prepared) {
+    throw new InferenceDeniedError(
+      InferenceDenial.Exhausted,
+      new Error("Subscription budget exhausted before role dispatch"),
+    );
+  }
   return {
     ...admission,
     budget: budgetAccess(runtime, context),
@@ -56,7 +70,7 @@ export async function deliveryInputs(
       }, context);
       runtime.signal.throwIfAborted();
     },
-    pi: await initializePi(admission.profile, admission.model),
+    pi: prepared ?? (await initializePi(admission.profile, admission.model)),
   };
 }
 /** Evidence from a native Pi session, its worker grant and distinct invocation identity. */
@@ -66,6 +80,7 @@ export type RoleReceipt = Awaited<ReturnType<typeof dispatch>> & {
     binary: string;
     root: string;
     writeScope: readonly string[];
+    readScope?: readonly string[];
     protectedPaths: readonly string[];
     permission: boolean;
     environment: readonly string[];
@@ -93,10 +108,16 @@ export async function invokeRole(
   prompt: string,
   execution?: WriterExecution,
 ): Promise<RoleReceipt> {
-  const session = await openRole(inputs.pi, root, role, scope, inputs.protectedPaths, () =>
-    inputs.grantWrite(root, role, execution),
+  const session = await openRole(
+    inputs.pi,
+    root,
+    role,
+    scope,
+    inputs.protectedPaths,
+    () => inputs.grantWrite(root, role, execution),
+    Boolean(inputs.pilot),
   ).catch((error: unknown) => {
-    throw new Error("Pi initialization failed", { cause: error });
+    throw new Error("Pi initialization failed", inputs.pilot ? undefined : { cause: error });
   });
   let aborting: Promise<void> | undefined;
   let unbind: (() => void) | undefined;
@@ -105,35 +126,69 @@ export async function invokeRole(
     aborting = session.abort();
   };
   try {
-    unbind = bindInference(session, inputs.budget, role, id, inputs.endpoint);
+    const pilot = inputs.pilot
+      ? {
+          role,
+          prompt,
+          tools: session.getActiveToolNames(),
+          privatePaths: [
+            inputs.root,
+            root,
+            inputs.directory,
+            inputs.project,
+            inputs.pi.profile,
+            process.cwd(),
+            process.execPath,
+            process.env.USERPROFILE,
+            process.env.HOME,
+            process.env.LOCALAPPDATA,
+            process.env.TEMP,
+            process.env.TMP,
+          ].filter((path): path is string => Boolean(path && path.length > 1)),
+        }
+      : undefined;
+    unbind = bindInference(session, inputs.budget, role, id, inputs.endpoint, pilot);
     inputs.budget.signal.throwIfAborted();
     inputs.budget.signal.addEventListener("abort", abort, { once: true });
+    const receipt = await dispatch(session, role, prompt);
+    const assistant = session.messages.at(-1);
+    if (
+      inputs.pilot &&
+      (assistant?.role !== MessageRole.Assistant || assistant.rawStopReason !== "completed")
+    ) {
+      throw new Error("Incomplete subscription role");
+    }
     return {
-      ...(await dispatch(session, role, prompt)),
+      ...receipt,
       invocationId: id,
       worker: {
         binary: process.execPath,
         root,
         writeScope: scope,
+        ...(inputs.pilot ? { readScope: [pilotFile] } : {}),
         protectedPaths: inputs.protectedPaths,
         permission: true,
         environment: process.platform === "win32" ? ["SystemRoot"] : [],
       },
     };
   } catch (error) {
+    const safeError = inputs.pilot ? new Error("Native subscription role failed") : error;
     const denial = inputs.budget.denial();
     if (denial) {
-      throw new InferenceDeniedError(denial, error, inputs.budget.unresolved());
+      throw new InferenceDeniedError(denial, safeError, inputs.budget.unresolved());
     }
     const unresolved = inputs.budget.unresolved();
     if (unresolved && !inputs.budget.signal.aborted) {
-      throw new UnresolvedInferenceError(unresolved, error);
+      throw new UnresolvedInferenceError(unresolved, safeError);
     }
-    throw error;
+    throw safeError;
   } finally {
     inputs.budget.signal.removeEventListener("abort", abort);
     unbind?.();
     await aborting;
     session.dispose();
+    if (inputs.pilot) {
+      await inputs.pi.modelRuntime.settleCredentialWrites();
+    }
   }
 }

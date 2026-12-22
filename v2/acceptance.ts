@@ -11,6 +11,7 @@ import {
 } from "./bindings.js";
 import { patchBytes } from "./candidate.js";
 import { CheckPhase } from "./check.js";
+import { requirePilotReceipt } from "./pilot-admission.js";
 import { ReviewDecision } from "./review.js";
 import { Role } from "./roles.js";
 import {
@@ -62,6 +63,9 @@ function acceptedPlan(state: RunState) {
   ) {
     throw new Error("Acceptance Plan receipt changed");
   }
+  if (admission.pilot) {
+    requirePilotReceipt(plan.receipt, admission.pilot);
+  }
   return plan.accepted;
 }
 
@@ -111,6 +115,9 @@ function verifyProducer(
     },
     "Acceptance candidate",
   );
+  if (admission.pilot) {
+    requirePilotReceipt(attempt.implementation, admission.pilot);
+  }
   patchBytes(attempt.candidate);
 }
 
@@ -124,6 +131,7 @@ export function acceptanceBinding(state: RunState): Acceptance {
     !first ||
     !final ||
     state.activeCheck ||
+    state.authPending ||
     state.pending ||
     state.repairs > 1 ||
     state.attempts.length !== state.repairs + 1
@@ -190,6 +198,7 @@ export function committedAcceptanceBinding(state: RunState): Acceptance {
     !final ||
     review?.decision !== ReviewDecision.Approved ||
     state.activeCheck ||
+    state.authPending ||
     state.pending
   ) {
     throw new Error("Missing committed acceptance evidence");

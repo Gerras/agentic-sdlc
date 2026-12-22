@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { requirementsIdentity } from "./bindings.js";
@@ -9,7 +9,10 @@ import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
 import { runDelivery } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
+import { admitPilot, requirePilotTask } from "./pilot-admission.js";
 import { initializePi } from "./roles.js";
+import { subscriptionRoute } from "./subscription-policy.js";
+import { subscriptionProfile } from "./subscription-session.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
@@ -24,6 +27,7 @@ export interface StartRequest {
   awaitRepairApproval?: boolean;
   maximumSubmissions?: number;
   closeSignal?: AbortSignal;
+  subscriptionDelivery?: boolean;
 }
 
 const defaultSubmissionLimit = 64;
@@ -49,6 +53,20 @@ export async function start(request: StartRequest) {
   if (!outside(project, stateDir)) {
     throw new Error("The run directory must be outside the project");
   }
+  const pilot = request.subscriptionDelivery
+    ? admitPilot(
+        project,
+        existsSync(stateDir)
+          ? realpathSync(stateDir)
+          : join(realpathSync(dirname(stateDir)), basename(stateDir)),
+        request.revision,
+        subscriptionProfile(),
+        request.change,
+        request.specRoot,
+        request.maximumSubmissions,
+        request.awaitRepairApproval,
+      )
+    : undefined;
   mkdirSync(stateDir, { recursive: true });
   if (!outside(project, realpathSync(stateDir))) {
     throw new Error("The run directory must be outside the project");
@@ -103,7 +121,18 @@ export async function start(request: StartRequest) {
     readFileSync(join(changeDir, file), "utf8"),
   );
 
-  const pi = await initializePi(request.profile, request.model).catch(initializationFailure);
+  if (pilot) {
+    if (intake.tasks.length !== 1) {
+      throw new Error("Subscription pilot must have one task");
+    }
+    requirePilotTask(task, checks, base, root, pilot);
+  }
+  const endpoint = pilot
+    ? subscriptionRoute.endpoint
+    : inferenceEndpoint(
+        (await initializePi(request.profile, request.model).catch(initializationFailure)).model
+          .baseUrl,
+      );
   const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");
@@ -133,14 +162,16 @@ export async function start(request: StartRequest) {
       requirementsDigest,
       checks,
       protectedPaths,
-      profile: request.profile,
-      model: request.model,
-      endpoint: inferenceEndpoint(pi.model.baseUrl),
+      profile: pilot ? subscriptionProfile() : request.profile,
+      model: pilot ? `${subscriptionRoute.provider}/${subscriptionRoute.model}` : request.model,
+      endpoint,
+      ...(pilot ? { pilot } : {}),
       maximumSubmissions,
       awaitRepairApproval: request.awaitRepairApproval ?? false,
     },
     undefined,
     request.closeSignal,
+    request.subscriptionDelivery,
   );
 }
 
@@ -150,9 +181,16 @@ export async function resume(
   runId: string,
   decision?: string,
   closeSignal?: AbortSignal,
+  subscriptionDelivery = false,
 ) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
     throw new Error("Expected a Pi run UUID");
   }
-  return runDelivery(join(realpathSync(stateDir), runId), undefined, decision, closeSignal);
+  return runDelivery(
+    join(realpathSync(stateDir), runId),
+    undefined,
+    decision,
+    closeSignal,
+    subscriptionDelivery,
+  );
 }

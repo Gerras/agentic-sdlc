@@ -1,7 +1,14 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { isSubscriptionModel, subscriptionRoute } from "./subscription-policy.js";
 
+/** Resolves the operator-owned dedicated profile without a model or path override flag. */
+export function subscriptionProfile() {
+  if (!process.env.LOCALAPPDATA) {
+    throw new Error("The dedicated Pi subscription profile requires LOCALAPPDATA");
+  }
+  return resolve(process.env.LOCALAPPDATA, "agentic-sdlc", "pi-subscription");
+}
 export const SubscriptionBlock = {
   Disabled: "subscription_disabled",
   Reauthenticate: "subscription_reauthentication_required",

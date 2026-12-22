@@ -3,6 +3,7 @@ import { type AcceptedPlan, artifactDigest, requirePlan } from "./bindings.js";
 import { checkResult, type NamedCheck } from "./check.js";
 import { checkImage, checkProfile } from "./check-container.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
+import { pilotChecks } from "./pilot-prompt.js";
 import type { ReviewAdmission, ReviewBinding, ReviewGate } from "./review.js";
 import { Role } from "./roles.js";
 /** Requires each named check exactly once, with current candidate and Plan evidence. */
@@ -86,15 +87,18 @@ export async function reviewCandidate(
     artifacts: inputs.artifacts,
     plan,
     candidate: attempt.candidate,
-    checks,
+    checks: inputs.pilot ? pilotChecks(checks) : checks,
   };
+  const guidance = inputs.pilot
+    ? " Read v2/cli.ts once. Copy the binding object verbatim, compare exact diff and current observed check evidence, and return raw JSON only without Markdown fences. On approval omit finding entirely."
+    : "";
   const receipt = await invokeRole(
     inputs,
     attempt.root,
     Role.Reviewer,
     [],
     binding.invocationId,
-    `Independently review this actual candidate against the task requirements. Read relevant candidate files. Return JSON with the exact binding, decision (approved or changes_requested), and for changes_requested one finding with scenarioId, candidateDigest, and concrete observation.\n${JSON.stringify(request)}`,
+    `Independently review this actual candidate against the task requirements. Read relevant candidate files. Return JSON with the exact binding, decision (approved or changes_requested), and for changes_requested one finding with scenarioId, candidateDigest, and concrete observation.${guidance}\n${JSON.stringify(request)}`,
   );
   requireCandidate(attempt);
   try {

@@ -23,7 +23,7 @@ export function report(
   failure?: string,
   acceptance?: Acceptance,
 ) {
-  if (!state.plan && !blocked && !failure) {
+  if (!state.plan && !blocked && !failure && !state.authPending) {
     throw new Error("Delivery has no accepted Plan");
   }
   if (state.status === RunStatus.Accepted && !acceptance) {
@@ -44,6 +44,7 @@ export function report(
     task: admission.task.id,
     base: admission.base,
     requirementsDigest: admission.requirementsDigest,
+    ...(admission.pilot ? { pilot: admission.pilot } : {}),
     status,
     acceptance,
     budget,
@@ -59,6 +60,7 @@ export function report(
     implementations: state.implementations,
     decisions: state.decisions,
     pending: state.pending,
+    authPending: state.authPending,
     reason: failure ?? blocked ?? state.reason,
     patchPath: state.attempts.at(-1)?.patchPath,
     reportPath,

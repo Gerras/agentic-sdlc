@@ -8,6 +8,7 @@ import { repairWorkspace } from "./delivery.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
+import { preparePilotRole } from "./pilot-auth.js";
 import {
   commitRepair,
   DecisionKind,
@@ -114,12 +115,16 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         }, context);
         return;
       }
+      const prepared = await preparePilotRole(state, runtime, context);
+      if (prepared === null) {
+        return;
+      }
       await runtime.memo(effectKey, true, context);
       const edited = await budgetedRole(
         runtime,
         context,
         async () => {
-          const inputs = await deliveryInputs(state.admission, runtime, context);
+          const inputs = await deliveryInputs(state.admission, runtime, context, prepared);
           const root = repairWorkspace(inputs, first, execution.generation);
           return editCandidate(inputs, root, plan, execution, {
             previous: first,

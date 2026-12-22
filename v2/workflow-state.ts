@@ -16,6 +16,7 @@ import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
 import type { ReviewDecision, ReviewResult } from "./review.js";
+import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
 export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite"> & {
@@ -70,6 +71,13 @@ export type PendingDecision = {
   kind: (typeof DecisionKind)[keyof typeof DecisionKind];
 };
 
+/** A native sleeping subscription phase waits for reauthentication on its own private signal. */
+export interface PendingAuthentication {
+  token: string;
+  taskId: TaskId;
+  phase: string;
+  blocker: SubscriptionBlock;
+}
 /** The native Run document owns admission, writer generations, check launches and delivery evidence. */
 export type RunState = {
   admission: Admission;
@@ -84,6 +92,7 @@ export type RunState = {
   executions: WriterExecution[];
   implementations: WriterExecution[];
   pending?: PendingDecision;
+  authPending?: PendingAuthentication;
   decisions: PendingDecision[];
   reason?: string;
 };

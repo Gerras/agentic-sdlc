@@ -4,14 +4,19 @@ import type { TestContext } from "node:test";
 const cliTimeoutMs = 120_000;
 
 /** Shares process ownership, capture, admission markers and cleanup for actual qualification CLI launches. */
-export function cliLauncher(context: TestContext, env: NodeJS.ProcessEnv, defaultState: string) {
+export function cliLauncher(
+  context: TestContext,
+  env: NodeJS.ProcessEnv,
+  defaultState: string,
+  cwd = process.cwd(),
+) {
   /** Invokes the same ordinary start command or reopens a particular run in a fresh process. */
   return function launch(args: string[], killOnReview = false, stateDir = defaultState) {
     const child = spawn(
       process.execPath,
       ["--run", "start", "--", "--state-dir", stateDir, ...args],
       {
-        cwd: process.cwd(),
+        cwd,
         env: killOnReview
           ? {
               ...env,
