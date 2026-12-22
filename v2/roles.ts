@@ -11,6 +11,7 @@ import {
   SettingsManager,
   VERSION,
 } from "@earendil-works/pi-coding-agent";
+import { probeSystem, subscriptionRoute } from "./subscription-policy.js";
 import { candidateTools } from "./tools.js";
 
 export const MessageRole = { Assistant: "assistant" } as const;
@@ -21,6 +22,7 @@ export const Role = {
   Implementer: "implementer",
   Reviewer: "reviewer",
   Repair: "repair",
+  SubscriptionProbe: "subscription-probe",
 } as const;
 /** Identifies the Pi session role recorded in a delivery receipt. */
 export type Role = (typeof Role)[keyof typeof Role];
@@ -90,6 +92,9 @@ function resources(
     flags: new Map(),
     shortcuts: new Map(),
   };
+  if (role === Role.SubscriptionProbe) {
+    extension.handlers.set("before_agent_start", [async () => ({ systemPrompt: probeSystem })]);
+  }
   const extensions = { extensions: [extension], errors: [], runtime: createExtensionRuntime() };
   return {
     getExtensions: () => extensions,
@@ -117,12 +122,30 @@ export async function openRole(
   grantWrite?: () => Promise<void>,
 ) {
   const { tools, preflight } = candidateTools(root, scope, protectedPaths, grantWrite);
+  return openTrustedRole(pi, root, role, tools, preflight);
+}
+
+/** Opens the same isolated SDK session with no candidate tools and a fixed subscription effort. */
+export async function openProbeRole(pi: Awaited<ReturnType<typeof initializePi>>, root: string) {
+  return openTrustedRole(pi, root, Role.SubscriptionProbe, [], () => {
+    throw new Error("Subscription qualification has no tools");
+  });
+}
+
+/** Uses one resource and session configuration for the scoped delivery and no-tool roles. */
+async function openTrustedRole(
+  pi: Awaited<ReturnType<typeof initializePi>>,
+  root: string,
+  role: Role,
+  tools: ReturnType<typeof candidateTools>["tools"],
+  preflight: ReturnType<typeof candidateTools>["preflight"],
+) {
   const { session } = await createAgentSession({
     cwd: root,
     agentDir: pi.profile,
     modelRuntime: pi.modelRuntime,
     model: pi.model,
-    thinkingLevel: "off",
+    thinkingLevel: role === Role.SubscriptionProbe ? subscriptionRoute.effort : "off",
     sessionManager: SessionManager.inMemory(root),
     settingsManager: SettingsManager.inMemory({
       cacheWarming: "off",

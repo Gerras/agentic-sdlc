@@ -4,6 +4,8 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 const deliveryWorkflow = "delivery";
+const subscriptionUsage =
+  "agentic-sdlc --qualify-subscription --state-dir <dir> [--resume <run UUID>] [--close-on-input]";
 
 const usage =
   "agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>] [--await-repair-approval] [--max-submissions <count>] [--close-on-input]\nagentic-sdlc --resume <run UUID> --state-dir <dir> [--decision <token>] [--close-on-input]";
@@ -13,22 +15,24 @@ async function main() {
   const { values } = parseArgs({
     options: {
       resume: { type: "string" },
+      "qualify-subscription": { type: "boolean" },
       "max-submissions": { type: "string" },
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
       "await-repair-approval": { type: "boolean" },
-      project: { type: "string", default: process.cwd() },
+      project: { type: "string" },
       change: { type: "string" },
-      "spec-root": { type: "string", default: "openspec" },
-      revision: { type: "string", default: "HEAD" },
+      "spec-root": { type: "string" },
+      revision: { type: "string" },
       "state-dir": { type: "string" },
       "request-key": { type: "string" },
-      workflow: { type: "string", default: deliveryWorkflow },
+      workflow: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(usage);
+    console.log(subscriptionUsage);
     return;
   }
   const controller = new AbortController();
@@ -42,6 +46,34 @@ async function main() {
     }
   });
   try {
+    if (values["qualify-subscription"]) {
+      if (
+        !values["state-dir"] ||
+        values.project !== undefined ||
+        values.change !== undefined ||
+        values["spec-root"] !== undefined ||
+        values.revision !== undefined ||
+        values["request-key"] !== undefined ||
+        values.workflow !== undefined ||
+        values["await-repair-approval"] !== undefined ||
+        values["max-submissions"] !== undefined ||
+        values.decision !== undefined
+      ) {
+        throw new Error(subscriptionUsage);
+      }
+      const { qualifySubscription } = await import("./subscription-host.js");
+      const { ProbeStatus } = await import("./subscription-report.js");
+      const report = await qualifySubscription(
+        values["state-dir"],
+        values.resume,
+        controller.signal,
+      );
+      console.log(JSON.stringify(report, null, 2));
+      if (report.status !== ProbeStatus.Qualified) {
+        process.exitCode = 1;
+      }
+      return;
+    }
     if (values.resume) {
       if (
         !values["state-dir"] ||
@@ -66,7 +98,11 @@ async function main() {
       }
       return;
     }
-    if (!values.change || values.workflow !== deliveryWorkflow || values.decision) {
+    if (
+      !values.change ||
+      (values.workflow ?? deliveryWorkflow) !== deliveryWorkflow ||
+      values.decision
+    ) {
       throw new Error(usage);
     }
     const profile = process.env.AGENTIC_SDLC_PI_PROFILE;
@@ -80,9 +116,9 @@ async function main() {
       throw new Error("Pi initialization failed", { cause: error });
     });
     const report = await start({
-      project: values.project,
-      specRoot: values["spec-root"],
-      revision: values.revision,
+      project: values.project ?? process.cwd(),
+      specRoot: values["spec-root"] ?? "openspec",
+      revision: values.revision ?? "HEAD",
       change: values.change,
       requestKey: values["request-key"] ?? randomUUID(),
       ...(values["state-dir"] === undefined ? {} : { stateDir: values["state-dir"] }),

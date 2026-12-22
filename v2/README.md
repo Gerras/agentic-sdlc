@@ -42,6 +42,19 @@ Every mapped check profile is validated before Plan dispatch, and every mapped c
 
 The unique run directory outside the source repository contains `workflow.sqlite`, the first candidate checkout and `candidate-a.patch`, plus generation-specific check input snapshots and writer checkouts and patches when applicable. A replayed initial writer uses `candidate-implement-<generation>` and `candidate-a-<generation>.patch`. The native SQLite store owns the workflow state and exact UTF-8 patch bytes. Repair applies the committed patch to its reconstructed base through native Git stdin. Derived patch files are published with the report, after their candidate-producing result commits. Each Repair generation has a distinct invocation, `candidate-repair-<generation>` checkout and `candidate-b-<generation>.patch`. The JSON report is derived from the committed state. The report retains the accepted Plan, per-attempt candidate digests, tree IDs, patches, native role receipts, check evidence, review findings and their originating invocation identities. Its `patchPath` identifies the last sealed attempt. Pi file paths with ambiguous normalization and patches that cannot be represented byte-for-byte as UTF-8 fail closed. Acceptance leaves shared OpenSpec task completion and integration for the operator.
 
+## Qualify the subscription route
+
+The separate no-tool qualification uses only Pi's built-in ChatGPT subscription OAuth provider, `openai-codex/gpt-6.2-sol` at medium effort and the dedicated operator profile under `LOCALAPPDATA/agentic-sdlc/pi-subscription`. It requires the operator to have signed in to that profile with Pi. It uses the native offline model catalog, fixed test prompt, no tools, SSE and one maximum inference submission without retries. The ordinary delivery command continues to use the qualified controlled-provider route.
+
+```sh
+node --run start -- --qualify-subscription --state-dir /path/to/qualification-state
+node --run start -- --qualify-subscription --resume <qualification-uuid> --state-dir /path/to/qualification-state
+```
+
+The explicit qualification command is a live operation. Use an external state directory. The second command reopens the original native task. A missing or disabled subscription, failed refresh or unavailable catalog model leaves a waiting checkpoint for reauthentication or correction followed by explicit resume. A spent or uncertain submission cannot be repeated under the original run. A successful report requires a completed native no-tool turn, the expected qualification reply and observed provider usage bound to the settled reservation. Reopening terminal evidence does not schedule a new session or refresh credentials. The native task retains its admitted provider, model, effort and route independently of subsequent configuration.
+
+Profile model overrides and API-key credentials are refused or ignored by the subscription qualification. Only the native OAuth refresh POST and the budget-guarded inference POST are admitted. The report excludes raw provider text and credentials. The isolated synthetic qualification tests use the same actual CLI and pinned SDK with a counted controlled endpoint. See [8.2 verification](../openspec/changes/build-local-sdlc-harness/verification-8.2.md).
+
 ## Resume a run
 
 Reopen the original run UUID from its state directory in a fresh process. A run that has a pending operator decision or an interrupted Repair reports its pending decision and exits nonzero.
