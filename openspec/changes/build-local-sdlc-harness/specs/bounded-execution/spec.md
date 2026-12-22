@@ -81,9 +81,35 @@ The system SHALL distinguish informational review, blocking approval and escalat
 - **WHEN** an approval names a migration revision and its scope changes
 - **THEN** the original approval does not authorize the revised action and unrelated eligible work remains available
 
+### Requirement: Operator controls respect the current checkpoint
+
+The terminal SHALL show the active attempt, elapsed time, retries, escalation reason and available actions. Pause, resume, cancel and any permitted retry SHALL use the same policy, ownership, recovery and budget checks as a headless request. Closing a prompt SHALL leave an unanswered decision pending.
+
+#### Scenario: Pause and resume a selected run
+
+- **WHEN** the operator requests a pause during execution
+- **THEN** the view distinguishes the request from a committed pause and identifies any outstanding effect that needs reconciliation
+- **WHEN** the operator resumes the paused run
+- **THEN** the original run continues from its checkpoint with prior evidence, charges and unresolved reservations intact
+
+#### Scenario: Cancel or exhaust an attempt
+
+- **WHEN** the operator cancels a run or a repeated failure exhausts its allowed remedies
+- **THEN** the view reports the actual disposition, remaining work, responsible operator and supporting evidence
+- **AND** the interface cannot release another attempt outside the remaining grants and budgets
+
 ### Requirement: A human-in-the-loop gate resolves one scoped request
 
 The HITL gate SHALL take versioned request and evidence inputs and return a versioned decision. Before waiting, the controller SHALL persist one request per run and invocation with its action, scope, revision or candidate, choices, evidence and prior attempts. Only the trusted local operator interface outside worker access may resolve it. The controller SHALL persist outcome and feedback together and route the decision under the pinned graph, current policy and remaining budgets.
+
+#### Scenario: Inspect a decision without granting it
+
+- **WHEN** a Plan approval or exhausted Review reaches a human gate
+- **THEN** the terminal shows the proposed action, scope, current revision, relevant plan or diff, check evidence and permitted choices
+- **WHEN** the operator inspects the evidence, dismisses the prompt and returns after a restart
+- **THEN** the same request remains pending with no approval or successor
+- **WHEN** the operator explicitly chooses a permitted response and enters feedback
+- **THEN** the trusted controller validates both against that request and records the decision once without requiring the operator to copy a private token
 
 #### Scenario: Knowing the request ID gives a worker no decision authority
 
