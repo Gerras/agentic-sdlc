@@ -74,9 +74,10 @@ export async function pilotFixture(context: TestContext, repair = false, expireA
   );
   const base = git(supervisor, "rev-parse", "HEAD").trim();
   cpSync(join(process.cwd(), "dist"), join(supervisor, "dist"), { recursive: true });
+  // Resolve dependencies through the disposable parent, keeping the Git supervisor clean.
   symlinkSync(
     realpathSync(join(process.cwd(), "node_modules")),
-    join(supervisor, "node_modules"),
+    join(directory, "node_modules"),
     process.platform === "win32" ? "junction" : "dir",
   );
   assert.equal(git(supervisor, "status", "--porcelain"), "");

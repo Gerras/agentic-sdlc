@@ -52,3 +52,5 @@ Task 8.3 and the real pilot task 1.1 remain open. The one live delivery, indepen
 - Strict OpenSpec validation for both active changes passed.
 - Full Node 24.22.3 node --run check passed formatting, lint, typecheck and all 339 tests (zero failures, cancellations or skips, 529.7 seconds).
 - Working and staged git diff --check passed. Existing Windows CRLF formatter inputs were normalized to the committed LF bytes without tracked changes.
+
+GitHub CI on the initial support commit exposed a POSIX fixture setup error before dispatch. Git did not treat a dependency symlink inside the disposable supervisor as an ignored directory. The fixture now places that link in its disposable parent, using native Node module resolution while retaining the production clean-supervisor check. All seven targeted cases passed again on Node 24.22.3 in 70.3 seconds. The repeated full `node --run check` passed all 339 tests with zero failures, cancellations or skips (356.7 seconds), and strict OpenSpec validation passed both active changes.
