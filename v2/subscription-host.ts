@@ -23,6 +23,7 @@ import {
   subscriptionRoute,
 } from "./subscription-policy.js";
 import { probeResult, waitingCheckpoint } from "./subscription-report.js";
+import { subscriptionProfile } from "./subscription-session.js";
 
 import {
   type ProbeAdmission,
@@ -42,14 +43,6 @@ const Probe = defineDoc<{ runId: string; directory: string; task: TaskId<ProbeRe
   checkpointWhen: () => true,
 });
 
-/** Resolves the dedicated operator-owned profile without adopting model or credential overrides. */
-function profilePath() {
-  if (!process.env.LOCALAPPDATA) {
-    throw new Error("The dedicated Pi subscription profile requires LOCALAPPDATA");
-  }
-  return resolve(process.env.LOCALAPPDATA, "agentic-sdlc", "pi-subscription");
-}
-
 /** Rejects qualification output inside the supervisor or credential directory. */
 function outside(root: string, path: string) {
   const rel = relative(root, path);
@@ -66,7 +59,7 @@ export async function qualifySubscription(
     throw new Error("Expected a subscription qualification UUID");
   }
   const state = resolve(stateDir);
-  const profile = resume ? undefined : profilePath();
+  const profile = resume ? undefined : subscriptionProfile();
   if (profile && (!outside(profile, state) || !outside(realpathSync(process.cwd()), state))) {
     throw new Error(
       "Qualification state directory must be outside the supervisor and subscription profile",

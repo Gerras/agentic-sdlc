@@ -40,7 +40,11 @@ export class UnresolvedInferenceError extends Error {
   }
 }
 
-export const RoleCompletion = { Completed: "completed", Failed: "failed" } as const;
+export const RoleCompletion = {
+  Completed: "completed",
+  Failed: "failed",
+  Paused: "paused",
+} as const;
 
 /** Distinguishes a committed terminal failure from a successfully returned role value. */
 type RoleOutcome<T> =

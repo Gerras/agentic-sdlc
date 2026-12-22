@@ -2,6 +2,7 @@ import { checksPass } from "./assess.js";
 import type { Attempt } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
+import { requirePilotReceipt } from "./pilot-admission.js";
 import { type ReviewDecision, ReviewGate } from "./review.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
@@ -35,6 +36,9 @@ export function verifyReview(
     !review.receipt.toolEvents.some((event) => event.name === "read" && !event.error)
   ) {
     throw new Error("Missing or stale independent Review receipt");
+  }
+  if (admission.pilot) {
+    requirePilotReceipt(review.receipt, admission.pilot);
   }
   const expected = {
     runId: admission.runId,

@@ -20,6 +20,7 @@ export function candidateTools(
   scopes: readonly string[],
   protectedPaths: readonly string[],
   grantWrite?: () => Promise<void>,
+  readScope?: readonly string[],
 ) {
   /** Runs a file operation under Node's permission model; the worker enforces the narrower file grants. */
   function run(operation: Operation, path: string, input?: string) {
@@ -37,6 +38,7 @@ export function candidateTools(
         operation,
         JSON.stringify(scopes),
         JSON.stringify(protectedPaths),
+        JSON.stringify(readScope ?? null),
       ],
       {
         input,
@@ -47,7 +49,11 @@ export function candidateTools(
       },
     );
     if (result.status !== 0 || result.error) {
-      throw new Error(result.stderr?.toString() || "Candidate worker failed");
+      throw new Error(
+        readScope
+          ? "Candidate file operation denied or failed"
+          : result.stderr?.toString() || "Candidate worker failed",
+      );
     }
     return result.stdout;
   }
@@ -65,6 +71,9 @@ export function candidateTools(
       throw new Error("Expected a candidate file path");
     }
     const path = input.path;
+    if (readScope && !readScope.includes(path.replaceAll("\\", "/").replace(/^\.\//u, ""))) {
+      throw new Error("Candidate path is outside the approved pilot file");
+    }
     const absolute = resolve(root, path);
     const candidatePath = relative(root, absolute);
     const unicodeSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/u;

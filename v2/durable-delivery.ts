@@ -13,8 +13,8 @@ import {
   implementationWorkspace,
   prepareImplementation,
 } from "./implementation-state.js";
-import { budgetedRole, RoleCompletion } from "./inference-denial.js";
-import { deliveryInputs } from "./invoke.js";
+import { RoleCompletion } from "./inference-denial.js";
+import { pilotBudgetedRole } from "./pilot-auth.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
 import { type RunState, RunStatus, readRun, reviewed, writeRun } from "./workflow-state.js";
 
@@ -45,10 +45,8 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   phases: {
     plan: async (_task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
-      const planned = await budgetedRole(runtime, context, async () =>
-        planTask(await deliveryInputs(state.admission, runtime, context)),
-      );
-      if (planned.kind === RoleCompletion.Failed) {
+      const planned = await pilotBudgetedRole(state, runtime, context, planTask);
+      if (planned.kind !== RoleCompletion.Completed) {
         return;
       }
       state.plan = planned.value;
@@ -74,17 +72,17 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         return;
       }
       const plan = state.plan.accepted;
-      const implemented = await budgetedRole(
+      const implemented = await pilotBudgetedRole(
+        state,
         runtime,
         context,
-        async () => {
-          const inputs = await deliveryInputs(state.admission, runtime, context);
+        async (inputs) => {
           const root = await implementationWorkspace(state, execution, runtime, context);
           return editCandidate(inputs, root, plan, execution);
         },
         (tx) => failImplementation(tx, runtime.conversationId, execution),
       );
-      if (implemented.kind === RoleCompletion.Failed) {
+      if (implemented.kind !== RoleCompletion.Completed) {
         return;
       }
       await runtime.commit(async (tx) => {
@@ -105,15 +103,10 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       const plan = state.plan.accepted;
       let review: Awaited<ReturnType<typeof reviewCandidate>>;
       if (checksPass(first, preReview)) {
-        const reviewedAttempt = await budgetedRole(runtime, context, async () =>
-          reviewCandidate(
-            await deliveryInputs(state.admission, runtime, context),
-            first,
-            plan,
-            new ReviewGate(),
-          ),
+        const reviewedAttempt = await pilotBudgetedRole(state, runtime, context, (inputs) =>
+          reviewCandidate(inputs, first, plan, new ReviewGate()),
         );
-        if (reviewedAttempt.kind === RoleCompletion.Failed) {
+        if (reviewedAttempt.kind !== RoleCompletion.Completed) {
           return;
         }
         review = reviewedAttempt.value;
@@ -210,15 +203,10 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         ) {
           throw new Error("Persisted Review finding changed");
         }
-        const reviewedAttempt = await budgetedRole(runtime, context, async () =>
-          reviewCandidate(
-            await deliveryInputs(state.admission, runtime, context),
-            repaired,
-            plan,
-            gate,
-          ),
+        const reviewedAttempt = await pilotBudgetedRole(state, runtime, context, (inputs) =>
+          reviewCandidate(inputs, repaired, plan, gate),
         );
-        if (reviewedAttempt.kind === RoleCompletion.Failed) {
+        if (reviewedAttempt.kind !== RoleCompletion.Completed) {
           return;
         }
         const fresh = reviewedAttempt.value;

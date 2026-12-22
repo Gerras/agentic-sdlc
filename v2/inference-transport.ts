@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { BudgetAccess } from "./inference-access.js";
 import type { SendOrigin } from "./inference-budget.js";
+import { type PilotPayload, requirePilotPayload } from "./pilot-prompt.js";
 import { MessageRole, Role } from "./roles.js";
 import { oneShotRequest, submitSubscription } from "./subscription-network.js";
 import {
@@ -84,9 +85,10 @@ export function bindInference(
   role: Role,
   invocationId: string,
   endpoint: string,
+  pilot?: PilotPayload,
 ) {
   const selected = session.model;
-  const subscription = role === Role.SubscriptionProbe;
+  const subscription = role === Role.SubscriptionProbe || pilot !== undefined;
   if (
     !selected ||
     (subscription
@@ -145,7 +147,9 @@ export function bindInference(
         ) {
           throw new Error("Unqualified native inference payload model");
         }
-        if (subscription) {
+        if (pilot) {
+          requirePilotPayload(actual, pilot);
+        } else if (subscription) {
           requireProbePayload(actual);
         }
         return actual;

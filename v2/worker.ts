@@ -29,6 +29,7 @@ function admitted(
   scopes: string[],
   protectedPaths: string[],
   operation: string,
+  readScope: string[] | undefined,
 ) {
   if (!lstatSync(root).isDirectory() || canonical(realpathSync(root)) !== canonical(root)) {
     throw new Error("Candidate root is not a regular directory");
@@ -48,6 +49,9 @@ function admitted(
   }
   const writing = operation !== Operation.Read && operation !== Operation.Access;
   const directory = operation === Operation.Mkdir;
+  if (!writing && readScope && !readScope.some((scope) => name === canonical(scope))) {
+    throw new Error("Path outside approved read scope");
+  }
   if (
     writing &&
     (protectedPaths.some((grant) => within(name, grant)) ||
@@ -88,11 +92,18 @@ function grants(input: string) {
 
 /** Executes one file operation using only the worker's candidate permissions and stdin payload. */
 function main() {
-  const [root, path, operation, scopes, protectedPaths] = process.argv.slice(2);
+  const [root, path, operation, scopes, protectedPaths, readScope] = process.argv.slice(2);
   if (!root || !path || !operation || !scopes || !protectedPaths) {
     throw new Error("Invalid worker request");
   }
-  const target = admitted(root, path, grants(scopes), grants(protectedPaths), operation);
+  const target = admitted(
+    root,
+    path,
+    grants(scopes),
+    grants(protectedPaths),
+    operation,
+    readScope && readScope !== "null" ? grants(readScope) : undefined,
+  );
   switch (operation) {
     case Operation.Read:
       process.stdout.write(readFileSync(target));

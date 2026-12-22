@@ -7,11 +7,13 @@ import {
   requireBinding,
   requirePlan,
 } from "./bindings.js";
-import { digest, seal } from "./candidate.js";
+import { digest, git, seal } from "./candidate.js";
 import type { checkResult } from "./check.js";
 import type { inspectCheck } from "./check-container.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
+import { pilotFile } from "./pilot-admission.js";
+import { pilotChecks } from "./pilot-prompt.js";
 import type { ReviewBinding, ReviewDecision, ReviewResult } from "./review.js";
 import { Role } from "./roles.js";
 import type { WriterExecution } from "./workflow-state.js";
@@ -145,17 +147,20 @@ export async function editCandidate(
       ? {
           reviewedCandidate: repair.previous.candidate,
           review: repair.review,
-          checks: repair.previous.checks,
+          checks: inputs.pilot ? pilotChecks(repair.previous.checks) : repair.previous.checks,
         }
       : {}),
   };
+  const guidance = inputs.pilot
+    ? " Read v2/cli.ts once, use a native edit for a short labeled standalone worked example from the requirement, preserve all existing syntax/options and behavior, and maintain the current Biome format. Use minimal tool calls; report completion briefly."
+    : "";
   const implementation = await invokeRole(
     inputs,
     root,
     role,
     plan.writeScope,
     binding.invocationId,
-    `${instruction} Write only within the approved scope.\n${JSON.stringify(request)}`,
+    `${instruction} Write only within the approved scope.${guidance}\n${JSON.stringify(request)}`,
     execution,
   );
   if (
@@ -166,6 +171,12 @@ export async function editCandidate(
     throw new Error(`Pi ${role} made no successful edit`);
   }
   const candidate = { ...seal(root, inputs.base), binding };
+  if (
+    inputs.pilot &&
+    git(root, "diff", "--cached", "--name-only", "-z", inputs.base) !== `${pilotFile}\0`
+  ) {
+    throw new Error("Subscription pilot candidate exceeds the approved file");
+  }
   if (candidate.digest === initial) {
     throw new Error(`Pi ${role} did not change the candidate`);
   }
