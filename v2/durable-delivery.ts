@@ -5,7 +5,7 @@ import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
 import { planTask } from "./delivery.js";
 import { verifyChecks } from "./durable-check.js";
-import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
+import { DeliveryTaskKind, TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { RepairTask } from "./durable-repair.js";
 import {
   commitImplementation,
@@ -39,7 +39,7 @@ function finished(state: RunState, acceptance: Acceptance | null, reason?: strin
 }
 
 export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
-  name: "sdlc.delivery",
+  name: DeliveryTaskKind,
   version: 1,
   initial: () => ({ phase: "plan" }),
   phases: {

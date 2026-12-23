@@ -11,8 +11,8 @@ import {
 
 export { missingScenario, type ProviderMode };
 
-/** The script remembers only actual provider requests, never the harness's orchestration state. */
-export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) {
+/** Remembers actual provider requests and optionally supplies a synthetic finding observation. */
+export function deliveryScript(mode: ProviderMode, metadata: readonly object[], finding?: string) {
   let plan: unknown;
   let firstReview: Record<string, unknown> | undefined;
   let firstCandidate: unknown;
@@ -220,14 +220,14 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[]) 
         ["repair", "durable-repair", "repair-reject", "stale-review", "wrong-finding"].includes(
           mode,
         );
-      const finding = {
+      const reviewFinding = {
         scenarioId: missingScenario,
         candidateDigest: mode === "wrong-finding" ? "0".repeat(64) : candidate.digest,
-        observation: 'Missing quantity renders as "0" instead of a blank cell.',
+        observation: finding ?? 'Missing quantity renders as "0" instead of a blank cell.',
       };
       let result: Record<string, unknown> = { binding, decision: "approved" };
       if (needsRepair || (repaired && mode === "repair-reject")) {
-        result = { binding, decision: "changes_requested", finding };
+        result = { binding, decision: "changes_requested", finding: reviewFinding };
       } else if (mode === "reject") {
         result = { binding, decision: "changes_requested" };
       } else if (mode === "wrong-digest") {

@@ -13,6 +13,7 @@ import {
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
+import { type RoleActivitySink, type RoleObservation, roleActivityKey } from "./role-activity.js";
 import { dispatch, initializePi, MessageRole, openRole, Role } from "./roles.js";
 
 import { type Admission, grantRepairWrite, type WriterExecution } from "./workflow-state.js";
@@ -35,6 +36,7 @@ export interface DeliveryInputs {
   grantWrite: (root: string, role: Role, execution?: WriterExecution) => Promise<void>;
   endpoint: string;
   pilot?: PilotAdmission;
+  activity?: RoleActivitySink;
 }
 
 /** Opens the admitted SDK profile and attaches the current native task's reservation access. */
@@ -50,8 +52,10 @@ export async function deliveryInputs(
       new Error("Subscription budget exhausted before role dispatch"),
     );
   }
+  const activity = context.value(roleActivityKey);
   return {
     ...admission,
+    ...(activity ? { activity } : {}),
     budget: budgetAccess(runtime, context),
     grantWrite: async (root, role, execution) => {
       runtime.signal.throwIfAborted();
@@ -108,6 +112,9 @@ export async function invokeRole(
   prompt: string,
   execution?: WriterExecution,
 ): Promise<RoleReceipt> {
+  const observation: RoleObservation | undefined = inputs.activity
+    ? { sink: inputs.activity, approvedPaths: new Map() }
+    : undefined;
   const session = await openRole(
     inputs.pi,
     root,
@@ -116,6 +123,7 @@ export async function invokeRole(
     inputs.protectedPaths,
     () => inputs.grantWrite(root, role, execution),
     Boolean(inputs.pilot),
+    observation,
   ).catch((error: unknown) => {
     throw new Error("Pi initialization failed", inputs.pilot ? undefined : { cause: error });
   });
@@ -150,7 +158,7 @@ export async function invokeRole(
     unbind = bindInference(session, inputs.budget, role, id, inputs.endpoint, pilot);
     inputs.budget.signal.throwIfAborted();
     inputs.budget.signal.addEventListener("abort", abort, { once: true });
-    const receipt = await dispatch(session, role, prompt);
+    const receipt = await dispatch(session, role, prompt, observation);
     const assistant = session.messages.at(-1);
     if (
       inputs.pilot &&

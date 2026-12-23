@@ -20,3 +20,5 @@ export const TaskOwner = {
 export const SignalKind = { Value: "value" } as const;
 
 export const DeliveryDocumentKind = "sdlc.delivery";
+export const DeliveryTaskKind = "sdlc.delivery";
+export const RepairTaskKind = "sdlc.repair";

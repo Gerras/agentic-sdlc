@@ -14,6 +14,7 @@ export function resources(
   role: Role,
   preflight: ReturnType<typeof candidateTools>["preflight"],
   pilot = false,
+  approvedPath?: (toolCallId: string, path: string) => void,
 ): ResourceLoader {
   // The SDK's native tool_call hook runs before its tools resolve or queue filesystem paths.
   const path = "<inline:candidate-path-guard>";
@@ -35,8 +36,9 @@ export function resources(
             ) {
               return { block: true, reason: "Invalid candidate tool call" };
             }
+            let path: string;
             try {
-              preflight(event.toolName, event.input);
+              path = preflight(event.toolName, event.input);
             } catch (error) {
               if (pilot) {
                 return {
@@ -48,6 +50,13 @@ export function resources(
                 block: true,
                 reason: error instanceof Error ? error.message : String(error),
               };
+            }
+            if (approvedPath && "toolCallId" in event && typeof event.toolCallId === "string") {
+              try {
+                approvedPath(event.toolCallId, path);
+              } catch {
+                // A display observer cannot revoke a trusted worker grant.
+              }
             }
           },
         ],

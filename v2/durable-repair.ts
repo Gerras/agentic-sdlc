@@ -5,7 +5,7 @@ import { defineTask } from "@earendil-works/pi-durable";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { digest } from "./candidate.js";
 import { repairWorkspace } from "./delivery.js";
-import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import { RepairTaskKind, SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import { preparePilotRole } from "./pilot-auth.js";
@@ -31,7 +31,7 @@ type RepairPhase =
   | { phase: "decision"; pending: PendingDecision };
 
 export const RepairTask = defineTask<null, RepairPhase, null>({
-  name: "sdlc.repair",
+  name: RepairTaskKind,
   version: 1,
   initial: () => ({ phase: "prepare" }),
   phases: {

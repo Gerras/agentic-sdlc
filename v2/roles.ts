@@ -9,6 +9,7 @@ import {
   VERSION,
 } from "@earendil-works/pi-coding-agent";
 import { pilotFile } from "./pilot-admission.js";
+import { ActivityKind, observeRole, type RoleObservation } from "./role-activity.js";
 import { resources } from "./role-resources.js";
 import { subscriptionRoute } from "./subscription-policy.js";
 import { candidateTools } from "./tools.js";
@@ -77,6 +78,7 @@ export async function openRole(
   protectedPaths: readonly string[],
   grantWrite?: () => Promise<void>,
   pilot = false,
+  observation?: RoleObservation,
 ) {
   const { tools, preflight } = candidateTools(
     root,
@@ -85,7 +87,7 @@ export async function openRole(
     grantWrite,
     pilot ? [pilotFile] : undefined,
   );
-  return openTrustedRole(pi, root, role, tools, preflight, pilot);
+  return openTrustedRole(pi, root, role, tools, preflight, pilot, observation);
 }
 
 /** Opens the same isolated SDK session with no candidate tools and a fixed subscription effort. */
@@ -103,6 +105,7 @@ async function openTrustedRole(
   tools: ReturnType<typeof candidateTools>["tools"],
   preflight: ReturnType<typeof candidateTools>["preflight"],
   pilot = false,
+  observation?: RoleObservation,
 ) {
   const { session } = await createAgentSession({
     cwd: root,
@@ -117,7 +120,16 @@ async function openTrustedRole(
       compaction: { enabled: false },
       retry: { enabled: false },
     }),
-    resourceLoader: resources(role, preflight, pilot),
+    resourceLoader: resources(
+      role,
+      preflight,
+      pilot,
+      observation
+        ? (callId, path) => {
+            observation.approvedPaths.set(callId, path);
+          }
+        : undefined,
+    ),
     tools: tools.map((tool) => tool.name),
     customTools: tools,
   });
@@ -136,11 +148,17 @@ async function openTrustedRole(
 }
 
 /** Runs the actual Pi tool loop and observes completed tool events and the final assistant message. */
-export async function dispatch(session: AgentSession, role: Role, prompt: string) {
+export async function dispatch(
+  session: AgentSession,
+  role: Role,
+  prompt: string,
+  observation?: RoleObservation,
+) {
   const paths = new Map<string, string>();
   const toolEvents: { name: string; callId: string; path?: string; error: boolean }[] = [];
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "tool_execution_start") {
+      observeRole(observation, { kind: ActivityKind.ToolStart, role, tool: event.toolName });
       const args: unknown = event.args;
       if (args && typeof args === "object" && "path" in args && typeof args.path === "string") {
         paths.set(event.toolCallId, args.path);
@@ -154,10 +172,26 @@ export async function dispatch(session: AgentSession, role: Role, prompt: string
         ...(path === undefined ? {} : { path }),
         error: event.isError,
       });
+      const approved = event.isError ? undefined : observation?.approvedPaths.get(event.toolCallId);
+      observation?.approvedPaths.delete(event.toolCallId);
+      observeRole(observation, {
+        kind: ActivityKind.ToolEnd,
+        role,
+        tool: event.toolName,
+        error: event.isError,
+        ...(approved === undefined ? {} : { path: approved }),
+      });
     }
   });
   const initialMessages = session.messages.length;
   try {
+    observeRole(observation, {
+      kind: ActivityKind.Role,
+      role,
+      provider: session.model?.provider ?? "",
+      model: session.model?.id ?? "",
+      effort: session.thinkingLevel,
+    });
     await session.prompt(prompt);
     const last = session.messages.at(-1);
     if (last?.role !== MessageRole.Assistant) {
@@ -197,5 +231,6 @@ export async function dispatch(session: AgentSession, role: Role, prompt: string
     };
   } finally {
     unsubscribe();
+    observeRole(observation, { kind: ActivityKind.RoleEnd, role });
   }
 }

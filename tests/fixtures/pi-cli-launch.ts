@@ -80,6 +80,8 @@ export function cliLauncher(
       marker: marker.promise,
       admitted: admitted.promise,
       close: () => child.stdin.write("close\n"),
+      display: () => stderr,
+      disconnectDisplay: () => child.stderr.destroy(),
     };
   };
 }

@@ -159,11 +159,7 @@ async function main() {
         live,
       );
       console.log(
-        JSON.stringify(
-          live ? (await import("./pilot-report.js")).pilotReport(report) : report,
-          null,
-          2,
-        ),
+        JSON.stringify((await import("./cli-report.js")).deliveryOutput(report, live), null, 2),
       );
       if (report.status !== DeliveryStatus.Accepted) {
         process.exitCode = 1;
@@ -188,11 +184,9 @@ async function main() {
         "Pi initialization failed: specify AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL",
       );
     }
-    const { start, DeliveryStatus, StartStatus } = await import("./start.js").catch(
-      (error: unknown) => {
-        throw new Error("Pi initialization failed", { cause: error });
-      },
-    );
+    const { start, DeliveryStatus } = await import("./start.js").catch((error: unknown) => {
+      throw new Error("Pi initialization failed", { cause: error });
+    });
     const report = await start({
       project: values.project ?? process.cwd(),
       specRoot: values["spec-root"] ?? "openspec",
@@ -210,13 +204,7 @@ async function main() {
       subscriptionDelivery: live,
     });
     console.log(
-      JSON.stringify(
-        live && report.status !== StartStatus.Busy
-          ? (await import("./pilot-report.js")).pilotReport(report)
-          : report,
-        null,
-        2,
-      ),
+      JSON.stringify((await import("./cli-report.js")).deliveryOutput(report, live), null, 2),
     );
     if (report.status !== DeliveryStatus.Accepted) {
       process.exitCode = 1;
@@ -241,9 +229,13 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  if (error instanceof Error && error.cause instanceof Error) {
-    console.error(error.cause.message);
+  if (process.stdout.isTTY || process.stderr.isTTY) {
+    console.error((await import("./cli-report.js")).terminalDiagnostic(error));
+  } else {
+    console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof Error && error.cause instanceof Error) {
+      console.error(error.cause.message);
+    }
   }
   process.exitCode = 1;
 }

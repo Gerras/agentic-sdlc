@@ -32,10 +32,11 @@ export async function recoveryProject(
     env?: NodeJS.ProcessEnv;
     closeOnInput?: boolean;
     maximumSubmissions?: number;
+    findingObservation?: string;
   },
 ) {
   const target = fixture(context, mode);
-  const provider = await controlledProvider(mode, undefined, hook);
+  const provider = await controlledProvider(mode, undefined, hook, options?.findingObservation);
   context.after(provider.close);
   writeFileSync(
     join(target.profile, "models.json"),
