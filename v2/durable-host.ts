@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { TaskStatus } from "./durable-contract.js";
@@ -23,6 +23,7 @@ import {
   type ReservedStart,
   requireReservation,
 } from "./run-admission.js";
+import { observeRun, runObserverKey } from "./run-observer.js";
 import { restrictSubscriptionNetwork } from "./subscription-network.js";
 import {
   DecisionKind,
@@ -44,6 +45,7 @@ export async function runDelivery(
   decision?: string,
   closeSignal?: AbortSignal,
   subscriptionDelivery = false,
+  context: Context = BACKGROUND_CONTEXT,
 ) {
   const file = join(directory, databaseFile);
   if (!start && !existsSync(file)) {
@@ -72,7 +74,7 @@ export async function runDelivery(
           }
         },
         onReport: (message) => {
-          if (!subscriptionDelivery) {
+          if (!subscriptionDelivery && !context.value(runObserverKey)?.quietDiagnostics) {
             process.stderr.write(`Durable ${message.kind}: ${String(message.error)}\n`);
           }
         },
@@ -121,14 +123,17 @@ export async function runDelivery(
       if (decision !== undefined) {
         throw new Error("Incompatible or stale operator decision");
       }
-      return await terminalReport(
+      const result = await terminalReport(
         harness,
         state,
         initialBudget,
         originalTask.state.outcome,
         context,
       );
+      await observeRun(harness, root.id, context);
+      return result;
     }
+    await observeRun(harness, root.id, context);
     if (start && !admitted) {
       const blocked = pendingBlocker(state, initialBudget, originalTask.state.checkpoint);
       return report(state, initialBudget, blocked, undefined, undefined, true);

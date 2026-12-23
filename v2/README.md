@@ -93,6 +93,12 @@ The fixed Pi I/O worker has no executable payload or process or network operatio
 
 One CLI owns each run database using the native SQLite connection in exclusive locking mode. Competing writers receive a database-lock error; independent run databases can advance concurrently. The workflow resumes from committed evidence in the selected original run.
 
+## Terminal progress
+
+When stderr is a terminal, Pi TUI displays the current role, admitted model and effort, permitted file activity, committed Plan and candidate checks, review and repair progress, and submission allowance. The display observes the native sessions and Durable documents and task graph of the same run. The CLI owns the display; programmatic start and resume remain headless by default. It leaves the keyboard available for explicit resume, decisions and existing cancellation inputs.
+
+An interactive stdout receives a compact run summary with report and patch references relative to the state directory. Redirected stdout retains the existing machine-readable JSON for its route. Detailed findings and decision capabilities stay in the private report. Tool and check output, prompts and host paths are omitted from the interactive view. A disconnected, blocked or failing display stops receiving progress without changing workflow execution, publication or the inference budget.
+
 ## Terminal acceptance and publication
 
 Accept verifies the current approved Plan and candidate producer, raw observed check results, and the original independent Review response and its exact check snapshot. Correct-first acceptance requires the pre-review approval and every deferred check on that same digest. A repaired candidate requires the accepted finding on A, fresh checks on B and fresh independent approval of B.

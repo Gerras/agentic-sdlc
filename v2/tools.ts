@@ -102,6 +102,7 @@ export function candidateTools(
     // A fixed relative path preserves the root through Pi's argument normalization.
     // Exact read existence has already been confirmed. The granted file tools cannot delete paths.
     input.path = `.${sep}${candidatePath}`;
+    return candidatePath.replaceAll("\\", "/");
   }
 
   /** Reads the actual file from the candidate worker, never from the role's environment. */

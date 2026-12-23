@@ -52,12 +52,13 @@ export async function controlledProvider(
   mode: ProviderMode = "approve",
   probeRoot?: string,
   beforeReply?: ProviderHook,
+  findingObservation?: string,
 ) {
   const requests: string[] = [];
   const arrivals: { method: string | undefined; url: string | undefined; bytes: number }[] = [];
   const sendIds: (string | undefined)[] = [];
   const errors: unknown[] = [];
-  const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : []);
+  const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : [], findingObservation);
   const server = createServer(async (request, response) => {
     const arrival = { method: request.method, url: request.url, bytes: 0 };
     arrivals.push(arrival);

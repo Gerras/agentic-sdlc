@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
+import type { Context } from "@earendil-works/chord/context";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
@@ -128,7 +129,7 @@ async function prepareStart(
 }
 
 /** Claims the same UUID once, then admits or inspects it through the existing native run owner. */
-export async function start(request: StartRequest) {
+export async function start(request: StartRequest, context?: Context) {
   const resolved = await resolveStart(request);
   const reservation = await reserveStart(resolved.stateDir, resolved.identity);
   const directory = join(resolved.stateDir, reservation.runId);
@@ -150,6 +151,7 @@ export async function start(request: StartRequest) {
       undefined,
       request.closeSignal,
       request.subscriptionDelivery,
+      context,
     );
   } catch (error) {
     if (error instanceof RunBusyError) {
@@ -171,6 +173,7 @@ export async function resume(
   decision?: string,
   closeSignal?: AbortSignal,
   subscriptionDelivery = false,
+  context?: Context,
 ) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
     throw new Error("Expected a Pi run UUID");
@@ -181,5 +184,6 @@ export async function resume(
     decision,
     closeSignal,
     subscriptionDelivery,
+    context,
   );
 }

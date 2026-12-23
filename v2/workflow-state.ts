@@ -19,7 +19,7 @@ import type { ReviewDecision, ReviewResult } from "./review.js";
 import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
-export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite"> & {
+export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "activity"> & {
   change: string;
   requestKey: string;
   /** The complete resolved caller-input fingerprint retained in the native start catalog. */
@@ -118,7 +118,7 @@ export const OperatorDecision = defineSignal({
 });
 
 /** Decodes a trusted versioned document written exclusively by this workflow. */
-function stateOf(value: JsonValue | undefined) {
+export function stateOf(value: JsonValue | undefined) {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("admission" in value)) {
     throw new Error("Missing admitted Pi run");
   }
