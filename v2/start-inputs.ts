@@ -1,0 +1,130 @@
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { artifactDigest } from "./bindings.js";
+import { git } from "./candidate.js";
+import { inferenceEndpoint } from "./inference-transport.js";
+import { admitPilot } from "./pilot-admission.js";
+import { resolvePiModel } from "./roles.js";
+import { subscriptionRoute } from "./subscription-policy.js";
+import { subscriptionProfile } from "./subscription-session.js";
+
+/** Inputs explicitly selected by the operator for this single-task delivery. */
+export interface StartRequest {
+  project: string;
+  specRoot: string;
+  change: string;
+  revision: string;
+  requestKey: string;
+  stateDir?: string;
+  profile: string;
+  model: string;
+  awaitRepairApproval?: boolean;
+  maximumSubmissions?: number;
+  closeSignal?: AbortSignal;
+  subscriptionDelivery?: boolean;
+}
+
+const defaultSubmissionLimit = 64;
+
+/** Rejects an evidence directory inside the adopting checkout. */
+export function outside(project: string, path: string) {
+  const rel = relative(project, path);
+  return isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\");
+}
+
+/** Reports initialization errors before any session can dispatch a role. */
+export function initializationFailure(error: unknown): never {
+  throw new Error("Pi initialization failed", { cause: error });
+}
+
+/** Pins the local profile directory without loading credentials or model settings. */
+function canonicalProfile(profile: string) {
+  try {
+    return realpathSync(profile);
+  } catch (error) {
+    return initializationFailure(error);
+  }
+}
+
+/** Resolves canonical inputs and the offline native route before claiming the caller's key. */
+export async function resolveStart(request: StartRequest) {
+  if (request.requestKey.trim().length === 0) {
+    throw new Error("Start requires a nonempty request key");
+  }
+  const project = realpathSync(request.project);
+  const stateDir = resolve(request.stateDir ?? join(tmpdir(), "agentic-sdlc-pi"));
+  if (!outside(project, stateDir)) {
+    throw new Error("The run directory must be outside the project");
+  }
+  const base = git(
+    project,
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${request.revision}^{commit}`,
+  ).trim();
+  const specRoot = relative(project, resolve(project, request.specRoot)).replaceAll("\\", "/");
+  if (!specRoot || outside(project, resolve(project, request.specRoot))) {
+    throw new Error("OpenSpec root must be inside the project");
+  }
+  const pilot = request.subscriptionDelivery
+    ? admitPilot(
+        project,
+        existsSync(stateDir)
+          ? realpathSync(stateDir)
+          : join(realpathSync(dirname(stateDir)), basename(stateDir)),
+        request.revision,
+        subscriptionProfile(),
+        request.change,
+        specRoot,
+        request.maximumSubmissions,
+        request.awaitRepairApproval,
+      )
+    : undefined;
+  mkdirSync(stateDir, { recursive: true });
+  if (!outside(project, realpathSync(stateDir))) {
+    throw new Error("The run directory must be outside the project");
+  }
+  const profile = pilot ? subscriptionProfile() : canonicalProfile(request.profile);
+  const model = pilot ? `${subscriptionRoute.provider}/${subscriptionRoute.model}` : request.model;
+  const local = pilot
+    ? undefined
+    : await resolvePiModel(profile, model).catch(initializationFailure);
+  const endpoint = local ? inferenceEndpoint(local.baseUrl) : subscriptionRoute.endpoint;
+  const modelDigest = artifactDigest(local ?? subscriptionRoute);
+  const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
+  if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
+    throw new Error("Expected a positive maximum submission count");
+  }
+  const identity = {
+    project,
+    specRoot,
+    change: request.change,
+    requestKey: request.requestKey,
+    fingerprint: artifactDigest({
+      project,
+      specRoot,
+      change: request.change,
+      base,
+      profile,
+      model,
+      endpoint,
+      modelDigest,
+      pilot: pilot ?? null,
+      maximumSubmissions,
+      awaitRepairApproval: request.awaitRepairApproval ?? false,
+    }),
+  };
+  return {
+    identity,
+    stateDir: realpathSync(stateDir),
+    base,
+    profile,
+    model,
+    endpoint,
+    modelDigest,
+    pilot,
+    maximumSubmissions,
+  };
+}

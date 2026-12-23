@@ -118,7 +118,7 @@ export async function budgetProject(
     assert.deepEqual(provider.errors, []);
     assert.deepEqual(alternate?.errors ?? [], []);
   });
-  return { target, provider, alternate, start, resume };
+  return { target, provider, alternate, start, resume, launch };
 }
 
 /** Parses the production report and asserts the endpoint send IDs match the durable receipts. */

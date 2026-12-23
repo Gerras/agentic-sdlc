@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { artifactDigest } from "../v2/bindings.js";
-import type { start } from "../v2/start.js";
+import type { report } from "../v2/durable-report.js";
 import { reproducePatch } from "./fixtures/pi-evidence.js";
 import { verifyReviewReplay } from "./fixtures/pi-review-replay.js";
 import { launch } from "./fixtures/pi-start.js";
@@ -20,7 +20,7 @@ function reportOf(stdout: string) {
       "plan" in value,
   );
   // The tests check the observed wire fields below against the actual role and Git evidence.
-  return value as Awaited<ReturnType<typeof start>>;
+  return value as ReturnType<typeof report>;
 }
 
 test("production Pi Plan, A review finding, one Repair and fresh B review verify zero and blank", async (context) => {

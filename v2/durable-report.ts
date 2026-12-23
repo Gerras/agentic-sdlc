@@ -15,15 +15,66 @@ export function exhaustedReason(budget: Awaited<ReturnType<typeof readBudget>>) 
     ? "Unresolved inference send holds the remaining capacity"
     : "Inference submission budget exhausted";
 }
-/** Publishes derived committed patches and the report by safe same-directory replacement. */
+
+/** Detects the held-call ceiling without suppressing native local acceptance or effect recovery. */
+export function heldCeiling(
+  state: RunState,
+  budget: Awaited<ReturnType<typeof readBudget>>,
+  checkpoint: unknown,
+) {
+  const recoveringWriter =
+    state.executions.at(-1)?.status === WriterExecutionStatus.Running ||
+    state.implementations.at(-1)?.status === WriterExecutionStatus.Running;
+  const localAcceptance =
+    checkpoint &&
+    typeof checkpoint === "object" &&
+    "phase" in checkpoint &&
+    checkpoint.phase === "accept-a";
+  return (
+    state.status === RunStatus.Running &&
+    !localAcceptance &&
+    !recoveringWriter &&
+    !state.activeCheck &&
+    budget.remaining === 0 &&
+    budget.held > 0
+  );
+}
+
+/** Projects a stopped or parked native task's budget blocker without scheduling any recovery work. */
+export function pendingBlocker(
+  state: RunState,
+  budget: Awaited<ReturnType<typeof readBudget>>,
+  checkpoint: unknown,
+) {
+  const blocked =
+    heldCeiling(state, budget, checkpoint) ||
+    (budget.remaining === 0 &&
+      (state.pending || state.authPending || state.status === RunStatus.BudgetBlocked));
+  return blocked ? exhaustedReason(budget) : undefined;
+}
+
+/** Applies the same report disposition to committed history and publication. */
+export function reportStatus(state: RunState, blocked?: string, failure?: string) {
+  if (blocked && state.status === RunStatus.Running) {
+    return RunStatus.BudgetBlocked;
+  }
+  if (failure) {
+    return RunStatus.Unverified;
+  }
+  return state.status;
+}
+/** Publishes derived committed patches and the report by safe same-directory replacement.
+ * A retained start may inspect an incomplete Run without scheduling its first phase.
+ */
 export function report(
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
   blocked?: string,
   failure?: string,
   acceptance?: Acceptance,
+  observing = false,
 ) {
-  if (!state.plan && !blocked && !failure && !state.authPending) {
+  if (!state.plan && !blocked && !failure && !state.authPending && !observing) {
     throw new Error("Delivery has no accepted Plan");
   }
   if (state.status === RunStatus.Accepted && !acceptance) {
@@ -31,12 +82,7 @@ export function report(
   }
   const { admission } = state;
   const reportPath = join(admission.directory, "report.json");
-  let status = state.status;
-  if (blocked && status === RunStatus.Running) {
-    status = RunStatus.BudgetBlocked;
-  } else if (failure) {
-    status = RunStatus.Unverified;
-  }
+  const status = reportStatus(state, blocked, failure);
   const output = {
     runId: admission.runId,
     requestKey: admission.requestKey,
@@ -71,11 +117,11 @@ export function report(
     reportPath,
     Buffer.from(JSON.stringify(output, null, 2), "utf8"),
   );
-  return output;
+  return observing ? { ...output, resumeRequired: true } : { ...output, resumeRequired: undefined };
 }
 
-/** Projects the persisted native failure (including a denied Repair child) into the run report. */
-export async function failedReport(
+/** Reads the native failure and child denial without publishing or recovering any effects. */
+async function failedEvidence(
   harness: Harness,
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
@@ -104,15 +150,11 @@ export async function failedReport(
   } else if (unresolvedAtCeiling) {
     blocker = exhaustedReason(budget);
   }
-  if (blocker) {
-    return report(state, budget, blocker, reason);
-  }
-  report(state, budget, undefined, reason);
-  throw new Error(reason);
+  return { blocked: blocker, failure: reason, acceptance: undefined };
 }
 
-/** Publishes only from the committed terminal task result, without any completed effect replay. */
-export async function terminalReport(
+/** Validates the committed terminal outcome and classifies its report using only native reads. */
+export async function terminalEvidence(
   harness: Harness,
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
@@ -120,14 +162,14 @@ export async function terminalReport(
   context: Context,
 ) {
   if (outcome.status !== TaskOutcomeStatus.Completed) {
-    return failedReport(harness, state, budget, outcome, context);
+    return failedEvidence(harness, state, budget, outcome, context);
   }
   if (state.status === RunStatus.Accepted) {
     const expected = committedAcceptanceBinding(state);
     if (!outcome.result || artifactDigest(outcome.result) !== artifactDigest(expected)) {
       throw new Error("Native terminal acceptance binding changed");
     }
-    return report(state, budget, undefined, undefined, outcome.result);
+    return { blocked: undefined, failure: undefined, acceptance: outcome.result };
   }
   if (
     outcome.result !== null ||
@@ -139,5 +181,27 @@ export async function terminalReport(
     state.status === RunStatus.BudgetBlocked && budget.remaining === 0
       ? exhaustedReason(budget)
       : undefined;
-  return report(state, budget, blocked);
+  return { blocked, failure: undefined, acceptance: undefined };
+}
+
+/** Publishes only from the committed terminal task result, without any completed effect replay. */
+export async function terminalReport(
+  harness: Harness,
+  state: RunState,
+  budget: Awaited<ReturnType<typeof readBudget>>,
+  outcome: TaskOutcome<Acceptance | null>,
+  context: Context,
+) {
+  const { blocked, failure, acceptance } = await terminalEvidence(
+    harness,
+    state,
+    budget,
+    outcome,
+    context,
+  );
+  const result = report(state, budget, blocked, failure, acceptance);
+  if (failure && !blocked) {
+    throw new Error(failure);
+  }
+  return result;
 }

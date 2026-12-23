@@ -38,6 +38,7 @@ export function pilotReport(value: ReturnType<typeof report>) {
     change: value.change,
     task: value.task,
     status: value.status,
+    ...(value.resumeRequired ? { resumeRequired: true } : {}),
     base: value.base,
     requirementsDigest: value.requirementsDigest,
     pilot: value.pilot,
@@ -110,6 +111,13 @@ export function pilotReport(value: ReturnType<typeof report>) {
 }
 
 const safeDiagnostics = new Set([
+  "Conflicting start request key",
+  "Stored run does not match reserved start",
+  "Reserved run store identity changed",
+  "Reserved run store is missing",
+  "Missing reserved run identity",
+  "Missing start catalog",
+  "Missing reserved start",
   "Subscription delivery requires explicit project, commit, state directory and budget",
   "Subscription resume cannot override admitted inputs",
   "Subscription delivery requires the clean external built supervisor",

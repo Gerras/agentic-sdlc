@@ -1,85 +1,42 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
-import { requirementsIdentity } from "./bindings.js";
+import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
-import { runDelivery } from "./durable-host.js";
+import { databaseFile, RunBusyError, runDelivery } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
-import { admitPilot, requirePilotTask } from "./pilot-admission.js";
+import { requirePilotTask } from "./pilot-admission.js";
 import { initializePi } from "./roles.js";
-import { subscriptionRoute } from "./subscription-policy.js";
-import { subscriptionProfile } from "./subscription-session.js";
+import { reserveStart } from "./start-catalog.js";
+import { initializationFailure, resolveStart, type StartRequest } from "./start-inputs.js";
 
-/** Inputs explicitly selected by the operator for this single-task delivery. */
-export interface StartRequest {
-  project: string;
-  specRoot: string;
-  change: string;
-  revision: string;
-  requestKey: string;
-  stateDir?: string;
-  profile: string;
-  model: string;
-  awaitRepairApproval?: boolean;
-  maximumSubmissions?: number;
-  closeSignal?: AbortSignal;
-  subscriptionDelivery?: boolean;
-}
-
-const defaultSubmissionLimit = 64;
-
+export type { StartRequest } from "./start-inputs.js";
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
+export const StartStatus = { Busy: "busy" } as const;
 
-/** Rejects an evidence directory inside the adopting checkout. */
-function outside(project: string, path: string) {
-  const rel = relative(project, path);
-  return isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\");
-}
-
-/** Reports initialization errors before any session can dispatch a role. */
-function initializationFailure(error: unknown): never {
-  throw new Error("Pi initialization failed", { cause: error });
-}
-
-/** Delivers one admitted task through native Pi, an independent check and digest-bound review. */
-export async function start(request: StartRequest) {
-  const runId = randomUUID();
-  const project = realpathSync(request.project);
-  const stateDir = resolve(request.stateDir ?? join(tmpdir(), "agentic-sdlc-pi"));
-  if (!outside(project, stateDir)) {
-    throw new Error("The run directory must be outside the project");
-  }
-  const pilot = request.subscriptionDelivery
-    ? admitPilot(
-        project,
-        existsSync(stateDir)
-          ? realpathSync(stateDir)
-          : join(realpathSync(dirname(stateDir)), basename(stateDir)),
-        request.revision,
-        subscriptionProfile(),
-        request.change,
-        request.specRoot,
-        request.maximumSubmissions,
-        request.awaitRepairApproval,
-      )
-    : undefined;
-  mkdirSync(stateDir, { recursive: true });
-  if (!outside(project, realpathSync(stateDir))) {
-    throw new Error("The run directory must be outside the project");
-  }
-  const directory = join(realpathSync(stateDir), runId);
-  mkdirSync(directory);
-  const destination = join(directory, "candidate");
-  const base = checkout(project, destination, request.revision);
+/** Materializes an immutable admitted candidate only while the reserved run owns its store. */
+async function prepareStart(
+  request: StartRequest,
+  resolved: Awaited<ReturnType<typeof resolveStart>>,
+  directory: string,
+  runId: string,
+) {
+  const { identity, base, profile, model, endpoint, modelDigest, pilot, maximumSubmissions } =
+    resolved;
+  const { project, specRoot } = identity;
+  const initial = join(directory, "candidate");
+  const destination = existsSync(initial)
+    ? join(directory, `candidate-admission-${randomUUID()}`)
+    : initial;
+  checkout(project, destination, base);
   const root = realpathSync(destination);
   const original = digest(root);
   const intake = await startIntake({
     project: root,
-    specRoot: request.specRoot,
+    specRoot,
     change: request.change,
   });
   if (intake.status !== IntakeStatus.Ready) {
@@ -127,15 +84,14 @@ export async function start(request: StartRequest) {
     }
     requirePilotTask(task, checks, base, root, pilot);
   }
-  const endpoint = pilot
-    ? subscriptionRoute.endpoint
-    : inferenceEndpoint(
-        (await initializePi(request.profile, request.model).catch(initializationFailure)).model
-          .baseUrl,
-      );
-  const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
-  if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
-    throw new Error("Expected a positive maximum submission count");
+  if (!pilot) {
+    const pi = await initializePi(profile, model).catch(initializationFailure);
+    if (
+      artifactDigest(pi.model) !== modelDigest ||
+      inferenceEndpoint(pi.model.baseUrl) !== endpoint
+    ) {
+      throw new Error("Admitted qualification model route changed");
+    }
   }
   const requirementsDigest = requirementsIdentity({
     change: request.change,
@@ -145,34 +101,67 @@ export async function start(request: StartRequest) {
     artifacts,
     checks,
   });
-  return runDelivery(
+  return {
+    runId,
+    requestKey: request.requestKey,
+    startFingerprint: identity.fingerprint,
+    storeIdentity: randomUUID(),
+    change: request.change,
     directory,
-    {
-      runId,
-      requestKey: request.requestKey,
-      change: request.change,
+    project,
+    root,
+    base,
+    original,
+    task,
+    requirements,
+    artifacts,
+    requirementsDigest,
+    checks,
+    protectedPaths,
+    profile,
+    model,
+    endpoint,
+    ...(pilot ? { pilot } : {}),
+    maximumSubmissions,
+    awaitRepairApproval: request.awaitRepairApproval ?? false,
+  };
+}
+
+/** Claims the same UUID once, then admits or inspects it through the existing native run owner. */
+export async function start(request: StartRequest) {
+  const resolved = await resolveStart(request);
+  const reservation = await reserveStart(resolved.stateDir, resolved.identity);
+  const directory = join(resolved.stateDir, reservation.runId);
+  if (reservation.storeIdentity && !existsSync(join(directory, databaseFile))) {
+    throw new Error("Reserved run store is missing");
+  }
+  mkdirSync(directory, { recursive: true });
+  if (realpathSync(directory) !== directory) {
+    throw new Error("Reserved run directory is not canonical");
+  }
+  try {
+    return await runDelivery(
       directory,
-      project,
-      root,
-      base,
-      original,
-      task,
-      requirements,
-      artifacts,
-      requirementsDigest,
-      checks,
-      protectedPaths,
-      profile: pilot ? subscriptionProfile() : request.profile,
-      model: pilot ? `${subscriptionRoute.provider}/${subscriptionRoute.model}` : request.model,
-      endpoint,
-      ...(pilot ? { pilot } : {}),
-      maximumSubmissions,
-      awaitRepairApproval: request.awaitRepairApproval ?? false,
-    },
-    undefined,
-    request.closeSignal,
-    request.subscriptionDelivery,
-  );
+      {
+        reservation,
+        directory,
+        prepare: () => prepareStart(request, resolved, directory, reservation.runId),
+      },
+      undefined,
+      request.closeSignal,
+      request.subscriptionDelivery,
+    );
+  } catch (error) {
+    if (error instanceof RunBusyError) {
+      return {
+        runId: reservation.runId,
+        status: StartStatus.Busy,
+        change: request.change,
+        resumeRequired: true,
+      };
+    }
+    throw error;
+  }
 }
 
 /** Reopens the selected run by its UUID; a scoped decision can release a parked Repair. */

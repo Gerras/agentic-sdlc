@@ -7,8 +7,9 @@ import { reportOf } from "./fixtures/pi-recovery.js";
 
 test("subscription delivery disabled at Plan pauses the original native task until explicit reauthentication", async (context) => {
   const run = await pilotFixture(context);
+  const args = [...run.args, "--request-key", "auth-wait"];
   run.credentials("absent");
-  const blocked = await run.start().done;
+  const blocked = await run.launch(args).done;
   assert.equal(blocked.code, 1, blocked.stderr + blocked.stdout);
   const report = reportPilot(blocked.stdout);
   assert.equal(report.status, "waiting");
@@ -19,6 +20,27 @@ test("subscription delivery disabled at Plan pauses the original native task unt
   assert.equal(report.budget.remaining, 14);
   assert.equal(run.arrivals.length, 0);
   assert.ok(!("token" in (report.authPending ?? {})));
+  const original = readFileSync(join(run.state, report.runId, "report.json"));
+  run.credentials("expired");
+  const retained = reportPilot((await run.launch(args).done).stdout);
+  assert.deepEqual(retained.authPending, report.authPending);
+  assert.deepEqual(retained.budget, report.budget);
+  assert.equal(retained.resumeRequired, true);
+  assert.equal(run.arrivals.length, 0);
+  assert.deepEqual(readFileSync(join(run.state, report.runId, "report.json")), original);
+  const history = await run.launch([
+    "--history",
+    "--subscription-delivery",
+    "--project",
+    run.project,
+    "--change",
+    "add-resume-help-example",
+  ]).done;
+  assert.equal(history.code, 0, history.stderr);
+  assert.ok(!history.stdout.includes(run.state) && !history.stdout.includes("token"));
+  assert.equal(JSON.parse(history.stdout).latest, report.runId);
+  assert.equal(run.arrivals.length, 0);
+  run.credentials("absent");
   const again = await run.resume(report.runId).done;
   assert.equal(again.code, 1, again.stderr);
   assert.deepEqual(reportPilot(again.stdout), report);
@@ -77,6 +99,8 @@ for (const stop of [
 test("Repair authentication waits before the effect memo and cannot consume the original approval again", async (context) => {
   const run = await pilotFixture(context, true, 7);
   const first = await run.start().done;
+  assert.equal(first.code, 1, first.stderr + first.stdout);
+  assert.ok(first.stdout, first.stderr);
   const parked = reportPilot(first.stdout);
   assert.equal(parked.pending?.kind, "approve-repair");
   const path = join(run.state, parked.runId, "report.json");
