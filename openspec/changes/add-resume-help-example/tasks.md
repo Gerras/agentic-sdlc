@@ -2,7 +2,9 @@
 
 ## 1. CLI help
 
-- [ ] 1.1 Add the worked resume example to CLI help in v2/cli.ts. Pass the named resume-help check.
+- [x] 1.1 Add the worked resume example to CLI help in v2/cli.ts. Pass the named resume-help check.
+
+  The developer approved [PR #56](https://github.com/Gerras/agentic-sdlc/pull/56). The [integration check](../build-local-sdlc-harness/verification-8.3.md#integration) confirmed the exported patch and the built help output on `main`.
 
 ```harness-tasks
 {

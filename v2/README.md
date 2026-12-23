@@ -57,14 +57,16 @@ Profile model overrides and API-key credentials are refused or ignored by the su
 
 ## Supervised subscription delivery
 
-The explicit `--subscription-delivery` activation is limited to the first approved `add-resume-help-example` pilot. Use a clean, independently built external supervisor at the same pinned Git revision as a separate disposable adopter. The supervisor checks the approved OpenSpec artifact and scenario blobs, the exact one-task file grant, its own compiled build and dependency lock, and requires a finite maximum of at most 14 submissions and explicit approval before Repair.
+The [first supervised pilot](../openspec/changes/build-local-sdlc-harness/verification-8.3.md) is complete. The commands below document its pinned setup. The supervisor checks the original, unchecked task and other approved OpenSpec files by Git blob ID. Closing the task deliberately changes that input. A new live run requires separate developer approval.
+
+The `--subscription-delivery` pilot used a clean, independently built external supervisor and a separate disposable adopter at the same pinned revision. The supervisor checked the exact one-task file grant, its own compiled build and dependency lock. It enforced a maximum of 14 submissions and required explicit approval before Repair.
 
 ```sh
 node --run start -- --subscription-delivery --project /path/to/disposable-adopter --change add-resume-help-example --revision <pinned-commit> --state-dir /path/to/private-run-state --max-submissions 14 --await-repair-approval
 node --run start -- --subscription-delivery --resume <run-uuid> --state-dir /path/to/private-run-state
 ```
 
-Use this live activation only for the authorized supervised run. Active resume requires the same pinned supervisor build and admitted route. An ordinary delivery resume cannot activate the subscription route. Every live role uses the fixed native OAuth model/effort, explicit relative file scope, fresh Pi session and native budget. The public CLI returns a redacted projection of the private native report: original digests, role and check identities, usage, and any pending decision metadata. The actual decision token and exact raw evidence stay in the private run directory; inspect that local evidence before delivering a scoped approval. If subscription initialization blocks a role, its native phase sleeps on a separate authentication checkpoint. Restore the dedicated profile and explicitly resume the same UUID without a repair decision. The exported patch remains a separate artifact for developer review.
+Active resume requires the same pinned supervisor build and admitted route. An ordinary delivery resume cannot activate the subscription route. Every live role uses the fixed native OAuth model and effort, explicit relative file scope, a fresh Pi session and the run budget. The public CLI shows the original digests, role and check identities, usage and pending decision metadata. The decision token and raw evidence stay in the private run directory. Inspect that evidence before delivering a scoped approval. If subscription initialization blocks a role, its native phase sleeps on a separate authentication checkpoint. Restore the dedicated profile and explicitly resume the same UUID without a repair decision. The exported patch remains a separate artifact for developer review.
 
 ## Resume a run
 
