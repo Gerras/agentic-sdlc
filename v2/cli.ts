@@ -34,6 +34,10 @@ async function main() {
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
+    console.log("\nResume example:");
+    console.log(
+      "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state",
+    );
     return;
   }
   const controller = new AbortController();
