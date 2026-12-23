@@ -89,7 +89,7 @@ test("explicit subscription pilot delivers one mapped synthetic file through rea
 });
 
 test("subscription repair needs private current approval and the admitted supervisor and route", async (context) => {
-  const run = await pilotFixture(context, true);
+  const run = await pilotFixture(context, true, undefined, true);
   const first = await run.start().done;
   assert.equal(first.code, 1, first.stderr + first.stdout);
   const parked = reportPilot(first.stdout);
@@ -102,6 +102,17 @@ test("subscription repair needs private current approval and the admitted superv
   const token = privateReport.pending?.token;
   assert.ok(token);
   assert.ok(!first.stdout.includes(token));
+  assert.ok(!first.stderr.includes(token));
+  assert.match(first.stderr, /Provisional implementer tool edit: completed v2\/cli\.ts/u);
+  assert.match(first.stderr, /Provisional implementer tool write: denied or failed/u);
+  assert.match(first.stderr, /Provisional reviewer tool read: completed v2\/cli\.ts/u);
+  assert.match(first.stderr, /Review finding: Approve one pending repair/u);
+  assert.match(first.stderr, /Repair approval pending/u);
+  assert.doesNotMatch(
+    first.stderr,
+    /v2\/unknown\.ts|repair-approval-help\.test\.mjs|synthetic-refresh|Remove the synthetic review marker/u,
+  );
+  assert.ok(!first.stderr.includes(run.project) && !first.stderr.includes(run.supervisor));
   assert.equal(run.arrivals.length, 7);
   const ordinary = await run.launch(["--resume", parked.runId, "--decision", token]).done;
   assert.equal(ordinary.code, 1);
@@ -150,6 +161,9 @@ test("subscription repair needs private current approval and the admitted superv
   assert.equal(report.budget.settled, 12);
   assert.equal(run.arrivals.length, 12);
   assert.equal(report.budget.remaining, 2);
+  assert.match(repaired.stderr, /Review B: approved/u);
+  assert.match(repaired.stderr, /accepted, awaiting developer review/u);
+  assert.ok(!repaired.stderr.includes(token));
   const replay = await run.resume(parked.runId).done;
   assert.deepEqual(reportPilot(replay.stdout), report);
   assert.equal(run.arrivals.length, 12);
@@ -158,10 +172,10 @@ test("subscription repair needs private current approval and the admitted superv
 test("swapped pilot base and extra task cannot dispatch a subscription role", async (context) => {
   const run = await pilotFixture(context);
   writeFileSync(
-    join(run.project, "openspec", "changes", "add-resume-help-example", "tasks.md"),
+    join(run.project, "openspec", "changes", "add-repair-approval-help", "tasks.md"),
     "- [ ] 2.1 unapproved task\n",
   );
-  git(run.project, "add", "openspec/changes/add-resume-help-example/tasks.md");
+  git(run.project, "add", "openspec/changes/add-repair-approval-help/tasks.md");
   git(
     run.project,
     "-c",
@@ -179,10 +193,10 @@ test("swapped pilot base and extra task cannot dispatch a subscription role", as
   assert.match(result.stderr, /Subscription delivery requires the approved pilot/u);
   assert.equal(run.arrivals.length, 0);
   writeFileSync(
-    join(run.supervisor, "openspec", "changes", "add-resume-help-example", "tasks.md"),
+    join(run.supervisor, "openspec", "changes", "add-repair-approval-help", "tasks.md"),
     "- [ ] 2.1 unapproved task\n",
   );
-  git(run.supervisor, "add", "openspec/changes/add-resume-help-example/tasks.md");
+  git(run.supervisor, "add", "openspec/changes/add-repair-approval-help/tasks.md");
   git(
     run.supervisor,
     "-c",

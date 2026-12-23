@@ -1,8 +1,13 @@
 {
-  "checks": ["resume-help"],
+  "checks": ["resume-help", "repair-approval-help"],
   "checkProfiles": {
     "resume-help": {
       "file": "openspec/changes/add-resume-help-example/resume-help.test.mjs",
+      "tests": 1,
+      "phase": "pre-review"
+    },
+    "repair-approval-help": {
+      "file": "openspec/changes/add-repair-approval-help/repair-approval-help.test.mjs",
       "tests": 1,
       "phase": "pre-review"
     }

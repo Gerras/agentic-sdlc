@@ -34,7 +34,7 @@ test("subscription delivery disabled at Plan pauses the original native task unt
     "--project",
     run.project,
     "--change",
-    "add-resume-help-example",
+    "add-repair-approval-help",
   ]).done;
   assert.equal(history.code, 0, history.stderr);
   assert.ok(!history.stdout.includes(run.state) && !history.stdout.includes("token"));
