@@ -18,6 +18,14 @@ Set `AGENTIC_SDLC_PI_PROFILE` to an operator-controlled Pi profile directory con
 node --run start -- --project /path/to/project --change approved-change --revision HEAD --state-dir /path/to/run-state
 ```
 
+Use a retained caller-generated `--request-key` when retrying a start whose reply may have been lost. The state directory's native Durable `starts.sqlite` catalog reserves one UUID, request fingerprint and original start position. Conflicting inputs under the same key are refused. A fresh intentional start uses a fresh key. If the run is already admitted, start replay inspects its committed state or returns its original terminal report. It never resumes the native task, refreshes authentication or delivers an operator decision. A busy result identifies the existing UUID. Use the explicit `--resume` command to continue admitted work.
+
+```sh
+node --run start -- --history --project /path/to/project --change approved-change --state-dir /path/to/run-state
+```
+
+History lists the selected change in its original start order and identifies the latest UUID and report link relative to the state directory. It reads committed task outcomes and budget state when the per-run store is available. Report files are derived; inspecting history does not recreate them or infer from their contents. A reserved entry may not yet have a native dispatch intent, an attached missing store is reported as missing, and an occupied owner is reported as busy. The shared catalog is held only while reserving or reading identity; each separate workflow store retains exclusive ownership of its native tasks, checks and inference evidence.
+
 Starting the approved change authorizes its single outstanding task. The selected commit must contain its stock OpenSpec planning artifacts, `harness-tasks` mapping, satisfied dependencies, write scope and distinct named checks in `openspec/harness.json`. Each mapped check needs a committed test file and expected test count. The supported check phases are `pre-review` (the default) and `acceptance`. At least one check must be pre-review.
 
 ```json

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
@@ -25,13 +26,8 @@ export const Role = {
 /** Identifies the Pi session role recorded in a delivery receipt. */
 export type Role = (typeof Role)[keyof typeof Role];
 
-/** Initializes the selected local qualification provider before any session receives a prompt. */
-export async function initializePi(profile: string, selection: string) {
-  const modelRuntime = await ModelRuntime.create({
-    authPath: join(profile, "auth.json"),
-    modelsPath: join(profile, "models.json"),
-    allowModelNetwork: false,
-  });
+/** Resolves the allowed local model using the native catalog without contacting a provider. */
+function localModel(modelRuntime: ModelRuntime, selection: string) {
   const [provider, modelId, ...rest] = selection.split("/");
   const model =
     provider && modelId && rest.length === 0 ? modelRuntime.getModel(provider, modelId) : undefined;
@@ -39,9 +35,34 @@ export async function initializePi(profile: string, selection: string) {
     model?.api !== "openai-completions" ||
     model.provider !== provider ||
     model.id !== modelId ||
-    !/^http:\/\/127\.0\.0\.1:\d+\//u.test(model.baseUrl) ||
-    !(await modelRuntime.getAuth(model))
+    !/^http:\/\/127\.0\.0\.1:\d+\//u.test(model.baseUrl)
   ) {
+    throw new Error("Pi initialization requires an available loopback qualification model");
+  }
+  return model;
+}
+
+/** Resolves the trusted local route for start identity without loading or refreshing credentials. */
+export async function resolvePiModel(profile: string, selection: string) {
+  const modelRuntime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: new InMemoryModelsStore(),
+    modelsPath: join(profile, "models.json"),
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+  });
+  return localModel(modelRuntime, selection);
+}
+
+/** Initializes the selected local qualification provider before any session receives a prompt. */
+export async function initializePi(profile: string, selection: string) {
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(profile, "auth.json"),
+    modelsPath: join(profile, "models.json"),
+    allowModelNetwork: false,
+  });
+  const model = localModel(modelRuntime, selection);
+  if (!(await modelRuntime.getAuth(model))) {
     throw new Error("Pi initialization requires an available loopback qualification model");
   }
   return { modelRuntime, model, profile };

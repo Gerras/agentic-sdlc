@@ -3,6 +3,11 @@ import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlit
 
 const writerBusyTimeoutMs = 150;
 
+/** Recognizes the native SQLite contention error without masking other storage faults. */
+export function sqliteBusy(error: unknown) {
+  return error instanceof Error && "errcode" in error && error.errcode === 5;
+}
+
 /** Takes SQLite exclusive ownership on the very connection used by Pi until storage closes. */
 export async function openRunStorage(path: string) {
   const database = await openNodeSqliteDatabase(path, { busyTimeoutMs: writerBusyTimeoutMs });

@@ -22,6 +22,10 @@ import type { SubscriptionBlock } from "./subscription-session.js";
 export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite"> & {
   change: string;
   requestKey: string;
+  /** The complete resolved caller-input fingerprint retained in the native start catalog. */
+  startFingerprint: string;
+  /** Binds the authoritative per-run commit to its original shared reservation. */
+  storeIdentity: string;
   profile: string;
   model: string;
   awaitRepairApproval: boolean;

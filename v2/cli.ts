@@ -29,11 +29,15 @@ async function main() {
       "request-key": { type: "string" },
       workflow: { type: "string" },
       help: { type: "boolean", short: "h" },
+      history: { type: "boolean" },
     },
   });
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
+    console.log(
+      "agentic-sdlc --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
+    );
     console.log("\nResume example:");
     console.log(
       "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state",
@@ -51,6 +55,39 @@ async function main() {
     }
   });
   try {
+    if (values.history) {
+      if (
+        !values["state-dir"] ||
+        !values.change ||
+        values.resume ||
+        values["qualify-subscription"] ||
+        values.decision ||
+        values["request-key"] ||
+        values.revision ||
+        values.workflow ||
+        values["await-repair-approval"] ||
+        values["max-submissions"] !== undefined ||
+        values["close-on-input"]
+      ) {
+        throw new Error(
+          "History requires --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
+        );
+      }
+      const { history } = await import("./run-history.js");
+      console.log(
+        JSON.stringify(
+          await history(
+            values["state-dir"],
+            values.project ?? process.cwd(),
+            values["spec-root"] ?? "openspec",
+            values.change,
+          ),
+          null,
+          2,
+        ),
+      );
+      return;
+    }
     if (values["qualify-subscription"]) {
       if (
         !values["state-dir"] ||
@@ -151,9 +188,11 @@ async function main() {
         "Pi initialization failed: specify AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL",
       );
     }
-    const { start, DeliveryStatus } = await import("./start.js").catch((error: unknown) => {
-      throw new Error("Pi initialization failed", { cause: error });
-    });
+    const { start, DeliveryStatus, StartStatus } = await import("./start.js").catch(
+      (error: unknown) => {
+        throw new Error("Pi initialization failed", { cause: error });
+      },
+    );
     const report = await start({
       project: values.project ?? process.cwd(),
       specRoot: values["spec-root"] ?? "openspec",
@@ -172,7 +211,9 @@ async function main() {
     });
     console.log(
       JSON.stringify(
-        live ? (await import("./pilot-report.js")).pilotReport(report) : report,
+        live && report.status !== StartStatus.Busy
+          ? (await import("./pilot-report.js")).pilotReport(report)
+          : report,
         null,
         2,
       ),

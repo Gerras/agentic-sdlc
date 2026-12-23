@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { start } from "../../v2/start.js";
+import type { report } from "../../v2/durable-report.js";
 import { cliLauncher } from "./pi-cli-launch.js";
 import { change, fixture } from "./pi-project.js";
 import { controlledProvider } from "./pi-provider.js";
@@ -13,7 +13,7 @@ const cliTimeoutMs = 120_000;
 const eventTimeoutMs = 90_000;
 
 /** The production CLI wire report, validated at the specific assertions that consume it. */
-export type Report = Awaited<ReturnType<typeof start>>;
+export type Report = ReturnType<typeof report>;
 
 /** Decodes a report emitted by the actual CLI. */
 export function reportOf(stdout: string): Report {
@@ -89,7 +89,7 @@ export async function recoveryProject(
   context.after(() => {
     assert.deepEqual(provider.errors, []);
   });
-  return { target, provider, startRun, resume };
+  return { target, provider, startRun, resume, launch };
 }
 
 /** Bounds waits for externally observable process and provider events. */
