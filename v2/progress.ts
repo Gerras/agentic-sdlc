@@ -13,6 +13,8 @@ import {
   stageProgress,
 } from "./progress-view.js";
 import { type RoleActivity, roleActivityKey } from "./role-activity.js";
+import { runObserverKey } from "./run-observer.js";
+import type { start } from "./start.js";
 import { Run, RunStatus, stateOf } from "./workflow-state.js";
 
 const minimumWidth = 24;
@@ -140,12 +142,10 @@ function shellProgress(output: NodeJS.WriteStream) {
 }
 
 /** A transient view over native state and sessions, scoped to a single CLI invocation. */
-export type ProgressDisplay = ReturnType<typeof shellProgress>;
+type ProgressDisplay = ReturnType<typeof shellProgress>;
 
 /** Enables native rendering only for terminal stderr and leaves redirected machine output separate. */
-export async function withProgress(
-  action: (context: Context, display?: ProgressDisplay) => Promise<ReturnType<typeof report>>,
-) {
+export async function withProgress(action: (context: Context) => ReturnType<typeof start>) {
   let display: ProgressDisplay | undefined;
   try {
     if (process.stderr.isTTY) {
@@ -154,13 +154,22 @@ export async function withProgress(
   } catch {
     // Terminal initialization is optional.
   }
-  const context = display
+  let context = display
     ? withContextValue(roleActivityKey, display.activity, BACKGROUND_CONTEXT)
     : BACKGROUND_CONTEXT;
+  if (display || process.stdout.isTTY || process.stderr.isTTY) {
+    context = withContextValue(
+      runObserverKey,
+      { quietDiagnostics: true, ...(display ? { watch: display.watch } : {}) },
+      context,
+    );
+  }
   try {
-    const result = await action(context, display);
+    const result = await action(context);
     try {
-      display?.finish(result);
+      if ("budget" in result) {
+        display?.finish(result);
+      }
     } catch {
       /* A final presentation cannot change the report. */
     }

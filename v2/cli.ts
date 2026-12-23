@@ -150,20 +150,14 @@ async function main() {
           "Resume requires --resume <run UUID> --state-dir <dir> [--decision <token>]",
         );
       }
-      const { resume, DeliveryStatus } = await import("./start.js");
-      const report = await resume(
-        values["state-dir"],
-        values.resume,
-        values.decision,
-        controller.signal,
+      const { resume } = await import("./start.js");
+      const { deliveryCommand } = await import("./cli-report.js");
+      const stateDir = values["state-dir"];
+      const runId = values.resume;
+      await deliveryCommand(
+        (context) => resume(stateDir, runId, values.decision, controller.signal, live, context),
         live,
       );
-      console.log(
-        JSON.stringify((await import("./cli-report.js")).deliveryOutput(report, live), null, 2),
-      );
-      if (report.status !== DeliveryStatus.Accepted) {
-        process.exitCode = 1;
-      }
       return;
     }
     if (
@@ -184,10 +178,10 @@ async function main() {
         "Pi initialization failed: specify AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL",
       );
     }
-    const { start, DeliveryStatus } = await import("./start.js").catch((error: unknown) => {
+    const { start } = await import("./start.js").catch((error: unknown) => {
       throw new Error("Pi initialization failed", { cause: error });
     });
-    const report = await start({
+    const request = {
       project: values.project ?? process.cwd(),
       specRoot: values["spec-root"] ?? "openspec",
       revision: values.revision ?? "HEAD",
@@ -202,13 +196,9 @@ async function main() {
         : { maximumSubmissions: Number(values["max-submissions"]) }),
       closeSignal: controller.signal,
       subscriptionDelivery: live,
-    });
-    console.log(
-      JSON.stringify((await import("./cli-report.js")).deliveryOutput(report, live), null, 2),
-    );
-    if (report.status !== DeliveryStatus.Accepted) {
-      process.exitCode = 1;
-    }
+    };
+    const { deliveryCommand } = await import("./cli-report.js");
+    await deliveryCommand((context) => start(request, context), live);
   } catch (error) {
     if (values["subscription-delivery"]) {
       const { safePilotDiagnostic } = await import("./pilot-report.js");

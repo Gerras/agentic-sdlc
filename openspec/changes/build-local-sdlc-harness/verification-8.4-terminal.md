@@ -17,3 +17,11 @@ The terminal is read-only. It does not capture keyboard input, create an executi
 
 
 Verification on Node 24.22.3 and Bun 1.4.5: frozen bun ci, node --run check (353 tests, 353 passed, zero failures or skips, 449.4 seconds for tests), strict OpenSpec validation and git diff --check passed. All seven new terminal tests passed in the full run; the actual closed stderr pipe emitted EPIPE.
+
+## CLI boundary correction
+
+Independent review reproduced the renderer being initialized by direct programmatic start in a real PTY. The CLI now owns terminal selection, projection, cleanup and final output. Programmatic start and resume default to the native background context; the optional observer reaches the authenticated run through a transient Chord context key. The regression uses the actual SDK, Docker and fresh caller process with terminal flags, and rejects imports of the renderer modules. It accepted and reopened with six total requests and no progress output. A separate independent real Windows PTY repeated the programmatic headless path and the six-plus-four CLI repair path successfully.
+
+The first post-correction full run had 352 passes and two failures. Both were existing tests: the controlled subscription Repair auth resume returned a redacted exit 1, and a controlled delivery explicitly reported that Docker could not create the isolated check. The auth case passed on immediate isolated rerun; its original cause remains undetermined. All eight terminal cases passed in that full run. The final full run was repeated with lower processor parallelism.
+
+Final Node 24.22.3 node --run check passed 354/354 (zero failures or skips, 642.5 seconds for tests) with four logical processors. Both previously failing cases and all eight new terminal cases passed.

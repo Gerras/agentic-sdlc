@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import { git } from "../v2/candidate.js";
 import { docker, qualifyCheck, startedContainer } from "./fixtures/pi-check-process.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
@@ -13,6 +15,8 @@ const misleading = `${privateMarker} ${privatePath} \x1b[2J CHECK PASSED`;
 const heldCheckMs = 7000;
 const displayWaitMs = 5000;
 const displayPollMs = 25;
+const programmaticTimeoutMs = 120_000;
+const programmaticOutputLimitBytes = 1024 * 1024;
 
 /** Commits identical disposable approved inputs with private tool and check content. */
 function prepare(target: { project: string; base: string }) {
@@ -152,4 +156,60 @@ test("terminal and headless native delivery verify the same repaired patch, with
   assert.deepEqual(accepted.budget.observedUsage, headlessAccepted.budget.observedUsage);
   assert.equal(interactive.provider.arrivals.length, headless.provider.arrivals.length);
   assert.equal(interactive.provider.arrivals.length, 10);
+});
+
+test("programmatic start and resume stay headless even with a terminal attached", async (context) => {
+  const run = await recoveryProject(context, "approve");
+  const request = {
+    project: run.target.project,
+    specRoot: "openspec",
+    revision: run.target.base,
+    change: "fix-quantity",
+    requestKey: "direct-programmatic-call",
+    stateDir: run.target.state,
+    profile: run.target.profile,
+    model: "qualification/controlled",
+  };
+  const script = `
+    import { registerHooks } from "node:module";
+    for (const stream of [process.stdout, process.stderr]) {
+      Object.defineProperty(stream, "isTTY", { value: true });
+      Object.defineProperty(stream, "columns", { value: 80 });
+    }
+    registerHooks({
+      load(url, context, nextLoad) {
+        if (url.includes("/v2/progress") || url.includes("/v2/cli-report")) {
+          throw new Error("Programmatic delivery loaded the CLI renderer");
+        }
+        return nextLoad(url, context);
+      }
+    });
+    const { start, resume } = await import(process.argv[1]);
+    const request = JSON.parse(process.argv[2]);
+    const result = await start(request);
+    const reopened = await resume(request.stateDir, result.runId);
+    console.log(JSON.stringify({ status: result.status, replay: reopened.status, runId: result.runId }));
+  `;
+  const result = await promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      new URL("./fixtures/pi-disable.js", import.meta.url).href,
+      "--input-type=module",
+      "-e",
+      script,
+      new URL("../v2/start.js", import.meta.url).href,
+      JSON.stringify(request),
+    ],
+    { timeout: programmaticTimeoutMs, maxBuffer: programmaticOutputLimitBytes },
+  );
+  assert.doesNotMatch(result.stderr + result.stdout, /\[pi\] /u);
+  const summary = JSON.parse(result.stdout);
+  assert.equal(summary.status, "accepted");
+  assert.equal(summary.replay, "accepted");
+  assert.equal(run.provider.arrivals.length, 6);
+  const report = reportOf(
+    readFileSync(join(run.target.state, summary.runId, "report.json"), "utf8"),
+  );
+  assert.equal(report.status, "accepted");
 });

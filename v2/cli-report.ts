@@ -1,9 +1,24 @@
+import type { Context } from "@earendil-works/chord/context";
 import { pilotReport } from "./pilot-report.js";
+import { withProgress } from "./progress.js";
 import { interactiveReport, safeLabel } from "./progress-view.js";
 import type { start } from "./start.js";
+import { RunStatus } from "./workflow-state.js";
+
+/** Owns the optional CLI view and machine output around the caller's delivery action. */
+export async function deliveryCommand(
+  action: (context: Context) => ReturnType<typeof start>,
+  subscription: boolean,
+) {
+  const result = await withProgress(action);
+  console.log(JSON.stringify(deliveryOutput(result, subscription), null, 2));
+  if (result.status !== RunStatus.Accepted) {
+    process.exitCode = 1;
+  }
+}
 
 /** Selects the safe interactive summary while preserving the redirected machine-output contract. */
-export function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: boolean) {
+function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: boolean) {
   if (!("budget" in value)) {
     return process.stdout.isTTY ? { ...value, change: safeLabel(value.change) } : value;
   }
