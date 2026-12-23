@@ -9,26 +9,27 @@ import type { NamedCheck } from "./check.js";
 import type { RoleReceipt } from "./invoke.js";
 import { type SubscriptionRoute, subscriptionRoute } from "./subscription-policy.js";
 
-export const pilotChange = "add-resume-help-example";
+export const pilotChange = "add-repair-approval-help";
 export const pilotFile = "v2/cli.ts";
-const pilotScenario = "cli-help#Worked%20resume%20command/Worked%20resume%20example";
-const pilotCheckFile = "openspec/changes/add-resume-help-example/resume-help.test.mjs";
+const pilotScenario = "cli-help#Repair%20approval%20guidance/Approve%20one%20pending%20repair";
+const pilotCheckName = "repair-approval-help";
+const pilotCheckFile = "openspec/changes/add-repair-approval-help/repair-approval-help.test.mjs";
 export const pilotSubmissionLimit = 14;
 
-// The first supervised pilot's user-approved material from merged task 8.1.
-// The supervisor must hold this exact approval independently of the adopting checkout.
+// The next supervised pilot's prepared task material. The explicit live authorization
+// is separate; the supervisor holds these exact inputs independently of the adopter.
 const approvedBlobs = {
-  "openspec/changes/add-resume-help-example/.openspec.yaml":
-    "992c26162ed806d93bfced04185447083c7a4c96",
-  "openspec/changes/add-resume-help-example/proposal.md":
-    "c45048b8e46d25738af866bef6986703b5f83eeb",
-  "openspec/changes/add-resume-help-example/design.md": "b2ae2572f8697f1e3db223a0857224453fa2540b",
-  "openspec/changes/add-resume-help-example/tasks.md": "3fd4ad1325161e12acc5b5b0c20beedb16b0e2e1",
-  "openspec/changes/add-resume-help-example/specs/cli-help/spec.md":
-    "83a247ffbecf3f8917d47b006629670384a14041",
-  "openspec/changes/add-resume-help-example/resume-help.test.mjs":
-    "40830b9fe8394bd81467ec6cdd220e3da0423eb9",
-  "openspec/harness.json": "0268fe22fc7b65bebd91863ec04f605495ce9522",
+  "openspec/changes/add-repair-approval-help/.openspec.yaml":
+    "8c3ce8a7cbf61c581c43ed8450aa1ac2c732a64e",
+  "openspec/changes/add-repair-approval-help/proposal.md":
+    "57485ecb36047fefb322d439492c811451406cfc",
+  "openspec/changes/add-repair-approval-help/design.md": "3f0b70b90fe7b894c090b6c625400ccd3448734b",
+  "openspec/changes/add-repair-approval-help/tasks.md": "32f1b2def318731cc63d580f38d549ea898dcb95",
+  "openspec/changes/add-repair-approval-help/specs/cli-help/spec.md":
+    "e28f07e11f7388e42a7e8701e3735a7302872f7b",
+  "openspec/changes/add-repair-approval-help/repair-approval-help.test.mjs":
+    "7840b62f6151be52557514a61fcd789c324a409a",
+  "openspec/harness.json": "e05794cc0ae759c77e6c964d73689b3427328bf1",
   "openspec/config.yaml": "94a8e18403f49b42bde83735d0b9db714e59f5be",
 } as const;
 
@@ -73,7 +74,7 @@ function supervisorPin(): SupervisorPin {
   };
 }
 
-/** Admits only the first user-approved task on the exact external supervisor's pinned Git base. */
+/** Admits only the selected scoped pilot task on the exact external supervisor's pinned Git base. */
 export function admitPilot(
   project: string,
   stateDir: string,
@@ -126,7 +127,7 @@ export function requirePilotTask(
     task.writeScope.length !== 1 ||
     task.writeScope[0] !== pilotFile ||
     task.checks.length !== 1 ||
-    task.checks[0] !== "resume-help" ||
+    task.checks[0] !== pilotCheckName ||
     checks.length !== 1 ||
     checks[0]?.file !== pilotCheckFile ||
     checks[0]?.tests !== 1 ||

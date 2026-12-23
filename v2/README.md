@@ -65,12 +65,12 @@ Profile model overrides and API-key credentials are refused or ignored by the su
 
 ## Supervised subscription delivery
 
-The [first supervised pilot](../openspec/changes/build-local-sdlc-harness/verification-8.3.md) is complete. The commands below document its pinned setup. The supervisor checks the original, unchecked task and other approved OpenSpec files by Git blob ID. Closing the task deliberately changes that input. A new live run requires separate developer approval.
+The [first supervised pilot](../openspec/changes/build-local-sdlc-harness/verification-8.3.md) is complete. The next pilot is prepared for `add-repair-approval-help` task 1.1. Its actual edit and live dispatch require separate developer approval. The supervisor checks the original unchecked task and other prepared OpenSpec files by Git blob ID. Closing the task deliberately changes that input.
 
-The `--subscription-delivery` pilot used a clean, independently built external supervisor and a separate disposable adopter at the same pinned revision. The supervisor checked the exact one-task file grant, its own compiled build and dependency lock. It enforced a maximum of 14 submissions and required explicit approval before Repair.
+The `--subscription-delivery` path requires a clean, independently built external supervisor and a separate disposable adopter at the same pinned revision. The supervisor checks the exact one-task file grant, its own compiled build and dependency lock. It enforces a maximum of 14 submissions and requires explicit approval before Repair. The following command is reserved for an explicitly authorized run.
 
 ```sh
-node --run start -- --subscription-delivery --project /path/to/disposable-adopter --change add-resume-help-example --revision <pinned-commit> --state-dir /path/to/private-run-state --max-submissions 14 --await-repair-approval
+node --run start -- --subscription-delivery --project /path/to/disposable-adopter --change add-repair-approval-help --revision <pinned-commit> --state-dir /path/to/private-run-state --max-submissions 14 --await-repair-approval
 node --run start -- --subscription-delivery --resume <run-uuid> --state-dir /path/to/private-run-state
 ```
 

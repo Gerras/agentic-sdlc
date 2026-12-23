@@ -21,23 +21,21 @@ import { cliLauncher } from "./fixtures/pi-cli-launch.js";
 import { controlledProvider } from "./fixtures/pi-provider.js";
 import { reportOf } from "./fixtures/pi-recovery.js";
 
-const change = "add-resume-help-example";
+const nextPilot = process.env.PI_PILOT_CHANGE === "add-repair-approval-help";
+const change = nextPilot ? "add-repair-approval-help" : "add-resume-help-example";
 const taskId = "1.1";
-const scenario = "cli-help#Worked%20resume%20command/Worked%20resume%20example";
-const checkName = "resume-help";
-const checkFile = "openspec/changes/add-resume-help-example/resume-help.test.mjs";
+const scenario = nextPilot
+  ? "cli-help#Repair%20approval%20guidance/Approve%20one%20pending%20repair"
+  : "cli-help#Worked%20resume%20command/Worked%20resume%20example";
+const checkName = nextPilot ? "repair-approval-help" : "resume-help";
+const checkFile = `openspec/changes/${change}/${checkName}.test.mjs`;
 const writeScope = ["v2/cli.ts"];
 
 // Explicit qualification of the prepared, still-red Git base. The regular suite must
 // remain green both before and after the pilot implementation.
-test("8.1 qualifies the committed pilot intake and protected red scenario", async (t) => {
+test("qualifies the selected committed pilot intake and protected red scenario", async (t) => {
   const revision = process.env.PI_PILOT_BASE;
-  assert.match(
-    revision ?? "",
-    /^[a-f0-9]{40}$/u,
-    "Select the prepared Git base with PI_PILOT_BASE",
-  );
-  assert.ok(revision);
+  assert.ok(revision && /^[a-f0-9]{40}$/u.test(revision), "Select a pinned PI_PILOT_BASE");
   const project = createProject(t);
   const base = checkout(process.cwd(), project, revision);
   const root = realpathSync(project);
@@ -220,7 +218,10 @@ test("8.1 qualifies the committed pilot intake and protected red scenario", asyn
     const result = checkResult(original, check, observation);
     assert.equal(result.exitCode, 1);
     assert.equal(result.passed, false);
-    assert.match(result.stdout, /Missing worked resume example/u);
+    assert.match(
+      result.stdout,
+      nextPilot ? /Missing worked repair approval example/u : /Missing worked resume example/u,
+    );
     assert.doesNotMatch(result.stdout, /Missing (?:start|resume) usage/u);
     assert.equal(
       result.observations?.filter((event) => event.kind === "test" && !event.passed).length,

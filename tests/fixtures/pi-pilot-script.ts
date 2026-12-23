@@ -3,6 +3,23 @@ import { object, promptRole } from "./pi-script-input.js";
 
 const example =
   "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state";
+export const syntheticBaseline = [
+  "agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>] [--await-repair-approval] [--max-submissions <count>] [--close-on-input]",
+  "agentic-sdlc --resume <run UUID> --state-dir <dir> [--decision <token>] [--close-on-input]",
+  "agentic-sdlc --qualify-subscription --state-dir <dir> [--resume <run UUID>] [--close-on-input]",
+  "agentic-sdlc --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
+  "Resume example:",
+  example,
+];
+const syntheticGuidance = [
+  `${example} --decision "<pending-token>"`,
+  "Synthetic fixture: waiting for pending.kind approve-repair.",
+  "Inspect the review finding and patch before using pending.token from the same run's private report.json.",
+  "Replace UUID, directory and token. Keep the token private.",
+  "Use --subscription-delivery only if the original run used it.",
+  "One repair attempt is allowed. Patch integration belongs to the developer.",
+];
+const scenario = "cli-help#Repair%20approval%20guidance/Approve%20one%20pending%20repair";
 export const syntheticSlot = "// synthetic pilot fixture slot";
 export const syntheticFinding = "// synthetic independent review finding";
 
@@ -135,10 +152,7 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
       if (role === "repair") {
         const candidate = object(request.reviewedCandidate);
         assert.equal(binding.parentDigest, candidate.digest);
-        assert.equal(
-          object(object(request.review).finding).scenarioId,
-          "cli-help#Worked%20resume%20command/Worked%20resume%20example",
-        );
+        assert.equal(object(object(request.review).finding).scenarioId, scenario);
         assert.ok(Array.isArray(request.checks));
         assert.equal(object(request.checks[0]).digest, candidate.digest);
         assert.equal(object(request.checks[0]).launch, undefined);
@@ -170,7 +184,7 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
             binding,
             decision: "changes_requested",
             finding: {
-              scenarioId: "cli-help#Worked%20resume%20command/Worked%20resume%20example",
+              scenarioId: scenario,
               candidateDigest: binding.candidateDigest,
               observation: "Remove the synthetic review marker.",
             },
@@ -184,7 +198,10 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
       const newText =
         role === "repair"
           ? "// synthetic repair complete"
-          : `console.log(${JSON.stringify(example)});\n${repair ? syntheticFinding : "// synthetic fixture complete"}`;
+          : [
+              ...syntheticGuidance.map((line) => `console.log(${JSON.stringify(line)});`),
+              repair ? syntheticFinding : "// synthetic fixture complete",
+            ].join("\n");
       return sse([
         tool("edit_fail", "edit", {
           path: "v2/cli.ts",
@@ -192,7 +209,7 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
         }),
         tool("edit_1", "edit", { path: "v2/cli.ts", edits: [{ oldText, newText }] }),
         tool("denied_write", "write", {
-          path: "openspec/changes/add-resume-help-example/resume-help.test.mjs",
+          path: "openspec/changes/add-repair-approval-help/repair-approval-help.test.mjs",
           content: "synthetic forbidden",
         }),
       ]);

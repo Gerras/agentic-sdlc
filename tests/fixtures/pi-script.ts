@@ -191,7 +191,7 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
         checks: mode === "missing-check" ? [] : task.checks,
         steps: [
           mode === "pilot-plan"
-            ? "Add the specified worked resume command to help and preserve both usage lines."
+            ? "Add the specified help guidance and preserve existing usage and examples."
             : "Adjust the quantity formatter and preserve the approved scenarios.",
         ],
       };

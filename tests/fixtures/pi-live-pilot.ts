@@ -19,7 +19,7 @@ import { checkout, git } from "../../v2/candidate.js";
 import type { pilotReport } from "../../v2/pilot-report.js";
 import { writeFixture } from "./intake-cli.js";
 import { cliLauncher } from "./pi-cli-launch.js";
-import { pilotScript, syntheticSlot } from "./pi-pilot-script.js";
+import { pilotScript, syntheticBaseline, syntheticSlot } from "./pi-pilot-script.js";
 import { syntheticToken } from "./pi-subscription.js";
 
 /** The shareable actual pilot CLI report shape. */
@@ -33,7 +33,12 @@ export function reportPilot(stdout: string): PilotReport {
 }
 
 /** Creates a disposable external Git supervisor with the compiled harness and a synthetic adopting base. */
-export async function pilotFixture(context: TestContext, repair = false, expireAfter?: number) {
+export async function pilotFixture(
+  context: TestContext,
+  repair = false,
+  expireAfter?: number,
+  terminal = false,
+) {
   const directory = mkdtempSync(join(tmpdir(), "pi-live-pilot-fixture-"));
   context.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
   const supervisor = join(directory, "supervisor");
@@ -55,8 +60,7 @@ export async function pilotFixture(context: TestContext, repair = false, expireA
   writeFileSync(
     join(supervisor, "v2", "cli.ts"),
     [
-      'console.log("agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>] [--await-repair-approval] [--max-submissions <count>] [--close-on-input]");',
-      'console.log("agentic-sdlc --resume <run UUID> --state-dir <dir> [--decision <token>] [--close-on-input]");',
+      ...syntheticBaseline.map((line) => `console.log(${JSON.stringify(line)});`),
       syntheticSlot,
       "",
     ].join("\n"),
@@ -166,19 +170,26 @@ export async function pilotFixture(context: TestContext, repair = false, expireA
     server.close();
     assert.deepEqual(errors, []);
   });
-  const launch = cliLauncher(
-    context,
-    {
-      ...process.env,
-      LOCALAPPDATA: directory,
-      OPENAI_API_KEY: "synthetic-forbidden",
-      PI_TEST_SUBSCRIPTION_ENDPOINT: `http://127.0.0.1:${address.port}`,
-      PI_TEST_SUBSCRIPTION_CONTROL_DIR: directory,
-      NODE_OPTIONS: `--import=${new URL("./pi-subscription-network.js", import.meta.url).href}`,
-    },
-    state,
-    supervisor,
-  );
+  const env = {
+    ...process.env,
+    LOCALAPPDATA: directory,
+    OPENAI_API_KEY: "synthetic-forbidden",
+    PI_TEST_SUBSCRIPTION_ENDPOINT: `http://127.0.0.1:${address.port}`,
+    PI_TEST_SUBSCRIPTION_CONTROL_DIR: directory,
+    NODE_OPTIONS: `--import=${new URL("./pi-subscription-network.js", import.meta.url).href}`,
+  };
+  const launch = cliLauncher(context, env, state, supervisor);
+  const delivery = terminal
+    ? cliLauncher(
+        context,
+        {
+          ...env,
+          NODE_OPTIONS: `${env.NODE_OPTIONS} --import=${new URL("./pi-progress-tty.js", import.meta.url).href}`,
+        },
+        state,
+        supervisor,
+      )
+    : launch;
   const args = [
     "--subscription-delivery",
     "--project",
@@ -186,7 +197,7 @@ export async function pilotFixture(context: TestContext, repair = false, expireA
     "--revision",
     base,
     "--change",
-    "add-resume-help-example",
+    "add-repair-approval-help",
     "--max-submissions",
     "14",
     "--await-repair-approval",
@@ -202,9 +213,9 @@ export async function pilotFixture(context: TestContext, repair = false, expireA
     args,
     launch,
     original: readFileSync(join(project, "v2", "cli.ts")),
-    start: () => launch(args),
+    start: () => delivery(args),
     resume: (runId: string, token?: string) =>
-      launch([
+      delivery([
         "--subscription-delivery",
         "--resume",
         runId,
