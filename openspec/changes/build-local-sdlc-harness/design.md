@@ -43,6 +43,14 @@ Task 6.2 exercises the repair branch through the same command. Candidate A rende
 
 The earlier offline assessment selected a model without sending a prompt. A later disposable probe exercised ordinary Pi 1.7.0 with a scripted provider, four fresh role sessions, real read/write tools and independent zero/blank assertions. It reopened all four transcripts. The test driver routed the stages. Task 6.2 must reproduce that loop through the public start command. Tasks 7 and 8 qualify recovery, isolation and the live provider. [Assessment](assessment.md)
 
+### Repair before review in 8.4
+
+On the supervised help task the implementer finished before the isolated test ran. Pi's [session continuation hook](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/extensions.md#agent_start--agent_end--agent_before_settle--agent_settled) acts inside a session. The sealed candidate, independent check receipt and optional human decision belong to the existing [Pi Durable workflow](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/README.md#child-tasks).
+
+Give the existing Repair task one of two causes. A check failure identifies the current sealed candidate, failing check and trusted receipt. A review rejection identifies the reviewed candidate and accepted finding. Validate the actual cause at scheduling, approval, repair and acceptance. Commit the cause, one shared repair charge and the native child task together. Reuse Durable's checkpoint, approval signal, ownership and recovery path. Keep the run's submission ceiling, writer fencing and Pi file grants unchanged.
+
+Only a confirmed test failure with complete observations qualifies. Treat the diagnostic as untrusted data. Pass a bounded, safe explanation of the assertion to the fresh Pi Repair session and keep raw logs private. A runner fault or inconclusive evidence leaves a blocker. Preserve A and its evidence, reconstruct B from A in a fresh workspace and rerun every required check. Open a fresh read-only Pi Review only after B passes. Verify B against the original cause and B's own checks and approval. A check-triggered repair has no Review of A.
+
 ## Decide what needs custom code
 
 Ordinary Pi provides the coding-agent SDK, tool loop and session transcripts. Evaluate native APIs and upstream examples before implementing overlapping functionality. A custom component for a missing guarantee needs a reproducible failing scenario on the pinned Pi API, the smallest proposed addition and a passing regression. Record those on this change. One such gap can justify a scoped addition. Replacing Pi as the foundation requires a separate architecture decision.

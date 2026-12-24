@@ -28,6 +28,25 @@ Where required by risk, independent review and acceptance SHALL assess the actua
 - **WHEN** a change preserves a stored zero but renders a missing value as zero and the spec requires a blank
 - **THEN** the failing integrated scenario produces a finding linked to the candidate and the feature remains open for repair
 
+#### Scenario: A confirmed pre-review failure causes one repair
+
+- **WHEN** an independent pre-review check reports a genuine failed test on sealed candidate A with complete, current evidence and the run permits a repair
+- **THEN** skip Review of A and bind one repair to the accepted plan, A and the failed check evidence
+- **AND** when approval is required, show the cause and wait for the decision for this candidate and failure before starting the repair session
+- **AND** give Pi a safe diagnostic for the failed assertion, retain the original evidence and show the reason for repair in the terminal and report
+- **AND** require all applicable checks to pass on a distinct candidate B before a fresh independent Review of B can authorize acceptance
+
+#### Scenario: A check cannot establish a candidate failure
+
+- **WHEN** the runner fails, times out, misses expected tests or returns skipped, inconsistent, stale or unbound evidence
+- **THEN** keep the candidate unverified, report the blocker and spend no repair allowance on that evidence
+
+#### Scenario: Both causes share a single repair allowance
+
+- **WHEN** the controller commits a repair caused by a check failure or a reviewer finding and restarts before the repair runs
+- **THEN** recover the same task, cause and single charge without duplicating dispatch or resetting the run budget
+- **AND** if B fails a check or its fresh reviewer requests changes, stop unverified with the evidence for both attempts and no second repair
+
 #### Scenario: Review rejection causes repair despite passing pre-review checks
 
 - **WHEN** candidate A passes its pre-review checks but a fresh reviewer examines the diff and returns `changes_requested` with evidence for the missing-value scenario against A's digest
