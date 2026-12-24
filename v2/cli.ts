@@ -44,7 +44,7 @@ async function main() {
     );
     console.log("\nRepair approval example:");
     console.log(
-      "Confirm pending.kind is approve-repair and inspect the review finding and candidate patch before using pending.token from the same run's private report.json.",
+      "Confirm pending.kind is approve-repair. Inspect the failed check or review finding, then review the candidate patch before using pending.token from the same run's private report.json.",
     );
     console.log(
       'node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state --decision "<pending-token>"',
