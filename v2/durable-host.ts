@@ -3,6 +3,8 @@ import { basename, join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
+import { requireCandidate } from "./attempt.js";
+import { artifactDigest } from "./bindings.js";
 import { TaskStatus } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { RepairTask } from "./durable-repair.js";
@@ -17,6 +19,7 @@ import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { readBudget } from "./inference-budget.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
+import { requireRepairCause } from "./repair-cause.js";
 import {
   admitRun,
   bindReservedRun,
@@ -172,10 +175,12 @@ export async function runDelivery(
         pending.token !== decision ||
         pending.taskId !== state.repairTask ||
         pending.candidateDigest !== state.attempts[0]?.candidate.digest ||
-        pending.reviewDigest !== state.finding?.digest
+        artifactDigest(pending.cause ?? null) !== artifactDigest(state.repairCause ?? null)
       ) {
         throw new Error("Incompatible or stale operator decision");
       }
+      const { first } = requireRepairCause(state);
+      requireCandidate(first);
       if (initialBudget.remaining === 0) {
         return report(state, initialBudget, exhaustedReason(initialBudget));
       }

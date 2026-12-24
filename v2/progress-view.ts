@@ -1,10 +1,12 @@
 import { basename } from "node:path";
 import type { TaskGraphNode } from "@earendil-works/pi-durable";
 import { replaceControlCharacters, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import { DeliveryTaskKind, RepairTaskKind, TaskStatus } from "./durable-contract.js";
 import type { report } from "./durable-report.js";
 import type { budgetSummary } from "./inference-budget.js";
+import { RepairCauseKind } from "./repair-cause.js";
 import { ActivityKind, type RoleActivity } from "./role-activity.js";
 import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
 
@@ -71,8 +73,12 @@ export function runProgress(state: RunState) {
         (item) => item.kind === ObservationKind.Summary && item.file === null,
       );
       const counts = summary?.kind === ObservationKind.Summary ? summary.counts : undefined;
+      let resultLabel = check.passed ? "passed" : "failed";
+      if (check.outcome === CheckOutcome.Inconclusive) {
+        resultLabel = "inconclusive";
+      }
       lines.push(
-        `Check ${safeLabel(check.name)} on ${label}: ${check.passed ? "passed" : "failed"}${counts ? ` (${counts.passed}/${check.expectedTests} passed)` : ""}`,
+        `Check ${safeLabel(check.name)} on ${label}: ${resultLabel}${counts ? ` (${counts.passed}/${check.expectedTests} passed)` : ""}`,
       );
     }
     if (attempt.review?.result) {
@@ -85,8 +91,16 @@ export function runProgress(state: RunState) {
       `Check ${safeLabel(check.check.name)} on ${candidateReference(check.binding.candidateDigest)}: ${check.container ? "running" : "pending"}`,
     );
   }
-  if (state.finding) {
-    const finding = state.finding.finding;
+  const first = state.attempts[0];
+  if (state.repairCause?.kind === RepairCauseKind.Check && first) {
+    const failed = first.checks.filter((check) => check.outcome === CheckOutcome.AssertionFailed);
+    lines.push(
+      `Repair cause: ${safeLabel(failed.map((check) => check.name).join(", "))} assertion failed on candidate ${candidateReference(first.candidate.digest)}. Detail in private report.`,
+    );
+  }
+  const review = first?.review?.result;
+  if (state.repairCause?.kind === RepairCauseKind.Review && review && "finding" in review) {
+    const finding = review.finding;
     const scenario = state.admission.requirements.find((item) => item.id === finding.scenarioId);
     lines.push(
       `Review finding: ${safeLabel(scenario?.scenario ?? finding.scenarioId)} on candidate ${candidateReference(finding.candidateDigest)}. Detail in private report.`,
@@ -182,6 +196,7 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     },
     ...(value.budgetBlocker ? { budgetBlocker: safeLabel(value.budgetBlocker) } : {}),
     candidateDigest: candidate?.digest,
+    repairCause: value.repairCause,
     patchDigest: candidate?.patchDigest,
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,

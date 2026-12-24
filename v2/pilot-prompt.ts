@@ -1,5 +1,6 @@
 import type { CheckEvidence } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
+import { ObservationKind } from "./check-observations.js";
 import type { Role } from "./roles.js";
 import { subscriptionRoute } from "./subscription-policy.js";
 
@@ -21,7 +22,13 @@ export function pilotChecks(checks: readonly CheckEvidence[]) {
     binding: check.binding,
     passed: check.passed,
     exitCode: check.exitCode,
-    observations: check.observations,
+    outcome: check.outcome,
+    observations:
+      check.observations?.map((event) =>
+        event.kind === ObservationKind.Summary
+          ? { kind: event.kind, counts: event.counts, success: event.success }
+          : { kind: event.kind, passed: event.passed, skipped: event.skipped, todo: event.todo },
+      ) ?? null,
     image: check.image,
     imageId: check.profile.imageId,
     receiptDigest: artifactDigest(check),

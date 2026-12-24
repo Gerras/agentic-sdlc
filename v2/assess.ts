@@ -1,54 +1,68 @@
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requirePlan } from "./bindings.js";
-import { checkResult, type NamedCheck } from "./check.js";
+import { CheckOutcome, checkResult, type NamedCheck } from "./check.js";
 import { checkImage, checkProfile } from "./check-container.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { pilotChecks } from "./pilot-prompt.js";
 import type { ReviewAdmission, ReviewBinding, ReviewGate } from "./review.js";
 import { Role } from "./roles.js";
-/** Requires each named check exactly once, with current candidate and Plan evidence. */
+/** Revalidates every required receipt and derives its outcome from the actual runner observations. */
+export function checkOutcomes(attempt: Attempt, required: readonly NamedCheck[]) {
+  if (attempt.checks.length !== required.length) {
+    return undefined;
+  }
+  const invocations = attempt.checks.map((item) => item.binding.invocationId);
+  if (
+    invocations.some((id) => typeof id !== "string" || !id) ||
+    new Set(invocations).size !== invocations.length
+  ) {
+    return undefined;
+  }
+  const outcomes = required.map((check) => {
+    const evidence = attempt.checks.filter((receipt) => receipt.name === check.name);
+    const item = evidence[0];
+    if (!item) {
+      return undefined;
+    }
+    const observed = checkResult(attempt.candidate.digest, check, {
+      stdout: item.stdout,
+      stderr: item.stderr,
+      status: item.exitCode,
+    });
+    const { imageId, ...profile } = item.profile;
+    const current =
+      evidence.length === 1 &&
+      item.passed === observed.passed &&
+      item.outcome === observed.outcome &&
+      artifactDigest(observed.observations) === artifactDigest(item.observations ?? null) &&
+      item.file === check.file &&
+      item.expectedTests === check.tests &&
+      item.digest === attempt.candidate.digest &&
+      item.binding.candidateDigest === attempt.candidate.digest &&
+      item.binding.candidateInvocationId === attempt.candidate.binding.invocationId &&
+      item.binding.planDigest === attempt.candidate.binding.planDigest &&
+      item.binding.planInvocationId === attempt.candidate.binding.planInvocationId &&
+      item.phase === check.phase &&
+      item.image === checkImage &&
+      /^sha256:[a-f0-9]{64}$/u.test(imageId) &&
+      imageId === item.launch.imageId &&
+      artifactDigest(profile) === artifactDigest(checkProfile) &&
+      /^[a-f0-9]{64}$/u.test(item.container) &&
+      item.container === item.launch.container &&
+      artifactDigest(item.launch.profile) === artifactDigest(checkProfile) &&
+      artifactDigest(item.launch.binding) === artifactDigest(item.binding) &&
+      artifactDigest(item.launch.check) === artifactDigest(check) &&
+      item.binding.requirementsDigest === attempt.candidate.binding.requirementsDigest &&
+      item.binding.runId === attempt.candidate.binding.runId;
+    return current ? observed.outcome : undefined;
+  });
+  return outcomes;
+}
+
+/** Requires each named check to pass on the current candidate and Plan. */
 export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
   return (
-    attempt.checks.length === required.length &&
-    required.every((check) => {
-      const evidence = attempt.checks.filter((receipt) => receipt.name === check.name);
-      const item = evidence[0];
-      if (!item) {
-        return false;
-      }
-      const observed = checkResult(attempt.candidate.digest, check, {
-        stdout: item.stdout,
-        stderr: item.stderr,
-        status: item.exitCode,
-      });
-      const { imageId, ...profile } = item.profile;
-      return (
-        evidence.length === 1 &&
-        item.passed === true &&
-        observed.passed &&
-        artifactDigest(observed.observations) === artifactDigest(item.observations ?? null) &&
-        item.exitCode === 0 &&
-        item.file === check.file &&
-        item.expectedTests === check.tests &&
-        item.digest === attempt.candidate.digest &&
-        item.binding.candidateDigest === attempt.candidate.digest &&
-        item.binding.candidateInvocationId === attempt.candidate.binding.invocationId &&
-        item.binding.planDigest === attempt.candidate.binding.planDigest &&
-        item.binding.planInvocationId === attempt.candidate.binding.planInvocationId &&
-        item.phase === check.phase &&
-        item.image === checkImage &&
-        /^sha256:[a-f0-9]{64}$/u.test(imageId) &&
-        imageId === item.launch.imageId &&
-        artifactDigest(profile) === artifactDigest(checkProfile) &&
-        /^[a-f0-9]{64}$/u.test(item.container) &&
-        item.container === item.launch.container &&
-        artifactDigest(item.launch.profile) === artifactDigest(checkProfile) &&
-        artifactDigest(item.launch.binding) === artifactDigest(item.binding) &&
-        artifactDigest(item.launch.check) === artifactDigest(check) &&
-        item.binding.requirementsDigest === attempt.candidate.binding.requirementsDigest &&
-        item.binding.runId === attempt.candidate.binding.runId
-      );
-    })
+    checkOutcomes(attempt, required)?.every((outcome) => outcome === CheckOutcome.Passed) ?? false
   );
 }
 

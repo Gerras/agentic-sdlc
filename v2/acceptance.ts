@@ -1,17 +1,12 @@
 import { verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
 import { type Attempt, candidatePatchPath } from "./attempt.js";
-import {
-  type AcceptedPlan,
-  acceptPlan,
-  artifactDigest,
-  requireBinding,
-  requirementsIdentity,
-  requirePlan,
-} from "./bindings.js";
+import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
 import { patchBytes } from "./candidate.js";
 import { CheckPhase } from "./check.js";
+import { requireCurrentPlan } from "./delivery.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
+import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
 import { Role } from "./roles.js";
 import {
@@ -27,6 +22,7 @@ export type Acceptance = {
   taskId: string;
   workflowTaskId: number;
   repairTaskId?: number;
+  repairCause?: RepairCause;
   base: string;
   requirementsDigest: string;
   planDigest: string;
@@ -41,33 +37,6 @@ export type Acceptance = {
   evidenceDigest: string;
   verifiedScenarios: string[];
 };
-
-/** Revalidates Plan against its actual producer and approved governing inputs. */
-function acceptedPlan(state: RunState) {
-  const { admission } = state;
-  const plan = state.plan;
-  if (!plan || admission.requirementsDigest !== requirementsIdentity(admission)) {
-    throw new Error("Acceptance governing inputs changed");
-  }
-  requirePlan(plan.accepted, {
-    runId: admission.runId,
-    requirementsDigest: admission.requirementsDigest,
-    taskId: admission.task.id,
-  });
-  const reparsed = acceptPlan(plan.receipt.response, plan.accepted.binding, admission.task);
-  if (
-    plan.receipt.role !== Role.Planner ||
-    plan.receipt.invocationId !== plan.accepted.binding.invocationId ||
-    plan.receipt.initialMessages !== 0 ||
-    artifactDigest(reparsed) !== artifactDigest(plan.accepted)
-  ) {
-    throw new Error("Acceptance Plan receipt changed");
-  }
-  if (admission.pilot) {
-    requirePilotReceipt(plan.receipt, admission.pilot);
-  }
-  return plan.accepted;
-}
 
 /** Requires the current committed producer, original patch identity and exact candidate binding. */
 function verifyProducer(
@@ -108,8 +77,12 @@ function verifyProducer(
         ? {
             parentDigest: parent.candidate.digest,
             parentInvocationId: parent.candidate.binding.invocationId,
-            reviewInvocationId: parent.review?.binding.invocationId,
-            reviewDigest: parent.review?.result?.digest,
+            repairCauseKind: state.repairCause?.kind,
+            repairCauseDigest: state.repairCause?.digest,
+            ...(parent.review?.result && {
+              reviewInvocationId: parent.review.binding.invocationId,
+              reviewDigest: parent.review.result.digest,
+            }),
           }
         : {}),
     },
@@ -124,7 +97,7 @@ function verifyProducer(
 /** Derives the terminal binding only from current, mutually consistent observations and original approvals. */
 export function acceptanceBinding(state: RunState): Acceptance {
   const { admission } = state;
-  const plan = acceptedPlan(state);
+  const plan = requireCurrentPlan(state);
   const first = state.attempts[0];
   const final = state.attempts.at(-1);
   if (
@@ -138,20 +111,17 @@ export function acceptanceBinding(state: RunState): Acceptance {
   ) {
     throw new Error("Acceptance has incomplete delivery evidence");
   }
-  if (state.repairs === 0 && (state.repairTask || state.finding || state.executions.length > 0)) {
+  if (
+    state.repairs === 0 &&
+    (state.repairTask || state.repairCause || state.executions.length > 0)
+  ) {
     throw new Error("Acceptance contains conflicting Repair evidence");
   }
   verifyProducer(state, first, plan, state.implementations.at(-1));
   const preReview = admission.checks.filter((check) => check.phase === CheckPhase.PreReview);
   if (state.repairs === 1) {
-    const rejection = verifyReview(state, first, plan, preReview, ReviewDecision.ChangesRequested);
-    if (
-      !state.repairTask ||
-      rejection.digest !== state.finding?.digest ||
-      artifactDigest(rejection) !== artifactDigest(state.finding) ||
-      final.candidate.digest === first.candidate.digest ||
-      final.root === first.root
-    ) {
+    requireRepairCause(state);
+    if (final.candidate.digest === first.candidate.digest || final.root === first.root) {
       throw new Error("Acceptance Repair lineage changed");
     }
     verifyProducer(state, final, plan, state.executions.at(-1), first);
@@ -170,7 +140,7 @@ export function acceptanceBinding(state: RunState): Acceptance {
     state.plan?.receipt.sessionId,
     ...state.attempts.flatMap((attempt) => [
       attempt.implementation.sessionId,
-      attempt.review?.receipt.sessionId,
+      ...(attempt.review ? [attempt.review.receipt.sessionId] : []),
     ]),
   ];
   const invocations = state.attempts.flatMap((attempt) =>
@@ -209,6 +179,7 @@ export function committedAcceptanceBinding(state: RunState): Acceptance {
     taskId: admission.task.id,
     workflowTaskId: state.workflowTask,
     ...(state.repairTask === undefined ? {} : { repairTaskId: state.repairTask }),
+    ...(state.repairCause === undefined ? {} : { repairCause: state.repairCause }),
     base: admission.base,
     requirementsDigest: admission.requirementsDigest,
     planDigest: plan.digest,

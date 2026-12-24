@@ -79,8 +79,13 @@ for (const mode of ["wrong-digest", "reject", "bad-edit"] as const) {
     assert.ok(result.stdout.trim(), result.stderr);
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "unverified");
-    assert.equal(report.repairs, 0);
+    assert.equal(report.repairs, mode === "bad-edit" ? 1 : 0);
     assert.equal(report.attempts[0].checks[0].passed, mode !== "bad-edit");
+    if (mode === "bad-edit") {
+      assert.equal(report.repairCause.kind, "check_failure");
+      assert.equal(report.attempts[1].checks[0].passed, false);
+      assert.equal(report.attempts[1].review, undefined);
+    }
   });
 }
 

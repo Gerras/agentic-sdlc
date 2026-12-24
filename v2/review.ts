@@ -94,7 +94,9 @@ function parseReview(
 /** Owns the one-run Review transition and exactly one repair allowance, without durable state. */
 export class ReviewGate {
   private readonly accepted = new Map<string, ReviewResult>();
-  private repairCharged = false;
+
+  /** Starts a fresh Review gate with its caller's committed Repair allowance. */
+  constructor(private repairCharged = false) {}
 
   /** Accepts a current result once; identical repeats have no successor and conflicting repeats fail. */
   accept(

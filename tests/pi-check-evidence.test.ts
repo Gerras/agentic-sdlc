@@ -79,11 +79,14 @@ for (const fixture of cases) {
     assert.equal(report.status, "unverified");
     assert.equal(report.acceptance, undefined);
     assert.equal(report.attempts.length, 1);
+    assert.equal(report.repairs, 0);
+    assert.equal(report.repairCause, undefined);
     assert.equal(report.attempts[0]?.review, undefined);
     assert.equal(run.provider.requests.length, 4);
     const receipt = report.attempts[0]?.checks[0];
     assert.ok(receipt);
     assert.equal(receipt.passed, false);
+    assert.equal(receipt.outcome, "inconclusive");
     assert.equal(receipt.exitCode, fixture.exit);
     const file = receipt.observations?.find(
       (event) => event.kind === ObservationKind.Summary && event.file !== null,

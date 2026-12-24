@@ -15,7 +15,7 @@ import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
-import type { ReviewDecision, ReviewResult } from "./review.js";
+import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
@@ -70,7 +70,7 @@ export type PendingDecision = {
   token: string;
   taskId: TaskId<null>;
   candidateDigest: string;
-  reviewDigest: string;
+  cause: RepairCause;
   generation: number;
   kind: (typeof DecisionKind)[keyof typeof DecisionKind];
 };
@@ -92,7 +92,7 @@ export type RunState = {
   activeCheck?: CheckLaunch;
   repairs: number;
   repairTask?: TaskId<null>;
-  finding?: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
+  repairCause?: RepairCause;
   executions: WriterExecution[];
   implementations: WriterExecution[];
   pending?: PendingDecision;
@@ -174,6 +174,20 @@ export async function commitRepair(
   result: Attempt,
 ) {
   const { state, current } = await currentRepair(tx, id, execution, result);
+  const { first, plan, cause } = requireRepairCause(state);
+  const binding = result.candidate.binding;
+  if (
+    binding.runId !== state.admission.runId ||
+    binding.requirementsDigest !== state.admission.requirementsDigest ||
+    binding.planDigest !== plan.digest ||
+    binding.planInvocationId !== plan.binding.invocationId ||
+    binding.parentDigest !== first.candidate.digest ||
+    binding.parentInvocationId !== first.candidate.binding.invocationId ||
+    binding.repairCauseKind !== cause.kind ||
+    binding.repairCauseDigest !== cause.digest
+  ) {
+    throw new Error("Stale Repair result cause");
+  }
   current.status = WriterExecutionStatus.Completed;
   state.attempts.push(result);
   await writeRun(tx, id, state);
@@ -185,15 +199,6 @@ export async function failRepair(tx: Tx, id: ConversationId, execution: WriterEx
   current.status = WriterExecutionStatus.Failed;
   await writeRun(tx, id, state);
 }
-/** Requires the accepted Plan and exact A before a repair or review can proceed. */
-export function reviewed(state: RunState) {
-  const first = state.attempts[0];
-  if (!state.plan || !first || !state.finding) {
-    throw new Error("Missing accepted Plan, A or Review finding");
-  }
-  return { first, plan: state.plan.accepted, finding: state.finding };
-}
-
 /** Rejects an old generation or a result with a producer different from its active workspace. */
 export function requireRepairWriter(state: RunState, execution: WriterExecution, result?: Attempt) {
   requireWriter(state.executions.at(-1), execution, "Repair", result);

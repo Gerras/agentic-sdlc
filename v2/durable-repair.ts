@@ -3,12 +3,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { defineTask } from "@earendil-works/pi-durable";
 import { editCandidate, requireCandidate } from "./attempt.js";
+import { artifactDigest } from "./bindings.js";
 import { digest } from "./candidate.js";
 import { repairWorkspace } from "./delivery.js";
 import { RepairTaskKind, SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import { preparePilotRole } from "./pilot-auth.js";
+import { requireRepairCause } from "./repair-cause.js";
 import {
   commitRepair,
   DecisionKind,
@@ -18,7 +20,6 @@ import {
   RunStatus,
   readRun,
   requireRepairWriter,
-  reviewed,
   type WriterExecution,
   WriterExecutionStatus,
   writeRun,
@@ -37,14 +38,14 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
   phases: {
     prepare: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
-      const { first, finding } = reviewed(state);
+      const { first, cause } = requireRepairCause(state, task.id);
       const generation = (state.executions.at(-1)?.generation ?? 0) + 1;
       if (state.admission.awaitRepairApproval && state.decisions.length === 0) {
         const pending: PendingDecision = {
           token: randomUUID(),
           taskId: task.id,
           candidateDigest: first.candidate.digest,
-          reviewDigest: finding.digest,
+          cause,
           generation,
           kind: DecisionKind.ApproveRepair,
         };
@@ -76,7 +77,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
     effect: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
       const execution = task.state.checkpoint.execution;
-      const { first, plan, finding } = reviewed(state);
+      const { first, plan, cause } = requireRepairCause(state, task.id);
       requireRepairWriter(state, execution);
       // A generation-specific native memo is committed before any external effect. Its
       // presence makes a replay uncertain even if the private workspace was removed.
@@ -87,7 +88,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
           token: randomUUID(),
           taskId: task.id,
           candidateDigest: first.candidate.digest,
-          reviewDigest: finding.digest,
+          cause,
           generation: execution.generation,
           kind: DecisionKind.RetryRepair,
         };
@@ -115,6 +116,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         }, context);
         return;
       }
+      requireCandidate(first);
       const prepared = await preparePilotRole(state, runtime, context);
       if (prepared === null) {
         return;
@@ -128,7 +130,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
           const root = repairWorkspace(inputs, first, execution.generation);
           return editCandidate(inputs, root, plan, execution, {
             previous: first,
-            review: finding,
+            cause,
           });
         },
         (tx) => failRepair(tx, runtime.conversationId, execution),
@@ -150,13 +152,18 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
       const state = await readRun(runtime, runtime.conversationId, context);
       const pending = task.state.checkpoint.pending;
       const decision = await runtime.readSignal(OperatorDecision, pending.token, context);
+      const { first, cause } = requireRepairCause(state, task.id);
       if (
         decision?.kind !== SignalKind.Value ||
         decision.value.token !== pending.token ||
-        state.pending?.token !== pending.token
+        artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
+        pending.taskId !== task.id ||
+        pending.candidateDigest !== first.candidate.digest ||
+        artifactDigest(pending.cause) !== artifactDigest(cause)
       ) {
         throw new Error("Incompatible operator decision");
       }
+      requireCandidate(first);
       state.decisions.push(pending);
       delete state.pending;
       state.status = RunStatus.Running;

@@ -44,7 +44,9 @@ export function cliLauncher(
         admittedIdentity = { runId: admission[1], pid: Number(admission[2]) };
         admitted.resolve(admittedIdentity);
       }
-      const match = /Review committed ([0-9a-f-]+) Repair (\d+) PID (\d+)/u.exec(stderr);
+      const match = /(?:Review|Check repair) committed ([0-9a-f-]+) Repair (\d+) PID (\d+)/u.exec(
+        stderr,
+      );
       if (match?.[1] && !identified) {
         identified = { runId: match[1], repairTask: Number(match[2]), pid: Number(match[3]) };
         marker.resolve(identified);

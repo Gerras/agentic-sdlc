@@ -100,6 +100,7 @@ export function report(
     attempts: state.attempts,
     activeCheck: state.activeCheck,
     repairs: state.repairs,
+    repairCause: state.repairCause,
     workflowTask: state.workflowTask,
     repairTask: state.repairTask,
     executions: state.executions,

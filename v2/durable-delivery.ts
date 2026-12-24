@@ -15,8 +15,9 @@ import {
 } from "./implementation-state.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
+import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
-import { type RunState, RunStatus, readRun, reviewed, writeRun } from "./workflow-state.js";
+import { type RunState, RunStatus, readRun, writeRun } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
 type DeliveryPhase =
@@ -111,11 +112,16 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         }
         review = reviewedAttempt.value;
       }
+      const cause = deriveRepairCause(state);
       await runtime.commit(async (tx) => {
-        if (review?.kind === ReviewTransition.Repair) {
-          state.finding = review.result;
+        if (cause) {
+          requireCandidate(first);
+          if (state.repairs !== 0 || state.repairTask || state.repairCause) {
+            throw new Error("Repair allowance already charged");
+          }
+          state.repairCause = cause;
           state.repairs = 1;
-          // This child and the accepted Review/charge are one durable commit.
+          // The cause, charge and native child have a single durable commit.
           const child = await tx.createTask(RepairTask, null, {
             ownership: { kind: TaskOwner.Task, taskId: task.id },
           });
@@ -137,7 +143,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
           null,
           checksPass(first, preReview)
             ? (first.review?.error ?? "Review rejected")
-            : "Pre-review checks failed",
+            : "Pre-review checks could not establish a repairable candidate failure",
         );
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
@@ -145,10 +151,11 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       if (review?.kind === ReviewTransition.Approved) {
         process.stderr.write(`Review approved ${state.admission.runId} PID ${process.pid}\n`);
       }
-      if (review?.kind === ReviewTransition.Repair) {
+      if (cause) {
         // A committed boundary visible to an operator and a process-supervised recovery test.
+        const observed = cause.kind === RepairCauseKind.Review ? "Review" : "Check repair";
         process.stderr.write(
-          `Review committed ${state.admission.runId} Repair ${state.repairTask} PID ${process.pid}\n`,
+          `${observed} committed ${state.admission.runId} Repair ${state.repairTask} PID ${process.pid}\n`,
         );
       }
     },
@@ -184,7 +191,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
     },
     "review-b": async (_task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
-      const { first, plan, finding } = reviewed(state);
+      const { first, plan } = requireRepairCause(state);
       const repaired = state.attempts[1];
       if (!state.repairTask || !repaired) {
         throw new Error("Repair ended without committing a candidate");
@@ -193,16 +200,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       let accepted = false;
       let reason = "Repair checks failed";
       if (checksPass(repaired, state.admission.checks)) {
-        // Rebuild the narrow Review gate from the committed producer and finding, never from a prior process.
-        const gate = new ReviewGate();
-        const earlier = first.review;
-        if (
-          !earlier ||
-          gate.accept(earlier.receipt.response, earlier.binding, plan.scenarios).result.digest !==
-            finding.digest
-        ) {
-          throw new Error("Persisted Review finding changed");
-        }
+        const gate = new ReviewGate(true);
         const reviewedAttempt = await pilotBudgetedRole(state, runtime, context, (inputs) =>
           reviewCandidate(inputs, repaired, plan, gate),
         );

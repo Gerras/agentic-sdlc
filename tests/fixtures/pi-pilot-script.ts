@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { object, promptRole } from "./pi-script-input.js";
+import { assertFailedPilotRepair, object, promptRole } from "./pi-script-input.js";
 
 const example =
   "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state";
@@ -22,6 +22,7 @@ const syntheticGuidance = [
 const scenario = "cli-help#Repair%20approval%20guidance/Approve%20one%20pending%20repair";
 export const syntheticSlot = "// synthetic pilot fixture slot";
 export const syntheticFinding = "// synthetic independent review finding";
+const syntheticWait = syntheticGuidance[1];
 
 /** Creates native Codex Responses SSE output from synthetic text or tool calls. */
 function sse(items: Record<string, unknown>[]) {
@@ -105,7 +106,7 @@ function text(content: string) {
 }
 
 /** Extracts the actual native user request and validates expected fresh role/tool context. */
-export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]) {
+export function pilotScript(repair: boolean | "check", payloads: Record<string, unknown>[]) {
   let firstReview = true;
   return (payload: Record<string, unknown>) => {
     assert.equal(payload.model, "gpt-6.2-sol");
@@ -149,7 +150,9 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
         assert.ok(Array.isArray(receipt.observations));
         assert.equal(typeof receipt.receiptDigest, "string");
       }
-      if (role === "repair") {
+      if (role === "repair" && repair === "check") {
+        assertFailedPilotRepair(request, binding);
+      } else if (role === "repair") {
         const candidate = object(request.reviewedCandidate);
         assert.equal(binding.parentDigest, candidate.digest);
         assert.equal(object(object(request.review).finding).scenarioId, scenario);
@@ -177,7 +180,7 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
       );
     }
     if (role === "review") {
-      if (repair && firstReview) {
+      if (repair === true && firstReview) {
         firstReview = false;
         return text(
           JSON.stringify({
@@ -197,9 +200,12 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
       const oldText = role === "repair" ? syntheticFinding : syntheticSlot;
       const newText =
         role === "repair"
-          ? "// synthetic repair complete"
+          ? repairOutput(repair)
           : [
-              ...syntheticGuidance.map((line) => `console.log(${JSON.stringify(line)});`),
+              ...syntheticGuidance.map(
+                (line) =>
+                  `console.log(${JSON.stringify(repair === "check" && line === syntheticWait ? line.replace("waiting for ", "") : line)});`,
+              ),
               repair ? syntheticFinding : "// synthetic fixture complete",
             ].join("\n");
       return sse([
@@ -219,4 +225,11 @@ export function pilotScript(repair: boolean, payloads: Record<string, unknown>[]
     assert.match(JSON.stringify(output("denied_write")), /denied/u);
     return text("Synthetic implementation finished.");
   };
+}
+
+/** Restores the deliberately omitted wait instruction only in the check-triggered fixture. */
+function repairOutput(repair: boolean | "check") {
+  return repair === "check"
+    ? `console.log(${JSON.stringify(syntheticWait)});\n// synthetic repair complete`
+    : "// synthetic repair complete";
 }

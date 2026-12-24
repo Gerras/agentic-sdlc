@@ -35,7 +35,7 @@ export function reportPilot(stdout: string): PilotReport {
 /** Creates a disposable external Git supervisor with the compiled harness and a synthetic adopting base. */
 export async function pilotFixture(
   context: TestContext,
-  repair = false,
+  repair: boolean | "check" = false,
   expireAfter?: number,
   terminal = false,
 ) {

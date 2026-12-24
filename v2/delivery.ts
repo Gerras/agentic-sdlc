@@ -1,10 +1,12 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type Attempt, requireCandidate } from "./attempt.js";
-import { acceptPlan } from "./bindings.js";
+import { acceptPlan, artifactDigest, requirementsIdentity, requirePlan } from "./bindings.js";
 import { applyPatch, checkout, digest, git, patchBytes } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
+import { requirePilotReceipt } from "./pilot-admission.js";
 import { Role } from "./roles.js";
+import type { RunState } from "./workflow-state.js";
 
 /** Restores A from committed patch bytes in a separate checkout and verifies its exact digest and tree. */
 export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, generation: number) {
@@ -18,7 +20,7 @@ export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, gener
     digest(root) !== previous.candidate.digest ||
     git(root, "write-tree").trim() !== previous.candidate.tree
   ) {
-    throw new Error("Repair workspace does not reproduce the reviewed candidate");
+    throw new Error("Repair workspace does not reproduce the sealed candidate");
   }
   return root;
 }
@@ -51,4 +53,30 @@ export async function planTask(inputs: DeliveryInputs) {
     throw new Error("Read-only Plan changed the admitted candidate");
   }
   return { receipt, accepted: acceptPlan(receipt.response, binding, inputs.task) };
+}
+
+/** Revalidates the Plan receipt and approved governing inputs before downstream authorization. */
+export function requireCurrentPlan(state: RunState) {
+  const { admission, plan } = state;
+  if (!plan || admission.requirementsDigest !== requirementsIdentity(admission)) {
+    throw new Error("Acceptance governing inputs changed");
+  }
+  requirePlan(plan.accepted, {
+    runId: admission.runId,
+    requirementsDigest: admission.requirementsDigest,
+    taskId: admission.task.id,
+  });
+  const reparsed = acceptPlan(plan.receipt.response, plan.accepted.binding, admission.task);
+  if (
+    plan.receipt.role !== Role.Planner ||
+    plan.receipt.invocationId !== plan.accepted.binding.invocationId ||
+    plan.receipt.initialMessages !== 0 ||
+    artifactDigest(reparsed) !== artifactDigest(plan.accepted)
+  ) {
+    throw new Error("Acceptance Plan receipt changed");
+  }
+  if (admission.pilot) {
+    requirePilotReceipt(plan.receipt, admission.pilot);
+  }
+  return plan.accepted;
 }

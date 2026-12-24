@@ -166,6 +166,8 @@ test("an oversized real check result faults without stranding its owned containe
   );
   assert.equal(report.status, "unverified");
   assert.equal(report.attempts[0]?.checks.length, 0);
+  assert.equal(report.repairs, 0);
+  assert.equal(report.repairCause, undefined);
   const container = report.activeCheck?.container;
   assert.ok(container);
   assert.equal(docker("ps", "-a", "--filter", `id=${container}`, "--format", "{{.ID}}"), "");

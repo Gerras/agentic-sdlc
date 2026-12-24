@@ -87,13 +87,14 @@ export function pilotReport(value: ReturnType<typeof report>) {
         : undefined,
     })),
     repairs: value.repairs,
+    repairCause: value.repairCause,
     pending: pending
       ? {
           kind: pending.kind,
           taskId: pending.taskId,
           generation: pending.generation,
           candidateDigest: pending.candidateDigest,
-          reviewDigest: pending.reviewDigest,
+          cause: pending.cause,
           action: consultPrivateDecision,
         }
       : undefined,
