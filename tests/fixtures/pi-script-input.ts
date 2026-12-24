@@ -68,6 +68,13 @@ export function implementationText(mode: ProviderMode) {
   }
 }
 
+/** Gives the bad-edit case a real successor whose assertion still fails. */
+export function repairText(mode: ProviderMode) {
+  return mode === "bad-edit"
+    ? 'return "still unverified";'
+    : 'return quantity === undefined ? "" : String(quantity);';
+}
+
 /** Identifies the fresh role from the production prompt's declared purpose. */
 export function promptRole(text: string) {
   if (text.startsWith("Plan")) {
@@ -80,4 +87,52 @@ export function promptRole(text: string) {
     return "repair";
   }
   return "implement";
+}
+
+/** Checks the exact predecessor handed to Repair by either production trigger. */
+export function assertRepairPrompt(
+  request: Record<string, unknown>,
+  binding: Record<string, unknown>,
+  first: { candidate: unknown; checks: unknown; review: Record<string, unknown> | undefined },
+) {
+  if (first.review) {
+    assert.deepEqual(request.reviewedCandidate, first.candidate);
+    assert.deepEqual(request.checks, first.checks);
+    const review = object(request.review);
+    assert.deepEqual(review.binding, first.review.binding);
+    assert.deepEqual(review.finding, first.review.finding);
+    assert.equal(binding.parentDigest, object(first.candidate).digest);
+    return;
+  }
+  const candidate = object(request.failedCandidate);
+  const cause = object(request.repairCause);
+  assert.equal(cause.kind, "check_failure");
+  assert.equal(binding.repairCauseDigest, cause.digest);
+  assert.equal(binding.parentDigest, candidate.digest);
+  assert.equal(request.review, undefined);
+  assert.ok(Array.isArray(request.failedChecks) && request.failedChecks.length > 0);
+}
+
+/** Verifies the bounded missing-wait diagnostic sent through actual Codex SSE. */
+export function assertFailedPilotRepair(
+  request: Record<string, unknown>,
+  binding: Record<string, unknown>,
+) {
+  const candidate = object(request.failedCandidate);
+  assert.equal(binding.parentDigest, candidate.digest);
+  assert.equal(request.review, undefined);
+  assert.equal(object(request.repairCause).kind, "check_failure");
+  assert.ok(Array.isArray(request.failedChecks));
+  const check = object(request.failedChecks[0]);
+  assert.equal(check.check, "repair-approval-help");
+  assert.ok(Array.isArray(check.assertions));
+  assert.partialDeepStrictEqual(object(check.assertions[0]), {
+    operator: "match",
+    expectedMatch: "/\\bwait\\w*\\b/iu",
+    testOrdinal: 1,
+  });
+  assert.doesNotMatch(
+    JSON.stringify([request.failedChecks, request.checks]),
+    /CLI help explains|TAP version|ERR_ASSERTION|stdout|stderr|actual/u,
+  );
 }

@@ -24,6 +24,7 @@ export interface TestCompletion {
   passed: boolean;
   skipped: boolean;
   todo: boolean;
+  assertion?: { operator?: string; line?: number; expectedMatch?: string };
 }
 
 /** The trusted reporter's two compact native event projections. */
@@ -32,6 +33,21 @@ export type TestObservation = TestSummary | TestCompletion;
 // Node's own test runner executes candidate code in a child process. The reporter runs
 // in the parent and emits only structured test events. Candidate logs reach native TAP
 // as comments rather than this separate reporter destination.
+const patternLimit = 160;
+const assertionOperators = [
+  "match",
+  "doesNotMatch",
+  "strictEqual",
+  "notStrictEqual",
+  "deepStrictEqual",
+  "notDeepStrictEqual",
+  "equal",
+  "deepEqual",
+  "==",
+  "fail",
+  "throws",
+  "rejects",
+];
 const reporterSource = `
 export default async function* (source) {
   for await (const event of source) {
@@ -42,8 +58,24 @@ export default async function* (source) {
       (event.type === "test:pass" || event.type === "test:fail") &&
       data.details?.type === "test"
     ) {
+      const error = data.details.error;
+      const cause = error?.cause;
+      const nodeAssertion = event.type === "test:fail" && error?.code === "ERR_TEST_FAILURE" &&
+        error.failureType === "testCodeFailure" && cause?.name === "AssertionError" &&
+        cause.code === "ERR_ASSERTION" && typeof cause.generatedMessage === "boolean";
+      const frames = nodeAssertion && typeof cause.stack === "string" ? cause.stack.split("\\n").slice(1) : [];
+      const prefix = "file://" + data.file + ":";
+      const frame = frames.find((entry) => entry.trimStart().startsWith("at "));
+      const line = Number(/^([0-9]+):[0-9]+/.exec(frame?.split(prefix)[1] ?? "")?.[1]);
+      const assertion = nodeAssertion && Number.isSafeInteger(line) && line > 0;
+      const pattern = assertion && cause.operator === "match" && cause.expected instanceof RegExp
+        ? String(cause.expected) : "";
+      const operator = assertion && ${JSON.stringify(assertionOperators)}.includes(cause.operator)
+        ? cause.operator : undefined;
       yield JSON.stringify({kind:"test",name:data.name,passed:event.type==="test:pass",
-        skipped:Boolean(data.skip),todo:Boolean(data.todo)})+"\\n";
+        skipped:Boolean(data.skip),todo:Boolean(data.todo),
+        ...(assertion ? {assertion: {operator,line,
+          expectedMatch:pattern && pattern.length <= ${patternLimit} ? pattern : undefined}} : {})})+"\\n";
     }
   }
 }
@@ -109,11 +141,25 @@ function summary(value: Record<string, unknown>): TestSummary | undefined {
 
 /** Validates a single native completed test without accepting suite or ordinary output as a test. */
 function completion(value: Record<string, unknown>): TestCompletion | undefined {
+  const assertion = value.assertion;
   if (
     typeof value.name !== "string" ||
     typeof value.passed !== "boolean" ||
     typeof value.skipped !== "boolean" ||
-    typeof value.todo !== "boolean"
+    typeof value.todo !== "boolean" ||
+    (assertion !== undefined &&
+      (value.passed ||
+        !record(assertion) ||
+        (assertion.operator !== undefined &&
+          (typeof assertion.operator !== "string" ||
+            !assertionOperators.includes(assertion.operator))) ||
+        (assertion.line !== undefined &&
+          (typeof assertion.line !== "number" ||
+            !Number.isSafeInteger(assertion.line) ||
+            assertion.line < 1)) ||
+        (assertion.expectedMatch !== undefined &&
+          (typeof assertion.expectedMatch !== "string" ||
+            assertion.expectedMatch.length > patternLimit))))
   ) {
     return undefined;
   }
@@ -123,6 +169,17 @@ function completion(value: Record<string, unknown>): TestCompletion | undefined 
     passed: value.passed,
     skipped: value.skipped,
     todo: value.todo,
+    ...(assertion
+      ? {
+          assertion: {
+            ...(typeof assertion.operator === "string" && { operator: assertion.operator }),
+            ...(typeof assertion.line === "number" && { line: assertion.line }),
+            ...(typeof assertion.expectedMatch === "string" && {
+              expectedMatch: assertion.expectedMatch,
+            }),
+          },
+        }
+      : {}),
   };
 }
 
@@ -152,34 +209,35 @@ export function observeTestRunner(stderr: string): TestObservation[] | null {
   return observations;
 }
 
-/** Requires real native file and global summaries and the matching number of completed passing tests. */
-export function observedTestsPass(
+/** Counts complete native tests, excluding all skipped, incomplete and non-assertion failures. */
+export function observedAssertionFailures(
   observations: TestObservation[] | null,
   file: string,
   expected: number,
 ) {
   if (!observations) {
-    return false;
+    return undefined;
   }
   const summaries = observations.filter((event) => event.kind === ObservationKind.Summary);
   const completed = observations.filter((event) => event.kind === ObservationKind.Test);
   const [fileSummary, totalSummary] = summaries;
-  return (
+  const failures = completed.filter((event) => !event.passed).length;
+  const valid =
     summaries.length === 2 &&
     fileSummary?.file === `/candidate/${file}` &&
     totalSummary?.file === null &&
     summaries.every(
       ({ counts, success }) =>
-        success &&
+        success === (failures === 0) &&
         counts.tests === expected &&
-        counts.passed === expected &&
-        counts.failed === 0 &&
+        counts.passed === expected - failures &&
+        counts.failed === failures &&
         counts.cancelled === 0 &&
         counts.skipped === 0 &&
         counts.todo === 0,
     ) &&
     JSON.stringify(fileSummary.counts) === JSON.stringify(totalSummary.counts) &&
     completed.length === expected &&
-    completed.every((event) => event.passed && !event.skipped && !event.todo)
-  );
+    completed.every((event) => (event.passed || event.assertion) && !event.skipped && !event.todo);
+  return valid ? failures : undefined;
 }

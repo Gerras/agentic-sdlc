@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {
+  assertRepairPrompt,
   implementationText,
   messageText,
   missingScenario,
   object,
   type ProviderMode,
   promptRole,
+  repairText,
   tool,
 } from "./pi-script-input.js";
 
@@ -66,12 +68,11 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
       }
     }
     if (role === "repair") {
-      assert.deepEqual(request.reviewedCandidate, firstCandidate);
-      assert.deepEqual(request.checks, firstChecks);
-      const review = object(request.review);
-      assert.deepEqual(review.binding, firstReview?.binding);
-      assert.deepEqual(review.finding, firstReview?.finding);
-      assert.equal(binding.parentDigest, object(firstCandidate).digest);
+      assertRepairPrompt(request, binding, {
+        candidate: firstCandidate,
+        checks: firstChecks,
+        review: firstReview,
+      });
     }
 
     if (!followup) {
@@ -104,11 +105,8 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
         path: "src/quantity.mjs",
         edits: [
           {
-            oldText: role === "repair" ? "return String(quantity ?? 0);" : 'return "wrong";',
-            newText:
-              role === "repair"
-                ? 'return quantity === undefined ? "" : String(quantity);'
-                : implementationText(mode),
+            oldText: role === "repair" ? implementationText(mode) : 'return "wrong";',
+            newText: role === "repair" ? repairText(mode) : implementationText(mode),
           },
         ],
       };

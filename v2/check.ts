@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { observedTestsPass, observeTestRunner } from "./check-observations.js";
+import { observedAssertionFailures, observeTestRunner } from "./check-observations.js";
 
 export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
 /** Determines when a required check first executes in the delivery loop. */
 export type CheckPhase = (typeof CheckPhase)[keyof typeof CheckPhase];
+export const CheckOutcome = {
+  Passed: "passed",
+  AssertionFailed: "assertion_failed",
+  Inconclusive: "inconclusive",
+} as const;
 
 /** One approved Node test file and the exact number of independently expected tests. */
 export interface NamedCheck {
@@ -52,10 +57,12 @@ export function checkResult(
   check: NamedCheck,
   result: { stdout: string; stderr: string; status: number },
 ) {
+  const observations = observeTestRunner(result.stderr);
+  const failures = observedAssertionFailures(observations, check.file, check.tests);
   const expected = {
     tests: check.tests,
-    pass: check.tests,
-    fail: 0,
+    pass: check.tests - (failures ?? 0),
+    fail: failures,
     skipped: 0,
     cancelled: 0,
     todo: 0,
@@ -63,19 +70,23 @@ export function checkResult(
   const summary = result.stdout.match(
     /(?:^|\r?\n)# tests (?<tests>\d+)\r?\n# suites \d+\r?\n# pass (?<pass>\d+)\r?\n# fail (?<fail>\d+)\r?\n# cancelled (?<cancelled>\d+)\r?\n# skipped (?<skipped>\d+)\r?\n# todo (?<todo>\d+)\r?\n# duration_ms \d+(?:\.\d+)?\r?\n?$/u,
   );
-  const observations = observeTestRunner(result.stderr);
-  const passed =
-    result.status === 0 &&
-    observedTestsPass(observations, check.file, check.tests) &&
+  let outcome: (typeof CheckOutcome)[keyof typeof CheckOutcome] = CheckOutcome.Inconclusive;
+  if (
+    failures !== undefined &&
+    result.status === (failures === 0 ? 0 : 1) &&
     /^TAP version 13\r?\n/u.test(result.stdout) &&
-    Object.entries(expected).every(([key, value]) => Number(summary?.groups?.[key]) === value);
+    Object.entries(expected).every(([key, value]) => Number(summary?.groups?.[key]) === value)
+  ) {
+    outcome = failures === 0 ? CheckOutcome.Passed : CheckOutcome.AssertionFailed;
+  }
   return {
     name: check.name,
     phase: check.phase,
     file: check.file,
     expectedTests: check.tests,
     digest: candidateDigest,
-    passed,
+    outcome,
+    passed: outcome === CheckOutcome.Passed,
     exitCode: result.status,
     stdout: result.stdout,
     stderr: result.stderr,
