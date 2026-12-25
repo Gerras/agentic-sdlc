@@ -82,6 +82,8 @@ export function cliLauncher(
       marker: marker.promise,
       admitted: admitted.promise,
       close: () => child.stdin.write("close\n"),
+      input: (value: string) => child.stdin.write(value),
+      endInput: (value: string) => child.stdin.end(value),
       display: () => stderr,
       disconnectDisplay: () => child.stderr.destroy(),
     };

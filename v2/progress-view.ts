@@ -34,7 +34,20 @@ function action(state: {
   status: RunState["status"];
   pending?: RunState["pending"];
   authPending?: RunState["authPending"];
+  budgetBlocker?: string | undefined;
 }) {
+  if (state.status === RunStatus.Cancelled) {
+    return "Developer: inspect the private report and decide how to handle unfinished work.";
+  }
+  if (state.status === RunStatus.Cancelling) {
+    return "Cancellation requested. Resume only to finish native cancellation.";
+  }
+  if (state.budgetBlocker) {
+    return "Developer: inspect the private report. No inference capacity remains.";
+  }
+  if (state.status === RunStatus.Paused) {
+    return "Pause confirmed. Explicitly resume this run or cancel it.";
+  }
   if (state.authPending) {
     return "Restore subscription, then explicitly resume the original run.";
   }
@@ -106,11 +119,13 @@ export function runProgress(state: RunState) {
       `Review finding: ${safeLabel(scenario?.scenario ?? finding.scenarioId)} on candidate ${candidateReference(finding.candidateDigest)}. Detail in private report.`,
     );
   }
-  if (state.repairs > 0) {
-    const execution = state.executions.at(-1);
+  for (const execution of state.executions) {
     lines.push(
-      `Repair ${state.repairs}${execution ? ` generation ${execution.generation}: ${safeLabel(execution.status)}` : " scheduled"}`,
+      `Repair ${state.repairs} generation ${execution.generation}: ${safeLabel(execution.status)}`,
     );
+  }
+  if (state.repairs > 0 && state.executions.length === 0) {
+    lines.push(`Repair ${state.repairs} scheduled`);
   }
   const next = action(state);
   if (next) {
@@ -176,6 +191,27 @@ export function roleProgress(activity: RoleActivity) {
   }
 }
 
+/** Keeps reconciliation and outstanding work visible without exposing the private process identity. */
+function remainingWork(value: ReturnType<typeof report>) {
+  if (value.status === RunStatus.Accepted) {
+    return "Developer review before integration";
+  }
+  if (value.activeCheck || value.cancelledCheck) {
+    const check = value.activeCheck ?? value.cancelledCheck;
+    return `Check ${safeLabel(check?.check.name ?? "")} needs a fresh result`;
+  }
+  if (!value.plan) {
+    return "Plan, implementation, checks and review";
+  }
+  if (value.attempts.length === 0) {
+    return "Implementation, checks and review";
+  }
+  if (value.repairs > 0 && value.attempts.length === 1) {
+    return "Repair, fresh checks and independent review";
+  }
+  return "Required checks and independent approval";
+}
+
 /** The compact safe final view for interactive stdout, sourced from the validated committed report. */
 export function interactiveReport(value: ReturnType<typeof report>) {
   const candidate = value.attempts.at(-1)?.candidate;
@@ -184,6 +220,10 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     change: safeLabel(value.change),
     task: safeLabel(value.task),
     status: value.status,
+    responsible: "developer",
+    remainingWork: remainingWork(value),
+    candidateHistory: value.attempts.map(({ candidate }) => candidateReference(candidate.digest)),
+    repairAttempts: value.executions.map(({ generation, status }) => ({ generation, status })),
     ...(value.status === RunStatus.Accepted ? { integration: "awaiting developer review" } : {}),
     budget: {
       maximum: value.budget.maximumSubmissions,

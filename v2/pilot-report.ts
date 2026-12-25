@@ -3,9 +3,11 @@ import { artifactDigest } from "./bindings.js";
 import type { report } from "./durable-report.js";
 import type { RoleReceipt } from "./invoke.js";
 import { pilotChecks } from "./pilot-prompt.js";
+import { RunStatus } from "./workflow-state.js";
 
 const restoreSubscription = "Restore the dedicated Pi subscription and explicitly resume this run.";
 const consultPrivateDecision = "Consult private run evidence for the scoped decision.";
+const inspectCheckpoint = "Inspect the private checkpoint before taking further action.";
 
 /** Keeps role provenance but omits raw response, prompt, host roots, tool args and binaries. */
 function roleEvidence(receipt: RoleReceipt) {
@@ -95,7 +97,12 @@ export function pilotReport(value: ReturnType<typeof report>) {
           generation: pending.generation,
           candidateDigest: pending.candidateDigest,
           cause: pending.cause,
-          action: consultPrivateDecision,
+          action:
+            value.status === RunStatus.Paused ||
+            value.status === RunStatus.Cancelling ||
+            value.budgetBlocker
+              ? inspectCheckpoint
+              : consultPrivateDecision,
         }
       : undefined,
     authPending: value.authPending
@@ -103,7 +110,12 @@ export function pilotReport(value: ReturnType<typeof report>) {
           taskId: value.authPending.taskId,
           phase: value.authPending.phase,
           blocker: value.authPending.blocker,
-          action: restoreSubscription,
+          action:
+            value.status === RunStatus.Paused ||
+            value.status === RunStatus.Cancelling ||
+            value.budgetBlocker
+              ? inspectCheckpoint
+              : restoreSubscription,
         }
       : undefined,
     acceptance: value.acceptance,
@@ -130,6 +142,7 @@ const safeDiagnostics = new Set([
   "Admitted subscription supervisor or route changed",
   "Explicit delivery route does not match stored admission",
   "Incompatible or stale operator decision",
+  "Resume the paused run before delivering an operator decision",
   "Incompatible subscription authentication wake",
   "Subscription authentication wake refused",
   "Durable graceful close completed; resume the original run",

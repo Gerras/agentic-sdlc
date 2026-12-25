@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 const deliveryWorkflow = "delivery";
@@ -15,6 +14,8 @@ async function main() {
   const { values } = parseArgs({
     options: {
       resume: { type: "string" },
+      cancel: { type: "string" },
+      controls: { type: "boolean" },
       "qualify-subscription": { type: "boolean" },
       "subscription-delivery": { type: "boolean" },
       "max-submissions": { type: "string" },
@@ -35,6 +36,10 @@ async function main() {
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
+    console.log(
+      "Delivery controls: add --controls to start or resume. Terminal: p pause, Ctrl+X cancel, Ctrl+C close. Redirected input: pause, cancel or close on a separate line.",
+    );
+    console.log("agentic-sdlc --cancel <run UUID> --state-dir <dir> [--subscription-delivery]");
     console.log(
       "agentic-sdlc --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
     );
@@ -60,16 +65,9 @@ async function main() {
     );
     return;
   }
-  const controller = new AbortController();
-  const close = () => controller.abort();
-  process.on("SIGINT", close);
-  process.on("SIGTERM", close);
-  const input = values["close-on-input"] ? createInterface({ input: process.stdin }) : undefined;
-  input?.on("line", (line) => {
-    if (line.trim() === "close") {
-      close();
-    }
-  });
+  const { cliControls, validateControls } = await import("./cli-controls.js");
+  validateControls(values);
+  const controller = cliControls(Boolean(values.controls), Boolean(values["close-on-input"]));
   try {
     if (values.history) {
       if (
@@ -134,6 +132,10 @@ async function main() {
       return;
     }
     const live = values["subscription-delivery"] === true;
+    if (values.cancel) {
+      const { cancelDelivery } = await import("./cli-controls.js");
+      return await cancelDelivery(values["state-dir"], values.cancel, live);
+    }
     if (
       live &&
       (!values["state-dir"] ||
@@ -173,6 +175,7 @@ async function main() {
       await deliveryCommand(
         (context) => resume(stateDir, runId, values.decision, controller.signal, live, context),
         live,
+        controller.dispose,
       );
       return;
     }
@@ -214,7 +217,7 @@ async function main() {
       subscriptionDelivery: live,
     };
     const { deliveryCommand } = await import("./cli-report.js");
-    await deliveryCommand((context) => start(request, context), live);
+    await deliveryCommand((context) => start(request, context), live, controller.dispose);
   } catch (error) {
     if (values["subscription-delivery"]) {
       const { safePilotDiagnostic } = await import("./pilot-report.js");
@@ -224,12 +227,7 @@ async function main() {
     }
     throw error;
   } finally {
-    process.removeListener("SIGINT", close);
-    process.removeListener("SIGTERM", close);
-    input?.close();
-    if (input) {
-      process.stdin.pause();
-    }
+    controller.dispose();
   }
 }
 try {

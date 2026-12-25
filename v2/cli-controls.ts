@@ -1,0 +1,120 @@
+import { createInterface } from "node:readline";
+import { isKeyRelease, isKeyRepeat, matchesKey, ProcessTerminal } from "@earendil-works/pi-tui";
+import { ControlAction, OperatorRequest } from "./control.js";
+
+/** Addresses a dormant run without selecting a new task or waking its ordinary delivery phases. */
+export async function cancelDelivery(directory: string | undefined, runId: string, live: boolean) {
+  if (!directory) {
+    throw new Error("Cancel requires --cancel <run UUID> --state-dir <dir>");
+  }
+  const { resume } = await import("./start.js");
+  const { deliveryCommand } = await import("./cli-report.js");
+  const signal = AbortSignal.abort(OperatorRequest.Cancel);
+  await deliveryCommand(
+    (context) => resume(directory, runId, undefined, signal, live, context),
+    live,
+  );
+}
+
+/** Keeps a dormant cancel separate from starts, resume, decisions and subscription qualification. */
+export function validateControls(values: Record<string, unknown>) {
+  if (values.controls && (values.history || values["qualify-subscription"])) {
+    throw new Error("Controls require a delivery start or resume");
+  }
+  const allowed = ["cancel", "state-dir", "subscription-delivery"];
+  if (
+    values.cancel !== undefined &&
+    (!values.cancel || Object.keys(values).some((key) => !allowed.includes(key)))
+  ) {
+    throw new Error("Cancel requires a single run UUID and its original delivery route");
+  }
+}
+
+/** Connects one explicit input channel to the owning CLI's shutdown signal and restores it on exit. */
+export function cliControls(enabled: boolean, legacyClose: boolean) {
+  if (enabled && legacyClose) {
+    throw new Error("Choose either --controls or --close-on-input");
+  }
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  /** A request is provisional until the owner closes or joins its native tasks. */
+  function request(action: typeof ControlAction.Pause | typeof ControlAction.Cancel) {
+    if (controller.signal.aborted) {
+      return;
+    }
+    controller.abort(
+      action === ControlAction.Pause ? OperatorRequest.Pause : OperatorRequest.Cancel,
+    );
+    if (process.stderr.isTTY) {
+      try {
+        process.stderr.write(
+          `[pi] ${action === ControlAction.Pause ? "Pause" : "Cancel"} requested. Waiting for native tasks.\n`,
+        );
+      } catch {
+        // A failed display cannot revoke the request.
+      }
+    }
+  }
+  let terminal =
+    enabled && process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY
+      ? new ProcessTerminal()
+      : undefined;
+  const input =
+    !terminal && (enabled || legacyClose)
+      ? createInterface({ input: process.stdin, terminal: false })
+      : undefined;
+  input?.on("line", (line) => {
+    if (legacyClose && line.trim() === ControlAction.Close) {
+      close();
+    }
+    // readline also emits an unterminated final fragment at EOF. Never authorize it.
+    if (!enabled || process.stdin.readableEnded) {
+      return;
+    }
+    if (line === ControlAction.Pause) {
+      request(ControlAction.Pause);
+    } else if (line === ControlAction.Cancel) {
+      request(ControlAction.Cancel);
+    } else if (line === ControlAction.Close) {
+      close();
+    }
+  });
+  if (terminal) {
+    terminal.start(
+      (key) => {
+        if (key.startsWith("\x1b[200~") || isKeyRelease(key) || isKeyRepeat(key)) {
+          return;
+        }
+        if (matchesKey(key, "p")) {
+          request(ControlAction.Pause);
+        } else if (matchesKey(key, "ctrl+x")) {
+          request(ControlAction.Cancel);
+        } else if (matchesKey(key, "ctrl+c")) {
+          close();
+        }
+      },
+      () => {},
+    );
+    process.stderr.write("[pi] p pause | Ctrl+X cancel | Ctrl+C close\n");
+  }
+  process.on("SIGINT", close);
+  process.on("SIGTERM", close);
+  return {
+    signal: controller.signal,
+    /** Removes input ownership even when a command fails or a native task parks. */
+    dispose() {
+      process.removeListener("SIGINT", close);
+      process.removeListener("SIGTERM", close);
+      try {
+        terminal?.stop();
+      } catch {
+        // A disconnected terminal cannot change a committed outcome.
+      }
+      terminal = undefined;
+      input?.close();
+      if (input) {
+        process.stdin.pause();
+      }
+    },
+  };
+}

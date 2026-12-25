@@ -1,22 +1,58 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Context } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
 import { CheckPhase, namedCheck } from "./check.js";
-import { databaseFile, RunBusyError, runDelivery } from "./durable-host.js";
+import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { requirePilotTask } from "./pilot-admission.js";
 import { initializePi } from "./roles.js";
+import type { ReservedStart } from "./run-admission.js";
 import { reserveStart } from "./start-catalog.js";
 import { initializationFailure, resolveStart, type StartRequest } from "./start-inputs.js";
 
 export type { StartRequest } from "./start-inputs.js";
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
 export const StartStatus = { Busy: "busy" } as const;
+
+/** Reopens after a controlled stop solely to confirm the committed result, never to redispatch. */
+async function runDelivery(
+  directory: string,
+  start?: ReservedStart,
+  decision?: string,
+  closeSignal?: AbortSignal,
+  subscriptionDelivery = false,
+  context: Context = BACKGROUND_CONTEXT,
+) {
+  const result = await ownRun(
+    directory,
+    start,
+    decision,
+    closeSignal,
+    subscriptionDelivery,
+    context,
+  );
+  if (result) {
+    return result;
+  }
+  const observed = await ownRun(
+    directory,
+    undefined,
+    undefined,
+    undefined,
+    subscriptionDelivery,
+    context,
+    true,
+  );
+  if (!observed) {
+    throw new Error("Missing stopped run evidence");
+  }
+  return observed;
+}
 
 /** Materializes an immutable admitted candidate only while the reserved run owns its store. */
 async function prepareStart(

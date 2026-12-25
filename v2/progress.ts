@@ -13,14 +13,15 @@ import {
   stageProgress,
 } from "./progress-view.js";
 import { type RoleActivity, roleActivityKey } from "./role-activity.js";
-import { runObserverKey } from "./run-observer.js";
+import { runObserverKey, type TaskTiming } from "./run-observer.js";
 import type { start } from "./start.js";
-import { Run, RunStatus, stateOf } from "./workflow-state.js";
+import { Run, RunStatus, stateOf, WriterExecutionStatus } from "./workflow-state.js";
 
 const minimumWidth = 24;
 const maximumWidth = 160;
 const maximumFrameLines = 20;
 const defaultWidth = 80;
+const millisecondsPerSecond = 1000;
 const prefix = "[pi] ";
 const WatchKind = { Value: "value" } as const;
 
@@ -31,6 +32,7 @@ function shellProgress(output: NodeJS.WriteStream) {
   let previousGraph = new Set<string>();
   let previousBudget = "";
   let previousRun = new Set<string>();
+  let timing: TaskTiming | undefined;
   const disable = () => {
     active = false;
   };
@@ -56,7 +58,10 @@ function shellProgress(output: NodeJS.WriteStream) {
   }
 
   /** Attaches a serialized native watch with an initial snapshot; presentation failures end only the view. */
-  function follow<T>(watch: WatchHandle<T> | undefined, project: (value: T) => void) {
+  async function follow<T>(
+    watch: WatchHandle<T> | undefined,
+    project: (value: T) => void | Promise<void>,
+  ) {
     if (!watch) {
       disable();
       return;
@@ -64,7 +69,7 @@ function shellProgress(output: NodeJS.WriteStream) {
     watches.push(watch);
     try {
       if (active) {
-        project(watch.value);
+        await project(watch.value);
       }
       watch.start(async (call) => {
         if (!active) {
@@ -72,7 +77,7 @@ function shellProgress(output: NodeJS.WriteStream) {
         }
         try {
           if (call.kind === WatchKind.Value) {
-            project(call.value);
+            await project(call.value);
           } else {
             disable();
           }
@@ -85,7 +90,21 @@ function shellProgress(output: NodeJS.WriteStream) {
     }
   }
 
+  /** Recomputes unfinished time at render, but fixes terminal duration to the native end stamp. */
+  function elapsed() {
+    if (timing?.startedAt === undefined) {
+      return [];
+    }
+    const duration = (timing.endedAt ?? Date.now()) - timing.startedAt;
+    return [
+      `Elapsed ${Math.max(0, Math.floor(duration / millisecondsPerSecond))}s including waits`,
+    ];
+  }
+
   return {
+    timing: (task: TaskTiming) => {
+      timing = task;
+    },
     activity: (event: RoleActivity) => show([roleProgress(event)]),
     /** Reconstructs committed progress from the same owning Durable process, never from a report file. */
     async watch(harness: Harness, id: ConversationId, context: Context) {
@@ -93,24 +112,34 @@ function shellProgress(output: NodeJS.WriteStream) {
         return;
       }
       try {
-        follow(await harness.watchDoc(Run, id, context), (doc) => {
-          const lines = runProgress(stateOf(doc.state));
+        let taskId: ReturnType<typeof stateOf>["workflowTask"];
+        await follow(await harness.watchDoc(Run, id, context), (doc) => {
+          const state = stateOf(doc.state);
+          taskId = state.workflowTask;
+          const lines = runProgress(state);
           show(lines.filter((line) => !previousRun.has(line)));
           previousRun = new Set(lines);
         });
-        follow(await harness.watchDoc(Budget, id, context), (doc) => {
+        await follow(await harness.watchDoc(Budget, id, context), (doc) => {
           const line = budgetProgress(budgetSummary(doc));
           if (line !== previousBudget) {
             show([line]);
           }
           previousBudget = line;
         });
-        follow(await harness.watchTaskGraph(context), (graph) => {
+        await follow(await harness.watchTaskGraph(context), async (graph) => {
           const lines = Object.values(graph.tasks)
             .map(stageProgress)
             .filter((line): line is string => line !== undefined);
           show(lines.filter((line) => !previousGraph.has(line)));
           previousGraph = new Set(lines);
+          const task = taskId && (await harness.getTask(taskId, context));
+          if (task?.startedAt !== undefined) {
+            timing = task;
+            if (lines.length > 0) {
+              show(elapsed());
+            }
+          }
         });
       } catch {
         disable();
@@ -123,6 +152,22 @@ function shellProgress(output: NodeJS.WriteStream) {
         value.status === RunStatus.Accepted ? "accepted, awaiting developer review" : value.status;
       show([
         `Run ${safeLabel(result.runId)}: ${statusText}`,
+        ...elapsed(),
+        `Developer | Remaining: ${result.remainingWork}`,
+        ...(value.status === RunStatus.Paused && value.activeCheck
+          ? ["Check stopped. Reconcile its recorded launch on resume."]
+          : []),
+        ...(value.status === RunStatus.Paused &&
+        value.implementations.at(-1)?.status === WriterExecutionStatus.Running
+          ? ["Implementation paused. Resume to retry in a fresh workspace."]
+          : []),
+        ...(value.status === RunStatus.Paused &&
+        value.executions.at(-1)?.status === WriterExecutionStatus.Running
+          ? ["Repair interrupted. Resume to reconcile its generation before any retry."]
+          : []),
+        ...(value.status === RunStatus.Paused && value.budget.held > 0
+          ? ["Unresolved send retained. Inspect the private report."]
+          : []),
         budgetProgress(value.budget),
         ...(result.budgetBlocker ? [result.budgetBlocker] : []),
         ...(result.nextAction ? [result.nextAction] : []),
@@ -160,7 +205,10 @@ export async function withProgress(action: (context: Context) => ReturnType<type
   if (display || process.stdout.isTTY || process.stderr.isTTY) {
     context = withContextValue(
       runObserverKey,
-      { quietDiagnostics: true, ...(display ? { watch: display.watch } : {}) },
+      {
+        quietDiagnostics: true,
+        ...(display ? { watch: display.watch, timing: display.timing } : {}),
+      },
       context,
     );
   }

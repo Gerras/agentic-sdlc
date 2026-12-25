@@ -3,15 +3,17 @@ import { join, relative, resolve } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { PauseStatus } from "./control.js";
 import { TaskStatus } from "./durable-contract.js";
 import { databaseFile } from "./durable-host.js";
 import { pendingBlocker, reportStatus, terminalEvidence } from "./durable-report.js";
 import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { readBudget } from "./inference-budget.js";
 import { requireReservation } from "./run-admission.js";
+import { requirePauseIdentity } from "./run-control.js";
 import { type StartReservation, startHistory } from "./start-catalog.js";
 import { outside } from "./start-inputs.js";
-import { Run, readRun } from "./workflow-state.js";
+import { Run, RunStatus, stateOf } from "./workflow-state.js";
 
 const HistoryStatus = {
   Reserved: "reserved",
@@ -78,13 +80,14 @@ async function historyItem(directory: string, reservation: StartReservation) {
       return { ...common, status: HistoryStatus.Reserved };
     }
     const root = await harness.root(context);
-    if (!(await harness.snapshot(Run, root.id, context))?.state) {
+    const doc = await harness.snapshot(Run, root.id, context);
+    if (!doc?.state) {
       if (reservation.storeIdentity) {
         throw new Error("Reserved run store identity changed");
       }
       return { ...common, status: HistoryStatus.Reserved };
     }
-    const state = await readRun(harness, root.id, context);
+    const state = stateOf(doc.state);
     requireReservation(state.admission, reservation);
     if (!state.workflowTask || state.admission.directory !== runDir) {
       throw new Error("Stored run does not match reserved start");
@@ -103,6 +106,15 @@ async function historyItem(directory: string, reservation: StartReservation) {
       task.state.status === TaskStatus.Terminal
         ? await terminalEvidence(harness, state, budget, task.state.outcome, context)
         : { blocked: pendingBlocker(state, budget, task.state.checkpoint), failure: undefined };
+    if (task.state.status !== TaskStatus.Terminal) {
+      if (task.abortRequested) {
+        state.status = RunStatus.Cancelling;
+      } else if (doc.control) {
+        requirePauseIdentity(doc.control, state);
+        state.status =
+          doc.control.status === PauseStatus.Requested ? RunStatus.Pausing : RunStatus.Paused;
+      }
+    }
     return {
       ...common,
       status: HistoryStatus.Admitted,

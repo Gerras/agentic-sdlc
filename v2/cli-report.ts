@@ -9,8 +9,10 @@ import { RunStatus } from "./workflow-state.js";
 export async function deliveryCommand(
   action: (context: Context) => ReturnType<typeof start>,
   subscription: boolean,
+  releaseInput?: () => void,
 ) {
   const result = await withProgress(action);
+  releaseInput?.();
   console.log(JSON.stringify(deliveryOutput(result, subscription), null, 2));
   if (result.status !== RunStatus.Accepted) {
     process.exitCode = 1;
@@ -37,6 +39,7 @@ const safeDiagnostics = new Set([
   "Reserved run store identity changed",
   "Missing reserved run identity",
   "Incompatible or stale operator decision",
+  "Resume the paused run before delivering an operator decision",
   "Durable graceful close completed; resume the original run",
   "The run directory must be outside the project",
   "Expected a positive maximum submission count",

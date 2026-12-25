@@ -74,7 +74,15 @@ export function report(
   acceptance?: Acceptance,
   observing = false,
 ) {
-  if (!state.plan && !blocked && !failure && !state.authPending && !observing) {
+  if (
+    !state.plan &&
+    !blocked &&
+    !failure &&
+    !state.authPending &&
+    !observing &&
+    state.status !== RunStatus.Paused &&
+    state.status !== RunStatus.Cancelled
+  ) {
     throw new Error("Delivery has no accepted Plan");
   }
   if (state.status === RunStatus.Accepted && !acceptance) {
@@ -99,6 +107,7 @@ export function report(
     plan: state.plan,
     attempts: state.attempts,
     activeCheck: state.activeCheck,
+    cancelledCheck: state.cancelledCheck,
     repairs: state.repairs,
     repairCause: state.repairCause,
     workflowTask: state.workflowTask,
@@ -162,6 +171,9 @@ export async function terminalEvidence(
   outcome: TaskOutcome<Acceptance | null>,
   context: Context,
 ) {
+  if (outcome.status === TaskOutcomeStatus.Aborted && state.status === RunStatus.Cancelled) {
+    return { blocked: undefined, failure: undefined, acceptance: undefined };
+  }
   if (outcome.status !== TaskOutcomeStatus.Completed) {
     return failedEvidence(harness, state, budget, outcome, context);
   }
