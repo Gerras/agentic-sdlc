@@ -42,6 +42,22 @@ async function main() {
     console.log(
       "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state",
     );
+    console.log("\nRepair approval example:");
+    console.log(
+      "Confirm pending.kind is approve-repair. Inspect the failed check or review finding, then review the candidate patch before using pending.token from the same run's private report.json.",
+    );
+    console.log(
+      'node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state --decision "<pending-token>"',
+    );
+    console.log(
+      "Replace the example run UUID, state directory, and token with your run's values. Keep the token private; withhold the decision to leave the run waiting.",
+    );
+    console.log(
+      "Add --subscription-delivery on resume only if the run originally started with that flag.",
+    );
+    console.log(
+      "Approval permits one repair attempt. You decide whether to integrate the patch. Help does not open a saved run or submit a decision.",
+    );
     return;
   }
   const controller = new AbortController();
