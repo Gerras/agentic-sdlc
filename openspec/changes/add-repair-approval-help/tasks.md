@@ -2,7 +2,9 @@
 
 ## 1. CLI help
 
-- [ ] 1.1 Add the repair approval guidance and worked command to the existing help output in v2/cli.ts. Preserve existing lines and pass the protected repair-approval-help check.
+- [x] 1.1 Add the repair approval guidance and worked command to the existing help output in v2/cli.ts. Preserve existing lines and pass the protected repair-approval-help check.
+
+  The developer approved [PR #64](https://github.com/Gerras/agentic-sdlc/pull/64) with guidance for both failed checks and review findings. The [integration check](../build-local-sdlc-harness/verification-8.4.md#integration) confirmed both protected help scenarios and the built CLI output on `main`.
 
 ```harness-tasks
 {
