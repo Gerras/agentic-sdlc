@@ -19,7 +19,7 @@ export type { StartRequest } from "./start-inputs.js";
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
 export const StartStatus = { Busy: "busy" } as const;
 
-/** Reopens after a controlled stop solely to confirm the committed result, never to redispatch. */
+/** Runs delivery once and confirms the committed outcome if the owner stopped without a report. */
 async function runDelivery(
   directory: string,
   start?: ReservedStart,
@@ -36,9 +36,15 @@ async function runDelivery(
     subscriptionDelivery,
     context,
   );
-  if (result) {
-    return result;
-  }
+  return result ?? confirmStoppedRun(directory, subscriptionDelivery, context);
+}
+
+/** Reopens for inspection only and requires a report from the stopped run without redispatch. */
+async function confirmStoppedRun(
+  directory: string,
+  subscriptionDelivery: boolean,
+  context: Context,
+) {
   const observed = await ownRun(
     directory,
     undefined,
