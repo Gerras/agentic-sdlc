@@ -153,6 +153,7 @@ test("a fresh reviewer rejecting B cannot spend a second Repair after a failed c
   assert.equal(report.executions.length, 1);
   assert.equal(report.attempts[0]?.review, undefined);
   assert.equal(report.attempts[1]?.review?.result?.decision, "changes_requested");
+  assert.equal(report.repeatedFailure, undefined);
   assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
   assert.equal(run.provider.arrivals.length, 8);
 });

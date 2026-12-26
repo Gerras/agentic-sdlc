@@ -24,7 +24,7 @@ export interface TestCompletion {
   passed: boolean;
   skipped: boolean;
   todo: boolean;
-  assertion?: { operator?: string; line?: number; expectedMatch?: string };
+  assertion?: { operator?: string; line?: number; column?: number; expectedMatch?: string };
 }
 
 /** The trusted reporter's two compact native event projections. */
@@ -66,7 +66,9 @@ export default async function* (source) {
       const frames = nodeAssertion && typeof cause.stack === "string" ? cause.stack.split("\\n").slice(1) : [];
       const prefix = "file://" + data.file + ":";
       const frame = frames.find((entry) => entry.trimStart().startsWith("at "));
-      const line = Number(/^([0-9]+):[0-9]+/.exec(frame?.split(prefix)[1] ?? "")?.[1]);
+      const site = /^([0-9]+):([0-9]+)/.exec(frame?.split(prefix)[1] ?? "");
+      const line = Number(site?.[1]);
+      const column = Number(site?.[2]);
       const assertion = nodeAssertion && Number.isSafeInteger(line) && line > 0;
       const pattern = assertion && cause.operator === "match" && cause.expected instanceof RegExp
         ? String(cause.expected) : "";
@@ -74,7 +76,7 @@ export default async function* (source) {
         ? cause.operator : undefined;
       yield JSON.stringify({kind:"test",name:data.name,passed:event.type==="test:pass",
         skipped:Boolean(data.skip),todo:Boolean(data.todo),
-        ...(assertion ? {assertion: {operator,line,
+        ...(assertion ? {assertion: {operator,line,column,
           expectedMatch:pattern && pattern.length <= ${patternLimit} ? pattern : undefined}} : {})})+"\\n";
     }
   }
@@ -153,10 +155,11 @@ function completion(value: Record<string, unknown>): TestCompletion | undefined 
         (assertion.operator !== undefined &&
           (typeof assertion.operator !== "string" ||
             !assertionOperators.includes(assertion.operator))) ||
-        (assertion.line !== undefined &&
-          (typeof assertion.line !== "number" ||
-            !Number.isSafeInteger(assertion.line) ||
-            assertion.line < 1)) ||
+        [assertion.line, assertion.column].some(
+          (value) =>
+            value !== undefined &&
+            (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1),
+        ) ||
         (assertion.expectedMatch !== undefined &&
           (typeof assertion.expectedMatch !== "string" ||
             assertion.expectedMatch.length > patternLimit))))
@@ -174,6 +177,7 @@ function completion(value: Record<string, unknown>): TestCompletion | undefined 
           assertion: {
             ...(typeof assertion.operator === "string" && { operator: assertion.operator }),
             ...(typeof assertion.line === "number" && { line: assertion.line }),
+            ...(typeof assertion.column === "number" && { column: assertion.column }),
             ...(typeof assertion.expectedMatch === "string" && {
               expectedMatch: assertion.expectedMatch,
             }),
