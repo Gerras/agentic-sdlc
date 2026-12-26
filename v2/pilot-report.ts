@@ -90,6 +90,7 @@ export function pilotReport(value: ReturnType<typeof report>) {
     })),
     repairs: value.repairs,
     repairCause: value.repairCause,
+    repeatedFailure: value.repeatedFailure,
     pending: pending
       ? {
           kind: pending.kind,

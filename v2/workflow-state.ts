@@ -17,6 +17,7 @@ import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
+import type { RepeatedFailure } from "./repeated-failure.js";
 import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
@@ -99,6 +100,7 @@ export type RunState = {
   repairs: number;
   repairTask?: TaskId<null>;
   repairCause?: RepairCause;
+  repeatedFailure?: RepeatedFailure;
   executions: WriterExecution[];
   implementations: WriterExecution[];
   pending?: PendingDecision;

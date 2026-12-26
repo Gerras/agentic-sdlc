@@ -7,6 +7,7 @@ import { DeliveryTaskKind, RepairTaskKind, TaskStatus } from "./durable-contract
 import type { report } from "./durable-report.js";
 import type { budgetSummary } from "./inference-budget.js";
 import { RepairCauseKind } from "./repair-cause.js";
+import { repeatReason } from "./repeated-failure.js";
 import { ActivityKind, type RoleActivity } from "./role-activity.js";
 import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
 
@@ -240,6 +241,8 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     patchDigest: candidate?.patchDigest,
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,
-    nextAction: action(value) ?? (value.resumeRequired ? "Explicitly resume this run." : undefined),
+    nextAction: value.repeatedFailure
+      ? repeatReason
+      : (action(value) ?? (value.resumeRequired ? "Explicitly resume this run." : undefined)),
   };
 }
