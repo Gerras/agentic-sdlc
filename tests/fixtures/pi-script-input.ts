@@ -20,7 +20,25 @@ export type ProviderMode =
   | "wrong-plan"
   | "missing-check";
 
+/** One parsed provider turn, shared by the role fixtures for prompt and tool assertions. */
+export type ScriptTurn = {
+  mode: ProviderMode;
+  request: Record<string, unknown>;
+  binding: Record<string, unknown>;
+  text: string;
+  messages: Record<string, unknown>[];
+  followup: boolean;
+  toolResult: (id: string) => Record<string, unknown> | undefined;
+};
+
 export const missingScenario = "quantity#Preserve%20blank/Missing%20quantity";
+
+/** Keeps the first candidate and its Review evidence for Repair and stale-result probes. */
+export type FirstReview = {
+  candidate: unknown;
+  checks: unknown;
+  review: Record<string, unknown> | undefined;
+};
 
 /** Narrows controlled provider requests without relying on an application-side test binding. */
 export function object(value: unknown): Record<string, unknown> {
@@ -93,7 +111,7 @@ export function promptRole(text: string) {
 export function assertRepairPrompt(
   request: Record<string, unknown>,
   binding: Record<string, unknown>,
-  first: { candidate: unknown; checks: unknown; review: Record<string, unknown> | undefined },
+  first: FirstReview,
 ) {
   if (first.review) {
     assert.deepEqual(request.reviewedCandidate, first.candidate);

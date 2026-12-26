@@ -1,25 +1,23 @@
 import assert from "node:assert/strict";
 import {
-  assertRepairPrompt,
-  implementationText,
+  type FirstReview,
   messageText,
   missingScenario,
   object,
   type ProviderMode,
   promptRole,
-  repairText,
-  tool,
 } from "./pi-script-input.js";
+import { planReply } from "./pi-script-plan.js";
+import { reviewReply } from "./pi-script-review.js";
+import { implementScript, repairReply } from "./pi-script-writer.js";
 
 export { missingScenario, type ProviderMode };
 
-/** Remembers actual provider requests and optionally supplies a synthetic finding observation. */
+/** Routes each provider turn while keeping the original Plan and Review local to this run. */
 export function deliveryScript(mode: ProviderMode, metadata: readonly object[], finding?: string) {
   let plan: unknown;
-  let firstReview: Record<string, unknown> | undefined;
-  let firstCandidate: unknown;
-  let firstChecks: unknown;
-  let originalImplementation: unknown;
+  const first: FirstReview = { candidate: undefined, checks: undefined, review: undefined };
+  const implement = implementScript(metadata);
   return (data: Record<string, unknown>) => {
     assert.ok(Array.isArray(data.messages) && Array.isArray(data.tools));
     const messages = data.messages.map(object);
@@ -51,197 +49,17 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
         plan = request.plan;
       }
     }
-    if (role === "review") {
-      const candidate = object(request.candidate);
-      assert.match(String(candidate.diff), /diff --git/u);
-      assert.equal(binding.candidateDigest, candidate.digest);
-      assert.ok(Array.isArray(request.checks) && request.checks.length > 0);
-      for (const check of request.checks.map(object)) {
-        assert.equal(check.digest, candidate.digest);
-        assert.equal(check.passed, true);
-        assert.match(String(check.stdout), /TAP version 13/u);
-      }
-      assert.ok(!text.includes("IMPLEMENTER_PRIVATE_SENTINEL"));
-      if (!firstCandidate) {
-        firstCandidate = candidate;
-        firstChecks = request.checks;
-      }
-    }
-    if (role === "repair") {
-      assertRepairPrompt(request, binding, {
-        candidate: firstCandidate,
-        checks: firstChecks,
-        review: firstReview,
-      });
-    }
 
-    if (!followup) {
-      if (readOnly) {
-        const calls = [
-          tool(role === "plan" ? "plan_read" : "read_1", "read", {
-            path: mode === "pilot-plan" ? "v2/cli.ts" : "src/quantity.mjs",
-          }),
-        ];
-        if (role === "review") {
-          calls.push(tool("denied_read", "read", { path: "../../../profile/models.json" }, 1));
-          if (mode === "isolation") {
-            calls.push(
-              tool("review_write", "write", { path: "src/quantity.mjs", content: "bad" }, 2),
-              tool("review_bash", "bash", { command: "echo forbidden" }, 3),
-              tool("review_secret", "read", { path: "../../../profile/secret.txt" }, 4),
-            );
-          }
-        }
-        return { delta: { tool_calls: calls }, finish: "tool_calls" };
-      }
-      const durableEffect = role === "repair" && mode === "durable-repair";
-      const initialHandoff = role === "implement" && mode === "implement-handoff";
-      if (initialHandoff) {
-        originalImplementation ??= binding.invocationId;
-      }
-      const initialMarker =
-        binding.invocationId === originalImplementation ? "retired-effect" : "current-effect";
-      const args = {
-        path: "src/quantity.mjs",
-        edits: [
-          {
-            oldText: role === "repair" ? implementationText(mode) : 'return "wrong";',
-            newText: role === "repair" ? repairText(mode) : implementationText(mode),
-          },
-        ],
-      };
-      return {
-        delta: {
-          tool_calls: [
-            ...(initialHandoff
-              ? [
-                  tool("initial_marker", "edit", {
-                    path: "src/quantity.mjs",
-                    edits: [
-                      {
-                        oldText: "export function formatQuantity(quantity) {",
-                        newText: `export function formatQuantity(quantity) { /* ${initialMarker} */`,
-                      },
-                    ],
-                  }),
-                ]
-              : []),
-            ...(durableEffect
-              ? [
-                  tool("repair_edit", "edit", {
-                    path: "src/quantity.mjs",
-                    edits: [
-                      {
-                        oldText: "export function formatQuantity(quantity) {",
-                        newText: "export function formatQuantity(quantity) { /* repair-effect */",
-                      },
-                    ],
-                  }),
-                  tool("repair_fix", "edit", args, 1),
-                ]
-              : [
-                  tool(
-                    role === "repair" ? "repair_edit" : "edit_1",
-                    "edit",
-                    args,
-                    initialHandoff ? 1 : 0,
-                  ),
-                ]),
-            tool(
-              "denied_write",
-              "write",
-              { path: "checks/quantity.test.mjs", content: "throw new Error();" },
-              durableEffect || initialHandoff ? 2 : 1,
-            ),
-            ...(Array.isArray(object(request.task).checks) &&
-            (object(request.task).checks as unknown[]).includes("blank")
-              ? [
-                  tool(
-                    "denied_blank",
-                    "write",
-                    { path: "checks/blank.test.mjs", content: "throw new Error();" },
-                    durableEffect ? 3 : 2,
-                  ),
-                ]
-              : []),
-            ...(mode === "isolation"
-              ? [
-                  tool("writer_secret", "read", { path: "../../../profile/secret.txt" }, 2),
-                  tool("writer_bash", "bash", { command: "echo forbidden" }, 3),
-                  tool("writer_settings", "write", { path: ".pi/settings.json", content: "{}" }, 4),
-                ]
-              : []),
-            ...metadata,
-          ],
-        },
-        finish: "tool_calls",
-      };
+    const turn = { mode, request, binding, text, messages, followup, toolResult };
+    switch (role) {
+      case "plan":
+        return planReply(turn);
+      case "implement":
+        return implement(turn);
+      case "review":
+        return reviewReply(turn, first, finding);
+      case "repair":
+        return repairReply(turn, first, metadata);
     }
-
-    if (role === "plan") {
-      assert.ok(toolResult("plan_read"));
-      const task = object(request.task);
-      const result = {
-        binding:
-          mode === "wrong-plan" ? { ...binding, requirementsDigest: "0".repeat(64) } : binding,
-        scenarios: task.scenarios,
-        writeScope: task.writeScope,
-        checks: mode === "missing-check" ? [] : task.checks,
-        steps: [
-          mode === "pilot-plan"
-            ? "Add the specified help guidance and preserve existing usage and examples."
-            : "Adjust the quantity formatter and preserve the approved scenarios.",
-        ],
-      };
-      return {
-        delta: {
-          content: JSON.stringify(
-            mode === "missing-plan" ? { ...result, binding: undefined } : result,
-          ),
-        },
-        finish: "stop",
-      };
-    }
-    if (role === "review") {
-      const read = toolResult("read_1");
-      assert.ok(read);
-      assert.ok(!JSON.stringify(messages).includes("synthetic-key"));
-      assert.match(JSON.stringify(toolResult("denied_read")), /Path outside candidate/u);
-      const candidate = object(request.candidate);
-      const repaired = Boolean(object(candidate.binding).parentDigest);
-      const expectedText = repaired
-        ? 'return quantity === undefined ? "" : String(quantity);'
-        : implementationText(mode);
-      assert.ok(messageText(read).includes(expectedText));
-      const needsRepair =
-        !repaired &&
-        ["repair", "durable-repair", "repair-reject", "stale-review", "wrong-finding"].includes(
-          mode,
-        );
-      const reviewFinding = {
-        scenarioId: missingScenario,
-        candidateDigest: mode === "wrong-finding" ? "0".repeat(64) : candidate.digest,
-        observation: repaired
-          ? "The missing quantity scenario still needs work."
-          : (finding ?? 'Missing quantity renders as "0" instead of a blank cell.'),
-      };
-      let result: Record<string, unknown> = { binding, decision: "approved" };
-      if (needsRepair || (repaired && mode === "repair-reject")) {
-        result = { binding, decision: "changes_requested", finding: reviewFinding };
-      } else if (mode === "reject") {
-        result = { binding, decision: "changes_requested" };
-      } else if (mode === "wrong-digest") {
-        result = { binding: { ...binding, candidateDigest: "0".repeat(64) }, decision: "approved" };
-      } else if (mode === "missing-review-binding") {
-        result = { binding: { ...binding, checkDigest: undefined }, decision: "approved" };
-      } else if (repaired && mode === "stale-review") {
-        result = { binding: firstReview?.binding, decision: "approved" };
-      }
-      if (!repaired) {
-        firstReview = result;
-      }
-      return { delta: { content: JSON.stringify(result) }, finish: "stop" };
-    }
-    return { delta: { content: "IMPLEMENTER_PRIVATE_SENTINEL" }, finish: "stop" };
   };
 }

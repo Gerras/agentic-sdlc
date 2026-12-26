@@ -11,3 +11,9 @@ The [check-to-Review counterexample](../../../tests/pi-check-repair.test.ts) mad
 This increment leaves 9.1 open for bounded escalation, replanning, changing risk and higher-risk acceptance.
 
 Frozen Bun 1.4.5 and Node 24.22.3 `node --run check` passed all 376 tests with zero failures, cancellations or skips. The initial lint run flagged four files converted to CRLF at checkout. Restoring their exact LF Git blobs resolved it. Strict OpenSpec validation passed all three changes and `git diff --check` passed.
+
+## Controlled provider fixture cleanup
+
+The [delivery script](../../../tests/fixtures/pi-script.ts) now parses and dispatches each turn to Plan, Implement, Repair or Review. An independent offline comparison against `8199950` interleaved two provider instances in each of the 18 modes. All 320 serialized replies and 366 assertion rejections matched. This comparison ran separately from the regression suite.
+
+The focused suite passed 34 tests. Frozen Bun 1.4.5, Node 24.22.3 `node --run check` (376/376), strict OpenSpec validation (3/3) and Git diff checks passed.
