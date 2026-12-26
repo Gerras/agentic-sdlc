@@ -124,6 +124,19 @@ async function observeCheck(
   }
 }
 
+/** Reconciles only the recorded process, even when the candidate is no longer available. */
+export function reconcileOwnedCheck(inputs: Admission, previous: CheckLaunch) {
+  if (previous.binding.runId !== inputs.runId) {
+    throw new Error("Prior check belongs to another run");
+  }
+  return reconcileCheck(
+    checkDocker(inputs.directory, previous.docker),
+    previous.binding.invocationId,
+    launchOwner(previous),
+    previous.container,
+  );
+}
+
 /** Commits a launch before Docker I/O and reuses immediately committed receipts on replay. */
 export async function verifyChecks(
   state: RunState,
@@ -138,16 +151,8 @@ export async function verifyChecks(
   const previous = state.activeCheck;
   const prior = previous ? [...previous.prior] : [];
   if (previous) {
-    if (previous.binding.runId !== inputs.runId) {
-      throw new Error("Prior check belongs to another run");
-    }
     const id = previous.binding.invocationId;
-    const container = reconcileCheck(
-      checkDocker(inputs.directory, previous.docker),
-      id,
-      launchOwner(previous),
-      previous.container,
-    );
+    const container = reconcileOwnedCheck(inputs, previous);
     const check = required.find((item) => item.name === previous.check.name);
     if (!check) {
       throw new Error("Prior check does not belong to the current phase");

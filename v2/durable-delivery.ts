@@ -17,6 +17,7 @@ import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
+import { cancelledState } from "./run-control.js";
 import { type RunState, RunStatus, readRun, writeRun } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
@@ -225,9 +226,12 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       }
     },
   },
-  abort: (_task, runtime, context) =>
-    runtime.commit(
-      () => ({ status: TaskStatus.Terminal, outcome: { status: TaskOutcomeStatus.Aborted } }),
-      context,
-    ),
+  abort: async (_task, runtime, context) => {
+    const state = await readRun(runtime, runtime.conversationId, context);
+    cancelledState(state);
+    await runtime.commit(async (tx) => {
+      await writeRun(tx, runtime.conversationId, state);
+      return { status: TaskStatus.Terminal, outcome: { status: TaskOutcomeStatus.Aborted } };
+    }, context);
+  },
 });

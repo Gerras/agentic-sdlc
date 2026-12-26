@@ -95,7 +95,17 @@ One CLI owns each run database using the native SQLite connection in exclusive l
 
 ## Terminal progress
 
-When stderr is a terminal, Pi TUI displays the current role, admitted model and effort, permitted file activity, committed Plan and candidate checks, review and repair progress, and submission allowance. The display observes the native sessions and Durable documents and task graph of the same run. The CLI owns the display; programmatic start and resume remain headless by default. It leaves the keyboard available for explicit resume, decisions and existing cancellation inputs.
+When stderr is a terminal, Pi TUI displays the current role, admitted model and effort, permitted file activity, committed Plan and candidate checks, review and repair progress, and submission allowance. The CLI observes native sessions and the same run's Durable documents and task graph. Elapsed wall time comes from the delivery task's start and end timestamps and includes waits. The final view identifies the developer's remaining work and the private evidence to inspect. Programmatic start and resume remain headless by default.
+
+Add `--controls` to a delivery start or resume to enable operator input. With all three streams attached to a terminal, press **p** to request a pause, **Ctrl+X** to cancel, or **Ctrl+C** to close. Pi's terminal handles the keys and restores the terminal before final output. With redirected streams, send a complete line containing `pause`, `cancel` or `close` on stdin. Choose either `--controls` or `--close-on-input`.
+
+Pause records the intent, closes the native owner and confirms the checkpoint on a fresh exclusive open. A crash between intent and confirmation leaves the first reopen to confirm the pause. A retained start only inspects it. Use `--resume <run-uuid> --state-dir <dir>` to continue the paused UUID. An existing approval or login wait remains parked on that first resume. Supply an eligible decision separately. Check recovery, writer fencing and the original submission ceiling still apply. A held send stays charged against the allowance.
+
+```text
+node --run start -- --cancel <run-uuid> --state-dir /path/to/run-state
+```
+
+Use the original route, including `--subscription-delivery` where applicable. An active owner takes its own input. A separate cancel requires exclusive access to the dormant run. Durable aborts the delivery task and its owned child, joins active work and reconciles the exact recorded Docker check. A committed cancellation retires outstanding writers and closes pending gates. Reopening an unfinished abort completes cancellation before any role or decision. A previously committed terminal result takes precedence. History distinguishes `pausing`, `paused` and `cancelling` alongside the original budget evidence.
 
 An interactive stdout receives a compact run summary with report and patch references relative to the state directory. Redirected stdout retains the existing machine-readable JSON for its route. Detailed findings and decision capabilities stay in the private report. Tool and check output, prompts and host paths are omitted from the interactive view. A disconnected, blocked or failing display stops receiving progress without changing workflow execution, publication or the inference budget.
 

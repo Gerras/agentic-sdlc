@@ -11,6 +11,9 @@ if (/[\\/]dist[\\/]v2[\\/]cli\.js$/u.test(process.argv[1] ?? "")) {
   if (process.env.PI_TEST_STDOUT_TTY === "1") {
     Object.defineProperty(process.stdout, "isTTY", { value: true });
   }
+  if (process.env.PI_TEST_STDIN_TTY === "1") {
+    Object.defineProperty(process.stdin, "isTTY", { value: true });
+  }
   const sink = process.env.PI_TEST_DISPLAY_SINK;
   const marker = process.env.PI_TEST_DISPLAY_MARKER;
   process.stderr.write = new Proxy(process.stderr.write, {

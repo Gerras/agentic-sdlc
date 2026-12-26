@@ -1,10 +1,9 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
-import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { Context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
-import { requireCandidate } from "./attempt.js";
-import { artifactDigest } from "./bindings.js";
+import { ControlAction, controlAction } from "./control.js";
 import { TaskStatus } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { RepairTask } from "./durable-repair.js";
@@ -19,36 +18,32 @@ import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { readBudget } from "./inference-budget.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
-import { requireRepairCause } from "./repair-cause.js";
+import { deliverDecision } from "./repair-decision.js";
 import {
   admitRun,
   bindReservedRun,
   type ReservedStart,
   requireReservation,
 } from "./run-admission.js";
-import { observeRun, runObserverKey } from "./run-observer.js";
+import { pausedReport, stopOwner } from "./run-control.js";
+import { deliveryTask, observeRun, runObserverKey } from "./run-observer.js";
 import { restrictSubscriptionNetwork } from "./subscription-network.js";
-import {
-  DecisionKind,
-  OperatorDecision,
-  RunStatus,
-  readRun,
-  WriterExecutionStatus,
-} from "./workflow-state.js";
+import { RunStatus, readRun } from "./workflow-state.js";
 
 export const databaseFile = "workflow.sqlite";
 
 /** Signals an already owned reserved run without treating a concurrent start as a new admission. */
 export class RunBusyError extends Error {}
 
-/** Owns the native writer, projects terminal results directly, and schedules pending phases through Durable. */
-export async function runDelivery(
+/** Holds the single native writer until the current run parks, terminates or closes. */
+export async function ownRun(
   directory: string,
-  start?: ReservedStart,
-  decision?: string,
-  closeSignal?: AbortSignal,
-  subscriptionDelivery = false,
-  context: Context = BACKGROUND_CONTEXT,
+  start: ReservedStart | undefined,
+  decision: string | undefined,
+  closeSignal: AbortSignal | undefined,
+  subscriptionDelivery: boolean,
+  context: Context,
+  inspectOnly = false,
 ) {
   const file = join(directory, databaseFile);
   if (!start && !existsSync(file)) {
@@ -90,8 +85,9 @@ export async function runDelivery(
   }
   let closing: Promise<void> | undefined;
   let restoreSubscriptionNetwork: (() => void) | undefined;
+  let closeOwner = () => harness.close(context);
   const requestClose = () => {
-    closing ??= harness.close(context);
+    closing ??= closeOwner();
   };
   try {
     const root = await harness.root(context);
@@ -114,14 +110,10 @@ export async function runDelivery(
     if (initialBudget.maximumSubmissions !== state.admission.maximumSubmissions) {
       throw new Error("Invalid admitted inference budget");
     }
-    process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
-    if (!state.workflowTask) {
-      throw new Error("Missing Durable delivery task");
+    if (!inspectOnly) {
+      process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
     }
-    const originalTask = await harness.getTask(state.workflowTask, context);
-    if (!originalTask) {
-      throw new Error("Missing native delivery task record");
-    }
+    const originalTask = await deliveryTask(harness, state, context);
     if (originalTask.state.status === TaskStatus.Terminal) {
       if (decision !== undefined) {
         throw new Error("Incompatible or stale operator decision");
@@ -133,16 +125,52 @@ export async function runDelivery(
         originalTask.state.outcome,
         context,
       );
-      await observeRun(harness, root.id, context);
+      if (!inspectOnly) {
+        await observeRun(harness, root.id, context);
+      }
       return result;
     }
-    await observeRun(harness, root.id, context);
-    if (start && !admitted) {
+    const observing = inspectOnly || Boolean(start && !admitted);
+    if (state.admission.pilot && !observing) {
+      requirePilotSupervisor(state.admission.pilot);
+    }
+    closeOwner = () => stopOwner(harness, root, state, controlAction(closeSignal), context);
+    if (originalTask.abortRequested && decision !== undefined) {
+      throw new Error("Incompatible or stale operator decision");
+    }
+    if (!observing && (originalTask.abortRequested || closeSignal?.aborted)) {
+      if (originalTask.abortRequested) {
+        closing = stopOwner(harness, root, state, ControlAction.Cancel, context);
+        await closing;
+        return undefined;
+      }
+      requestClose();
+      throw new Error("Run close requested");
+    }
+    const paused = originalTask.abortRequested
+      ? undefined
+      : await pausedReport(
+          harness,
+          root,
+          state,
+          initialBudget,
+          originalTask.state.checkpoint,
+          observing,
+          decision,
+          context,
+        );
+    if (paused) {
+      return paused;
+    }
+    if (observing) {
       const blocked = pendingBlocker(state, initialBudget, originalTask.state.checkpoint);
+      if (originalTask.abortRequested) {
+        state.status = RunStatus.Cancelling;
+      }
       return report(state, initialBudget, blocked, undefined, undefined, true);
     }
+    await observeRun(harness, root.id, context);
     if (state.admission.pilot) {
-      requirePilotSupervisor(state.admission.pilot);
       restoreSubscriptionNetwork = restrictSubscriptionNetwork();
     }
     if (heldCeiling(state, initialBudget, originalTask.state.checkpoint)) {
@@ -160,40 +188,13 @@ export async function runDelivery(
       await wakePilotAuthentication(harness, state, decision, context);
     }
     if (decision !== undefined) {
-      const pending = state.pending;
-      const execution = state.executions.at(-1);
-      const matchedGeneration =
-        pending?.kind === DecisionKind.ApproveRepair
-          ? state.status === RunStatus.Waiting &&
-            pending.generation === (execution?.generation ?? 0) + 1
-          : state.status === RunStatus.Interrupted &&
-            execution?.status === WriterExecutionStatus.Interrupted &&
-            pending?.generation === execution.generation;
-      if (
-        !pending ||
-        !matchedGeneration ||
-        pending.token !== decision ||
-        pending.taskId !== state.repairTask ||
-        pending.candidateDigest !== state.attempts[0]?.candidate.digest ||
-        artifactDigest(pending.cause ?? null) !== artifactDigest(state.repairCause ?? null)
-      ) {
-        throw new Error("Incompatible or stale operator decision");
+      const blocked = await deliverDecision(harness, state, decision, initialBudget, context);
+      if (blocked) {
+        return blocked;
       }
-      const { first } = requireRepairCause(state);
-      requireCandidate(first);
-      if (initialBudget.remaining === 0) {
-        return report(state, initialBudget, exhaustedReason(initialBudget));
-      }
-      const delivered = await harness.signal(
-        pending.taskId,
-        OperatorDecision,
-        pending.token,
-        { token: decision },
-        context,
-      );
-      if (delivered !== "delivered" && delivered !== "duplicate") {
-        throw new Error(`Operator decision refused: ${delivered}`);
-      }
+    }
+    if (closing) {
+      throw new Error("Run close requested");
     }
     const inactive = new Promise<void>((resolve) => {
       idle = resolve;
@@ -212,11 +213,8 @@ export async function runDelivery(
     }
     const settled = await readRun(harness, root.id, context);
     const budget = await readBudget(harness, root.id, context);
-    if (!settled.workflowTask) {
-      throw new Error("Missing Durable delivery task");
-    }
-    const task = await harness.getTask(settled.workflowTask, context);
-    if (task?.state.status === TaskStatus.Terminal) {
+    const task = await deliveryTask(harness, settled, context);
+    if (task.state.status === TaskStatus.Terminal) {
       return await terminalReport(harness, settled, budget, task.state.outcome, context);
     }
     if (settled.status === RunStatus.Running) {
@@ -230,6 +228,9 @@ export async function runDelivery(
   } catch (error) {
     if (closing) {
       await closing;
+      if (controlAction(closeSignal) !== ControlAction.Close) {
+        return undefined;
+      }
       throw new Error("Durable graceful close completed; resume the original run");
     }
     throw error;

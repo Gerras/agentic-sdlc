@@ -11,6 +11,7 @@ import {
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Acceptance } from "./acceptance.js";
 import type { Attempt } from "./attempt.js";
+import type { PauseRecord } from "./control.js";
 import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
@@ -34,6 +35,10 @@ export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "a
 
 export const RunStatus = {
   Running: "running",
+  Pausing: "pausing",
+  Paused: "paused",
+  Cancelling: "cancelling",
+  Cancelled: "cancelled",
   Waiting: "waiting",
   Interrupted: "interrupted",
   BudgetBlocked: "budget_blocked",
@@ -90,6 +95,7 @@ export type RunState = {
   plan?: Awaited<ReturnType<typeof planTask>>;
   attempts: Attempt[];
   activeCheck?: CheckLaunch;
+  cancelledCheck?: CheckLaunch;
   repairs: number;
   repairTask?: TaskId<null>;
   repairCause?: RepairCause;
@@ -101,13 +107,13 @@ export type RunState = {
   reason?: string;
 };
 
-export const Run = defineDoc<{ state: JsonValue }>({
+export const Run = defineDoc<{ state: JsonValue; control: PauseRecord | null }>({
   kind: DeliveryDocumentKind,
   version: 1,
   scope: "conversation",
   history: "latest",
   fork: "initial",
-  initial: () => ({ state: null }),
+  initial: () => ({ state: null, control: null }),
   checkpointWhen: () => true,
 });
 
