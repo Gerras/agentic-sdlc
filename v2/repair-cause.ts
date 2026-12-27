@@ -5,6 +5,7 @@ import { artifactDigest } from "./bindings.js";
 import { CheckOutcome, CheckPhase } from "./check.js";
 import { requireCurrentPlan } from "./delivery.js";
 import { ReviewDecision } from "./review.js";
+import { requireTraversalLimits, traversalBudget } from "./traversals.js";
 import { type RunState, WriterExecutionStatus } from "./workflow-state.js";
 
 export const RepairCauseKind = { Check: "check_failure", Review: "review_rejection" } as const;
@@ -60,6 +61,8 @@ export function deriveRepairCause(state: RunState): RepairCause | undefined {
 
 /** Revalidates the charged cause before a decision, effect or acceptance can use it. */
 export function requireRepairCause(state: RunState, owner?: TaskId<null>) {
+  requireTraversalLimits(state.admission);
+  const { repair } = traversalBudget(state);
   const first = state.attempts[0];
   const plan = state.plan?.accepted;
   const cause = deriveRepairCause(state);
@@ -67,7 +70,7 @@ export function requireRepairCause(state: RunState, owner?: TaskId<null>) {
     !first ||
     !plan ||
     !cause ||
-    state.repairs !== 1 ||
+    repair.used !== 1 ||
     !state.repairTask ||
     (owner !== undefined && state.repairTask !== owner) ||
     artifactDigest(state.repairCause ?? null) !== artifactDigest(cause)

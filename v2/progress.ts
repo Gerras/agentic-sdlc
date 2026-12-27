@@ -148,6 +148,9 @@ function shellProgress(output: NodeJS.WriteStream) {
     /** Presents the controller's final report only after its native outcome has been validated. */
     finish(value: ReturnType<typeof report>) {
       const result = interactiveReport(value);
+      const { repair, run } = value.traversals;
+      const repairLimit = `Repair ${repair.used}/${repair.limit} used, ${repair.remaining} left`;
+      const runLimit = `Run ${run.used}/${run.limit} used, ${run.remaining} left`;
       const statusText =
         value.status === RunStatus.Accepted ? "accepted, awaiting developer review" : value.status;
       show([
@@ -169,6 +172,7 @@ function shellProgress(output: NodeJS.WriteStream) {
           ? ["Unresolved send retained. Inspect the private report."]
           : []),
         budgetProgress(value.budget),
+        `Traversals | ${repairLimit} | ${runLimit}`,
         ...(result.budgetBlocker ? [result.budgetBlocker] : []),
         ...(result.nextAction ? [result.nextAction] : []),
         `Report: ${result.report}`,

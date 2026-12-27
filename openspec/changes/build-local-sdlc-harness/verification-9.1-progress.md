@@ -25,3 +25,11 @@ The [production CLI cases](../../../tests/pi-repair.test.ts) exercised a new fin
 The same scenario still registers as a repeat. A [check-triggered repair](../../../tests/pi-check-repair.test.ts) followed by a valid rejection also handed off B, with eight submissions and no repeat. Stale and incompatible Review responses produced no verified handoff. The native Run retains the original receipts and stop reason. The report derives the handoff from that evidence.
 
 Frozen Bun 1.4.5, Node 24.22.3 `node --run check` (377/377), ten focused cases, strict OpenSpec validation (3/3) and Git diff checks passed.
+
+## Repair and run traversal limits
+
+The [traversal requirement](specs/openspec-lifecycle/spec.md#requirement-feedback-creates-bounded-recoverable-attempts) applies to the single Repair edge. Admission pins one Repair traversal and one run-wide traversal. The existing native transaction reads the current Run and commits the cause, one charge and one child together. Both balances use the committed Repair count. A paid child can still proceed after approval or a fenced retry. The terminal displays the two traversal balances separately from inference submissions.
+
+The [crash and retry cases](../../../tests/pi-durable.test.ts) retained one charge after process loss, explicit retry in generation two and repeated reopen. A second charge was refused even with submissions left. The [approval case](../../../tests/pi-start-wait.test.ts) rejected changes to either admitted limit before sending the decision. Restoring the original bounds allowed exactly one continuation. The [terminal cases](../../../tests/pi-terminal-acceptance.test.ts) verified the stored limits and identical replay. The [interactive comparison](../../../tests/pi-progress.test.ts) displayed both exhausted traversal balances with 54 inference submissions still available.
+
+Frozen Bun 1.4.5, eight focused cases, Node 24.22.3 `node --run check` (377/377), strict OpenSpec validation (3/3) and Git diff checks passed. Task 9.1 stays open for escalation, replan, changing risk and higher-risk acceptance.

@@ -32,6 +32,7 @@ export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "a
   model: string;
   awaitRepairApproval: boolean;
   maximumSubmissions: number;
+  traversalLimits: { repair: number; run: number };
 };
 
 export const RunStatus = {

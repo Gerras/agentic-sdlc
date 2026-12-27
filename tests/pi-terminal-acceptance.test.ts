@@ -132,6 +132,7 @@ for (const mode of ["correct-first", "durable-repair"] as const) {
     const original = await committedRun(directory);
     assert.equal(original.state.status, "accepted");
     assert.equal(original.state.repairs, mode === "durable-repair" ? 1 : 0);
+    assert.deepEqual(original.state.admission.traversalLimits, { repair: 1, run: 1 });
     const final = original.state.attempts.at(-1);
     assert.ok(final);
     assert.equal(existsSync(final.patchPath), false, "final patch was not yet published");

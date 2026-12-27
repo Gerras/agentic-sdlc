@@ -111,6 +111,8 @@ test("terminal and headless native delivery verify the same repaired patch, with
   assert.match(repaired.stderr, /Review B: approved/u);
   assert.match(repaired.stderr, /accepted, awaiting developer review/u);
   assert.match(repaired.stderr, /Budget 10 spent \| 0 held \| 54\/64 left/u);
+  assert.match(repaired.stderr, /Traversals \| Repair 1\/1 used, 0 left \| Run 1\/1 used, 0 left/u);
+  assert.deepEqual(result.traversals, compact.traversals);
   assertSafe(repaired.stderr + repaired.stdout, token);
   assert.equal(result.report, `${admitted.runId}/report.json`);
   assert.ok(!repaired.stdout.includes(interactive.target.state.replaceAll("\\", "\\\\")));

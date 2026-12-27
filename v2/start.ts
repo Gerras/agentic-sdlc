@@ -166,6 +166,7 @@ async function prepareStart(
     endpoint,
     ...(pilot ? { pilot } : {}),
     maximumSubmissions,
+    traversalLimits: resolved.traversalLimits,
     awaitRepairApproval: request.awaitRepairApproval ?? false,
   };
 }
