@@ -17,10 +17,10 @@ import type { TestContext } from "node:test";
 import { zstdDecompressSync } from "node:zlib";
 import { checkout, git } from "../../v2/candidate.js";
 import type { pilotReport } from "../../v2/pilot-report.js";
-import { writeFixture } from "./intake-cli.js";
 import { cliLauncher } from "./pi-cli-launch.js";
 import { pilotScript, syntheticBaseline, syntheticSlot } from "./pi-pilot-script.js";
 import { syntheticToken } from "./pi-subscription.js";
+import { writeFixture } from "./project.js";
 
 /** The shareable actual pilot CLI report shape. */
 export type PilotReport = ReturnType<typeof pilotReport>;

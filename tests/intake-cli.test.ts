@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+
 import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { promisify } from "node:util";
-import {
-  change,
-  createProject,
-  parseReport,
-  readScenario,
-  report,
-  snapshot,
-  snapshotAfterStart,
-  start,
-  startCommand,
-  stockSchema,
-  writeFixture,
-} from "./fixtures/intake-cli.js";
+import { startIntake } from "../src/controller/intake/start.js";
 import {
   blank,
   heading,
@@ -28,16 +15,15 @@ import {
   validation,
   zero,
 } from "./fixtures/intake-export.js";
+import { change, createProject, snapshot, stockSchema, writeFixture } from "./fixtures/project.js";
 
-const exec = promisify(execFile);
-
-test("start creates a stock OpenSpec change and preserves it on duplicate creation", (context) => {
+test("start creates a stock OpenSpec change and preserves it on duplicate creation", async (context) => {
   const project = createProject(context);
   const specRoot = join(project, "engineering", "openspec");
   writeFixture(specRoot, { "config.yaml": stockSchema });
   const requirement = "Stored zero is `0` and a missing value is blank.\nKeep that distinction.";
 
-  const output = report(start(project, ["--spec-root", specRoot, "--requirement", requirement]));
+  const output = await startIntake({ project, specRoot, change, requirement });
 
   assert.partialDeepStrictEqual(output, { status: "planning_required", project, specRoot, change });
   const changeRoot = join(specRoot, "changes", change);
@@ -45,15 +31,10 @@ test("start creates a stock OpenSpec change and preserves it on duplicate creati
   assert.ok(readFileSync(join(changeRoot, "README.md"), "utf8").includes(requirement));
 
   const before = snapshot(project);
-  const duplicate = start(project, [
-    "--spec-root",
-    specRoot,
-    "--requirement",
-    "Overwrite the plan.",
-  ]);
-
-  assert.notEqual(duplicate.status, 0);
-  assert.match(duplicate.stderr, /fix-export/);
+  await assert.rejects(
+    startIntake({ project, specRoot, change, requirement: "Overwrite the plan." }),
+    /fix-export/,
+  );
   assert.deepEqual(snapshot(project), before);
 });
 
@@ -65,8 +46,8 @@ test("simultaneous starts publish only the winning OpenSpec change", async (cont
   const secondRequirement = "The second request should render missing values as blank.";
 
   const [first, second] = await Promise.allSettled([
-    exec(...startCommand(project, ["--requirement", firstRequirement])),
-    exec(...startCommand(project, ["--requirement", secondRequirement])),
+    startIntake({ project, specRoot, change, requirement: firstRequirement }),
+    startIntake({ project, specRoot, change, requirement: secondRequirement }),
   ]);
 
   assert.notEqual(first.status, second.status, "exactly one start should succeed");
@@ -74,13 +55,11 @@ test("simultaneous starts publish only the winning OpenSpec change", async (cont
   const loser = first.status === "rejected" ? first : second;
   assert.equal(winner.status, "fulfilled");
   assert.equal(loser.status, "rejected");
-  assert.partialDeepStrictEqual(parseReport(winner.value.stdout), {
+  assert.partialDeepStrictEqual(winner.value, {
     status: "planning_required",
     change,
   });
-  const failure: unknown = loser.reason;
-  assert.ok(failure instanceof Error && "code" in failure && typeof failure.code === "number");
-  assert.notEqual(failure.code, 0);
+  assert.ok(loser.reason instanceof Error);
   const [winningRequirement, losingRequirement] =
     first.status === "fulfilled"
       ? [firstRequirement, secondRequirement]
@@ -92,21 +71,21 @@ test("simultaneous starts publish only the winning OpenSpec change", async (cont
   assert.ok(!readme.includes(losingRequirement));
 });
 
-test("start refuses an OpenSpec root outside the selected project", (context) => {
+test("start refuses an OpenSpec root outside the selected project", async (context) => {
   const project = createProject(context);
   const fixture = dirname(project);
   const externalRoot = join(fixture, "other-project", "openspec");
   writeFixture(externalRoot, { "config.yaml": stockSchema });
   const before = snapshot(fixture);
 
-  const result = start(project, ["--spec-root", externalRoot, "--requirement", "Write a change."]);
-
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /outside the selected root/);
+  await assert.rejects(
+    startIntake({ project, specRoot: externalRoot, change, requirement: "Write a change." }),
+    /outside the selected root/,
+  );
   assert.deepEqual(snapshot(fixture), before);
 });
 
-test("start rejects a project-local schema that shadows stock spec-driven before creation", (context) => {
+test("intake rejects a project-local schema that shadows stock spec-driven before creation", async (context) => {
   const project = createProject(context);
   const specRoot = join(project, "openspec");
   const pinnedSchema = new URL(
@@ -119,34 +98,37 @@ test("start rejects a project-local schema that shadows stock spec-driven before
   });
   const before = snapshot(project);
 
-  const result = start(project, ["--requirement", "Write a change using the built-in schema."]);
-
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /spec-driven/);
+  await assert.rejects(
+    startIntake({
+      project,
+      specRoot: "openspec",
+      change,
+      requirement: "Write a change using the built-in schema.",
+    }),
+    /spec-driven/,
+  );
   assert.deepEqual(snapshot(project), before);
 });
 
-for (const { name, specRootPath, args, firstChecked, initialTaskIds } of [
+for (const { name, specRootPath, firstChecked, initialTaskIds } of [
   {
     name: "the project root",
     specRootPath: "openspec",
-    args: [],
     firstChecked: true,
     initialTaskIds: [],
   },
   {
     name: "a nested root",
     specRootPath: "engineering/standards/openspec",
-    args: ["--spec-root", "engineering/standards/openspec"],
     firstChecked: false,
     initialTaskIds: ["1.1"],
   },
 ]) {
-  test(`start reads effective scenarios and preserves existing artifacts at ${name}`, (context) => {
+  test(`intake reads effective scenarios and preserves existing artifacts at ${name}`, async (context) => {
     const project = createProject(context);
     const specRoot = join(project, specRootPath);
     seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, firstChecked));
-    if (args.length > 0) {
+    if (specRootPath !== "openspec") {
       writeFixture(join(project, "openspec"), {
         "config.yaml": stockSchema,
         [`changes/${change}/proposal.md`]: "A different plan in the default root.\n",
@@ -154,13 +136,13 @@ for (const { name, specRootPath, args, firstChecked, initialTaskIds } of [
     }
     const before = snapshot(project);
 
-    const output = report(start(project, args));
+    const output = await startIntake({ project, specRoot: specRootPath, change });
 
     assert.partialDeepStrictEqual(output, { status: "ready", project, specRoot, change });
-    assert.ok("initialTaskIds" in output);
+
     assert.deepEqual(output.initialTaskIds, initialTaskIds);
-    assert.ok("scenarios" in output && Array.isArray(output.scenarios));
-    const scenarios = new Map(output.scenarios.map(readScenario));
+
+    const scenarios = new Map(output.scenarios.map(({ id, text }) => [id, text] as const));
     assert.equal(output.scenarios.length, 5);
     assert.deepEqual(
       [...scenarios.keys()].sort(),
@@ -169,17 +151,17 @@ for (const { name, specRootPath, args, firstChecked, initialTaskIds } of [
     assert.match(scenarios.get(zero) ?? "", /export renders it as `0`/);
     assert.match(scenarios.get(blank) ?? "", /export leaves the cell blank/);
     assert.match(scenarios.get(negative) ?? "", /export includes the minus sign/);
-    assert.ok("tasks" in output && Array.isArray(output.tasks));
+
     assert.equal(output.tasks.length, 2);
     assert.partialDeepStrictEqual(output.tasks, [
       { id: "1.1", checked: firstChecked, ...taskOne },
       { id: "1.2", checked: false, ...taskTwo },
     ]);
-    assert.deepEqual(snapshotAfterStart(project, output), before);
+    assert.deepEqual(snapshot(project), before);
   });
 }
 
-test("start reads an active change with a legacy name", (context) => {
+test("intake reads an active change with a legacy name", async (context) => {
   const project = createProject(context);
   const specRoot = join(project, "openspec");
   seedExisting(specRoot, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }));
@@ -187,7 +169,7 @@ test("start reads an active change with a legacy name", (context) => {
   renameSync(join(specRoot, "changes", change), join(specRoot, "changes", legacyChange));
   const before = snapshot(project);
 
-  const output = report(start(project, [], legacyChange));
+  const output = await startIntake({ project, specRoot, change: legacyChange });
 
   assert.partialDeepStrictEqual(output, {
     status: "ready",
@@ -195,5 +177,5 @@ test("start reads an active change with a legacy name", (context) => {
     specRoot,
     change: legacyChange,
   });
-  assert.deepEqual(snapshotAfterStart(project, output), before);
+  assert.deepEqual(snapshot(project), before);
 });
