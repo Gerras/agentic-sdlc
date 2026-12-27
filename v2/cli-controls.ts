@@ -16,8 +16,17 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
   );
 }
 
-/** Keeps a dormant cancel separate from starts, resume, decisions and subscription qualification. */
+/** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>) {
+  if (
+    values["await-exhaustion-decision"] &&
+    (values.resume ||
+      values.history ||
+      values["qualify-subscription"] ||
+      values["subscription-delivery"])
+  ) {
+    throw new Error("Exhaustion decisions require a local delivery start");
+  }
   if (values.controls && (values.history || values["qualify-subscription"])) {
     throw new Error("Controls require a delivery start or resume");
   }

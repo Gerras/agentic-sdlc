@@ -50,6 +50,9 @@ function action(state: {
     return "Restore subscription, then explicitly resume the original run.";
   }
   if (state.pending) {
+    if (state.pending.kind === DecisionKind.Exhaustion) {
+      return "Review rejected B. Developer: inspect the private report. Stop with --resume and --decision stop:<pending-token>.";
+    }
     const requested =
       state.pending.kind === DecisionKind.ApproveRepair
         ? "Repair approval"
@@ -190,6 +193,9 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     patchDigest: candidate?.patchDigest,
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,
-    nextAction: repeat ?? value.reviewHandoff?.reason ?? action(value) ?? resumeHint,
+    nextAction:
+      value.status === RunStatus.Waiting && value.pending?.kind === DecisionKind.Exhaustion
+        ? action(value)
+        : (repeat ?? value.reviewHandoff?.reason ?? action(value) ?? resumeHint),
   };
 }

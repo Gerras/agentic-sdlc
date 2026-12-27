@@ -189,7 +189,7 @@ export async function ownRun(
       await wakePilotAuthentication(harness, state, decision, context);
     }
     if (decision !== undefined) {
-      const blocked = await deliverDecision(harness, state, decision, initialBudget, context);
+      const blocked = await deliverDecision(root, state, decision, initialBudget, context);
       if (blocked) {
         return blocked;
       }
@@ -210,10 +210,7 @@ export async function ownRun(
     if (settled.status === RunStatus.Running) {
       throw new Error("Durable stopped without a terminal result or operator decision");
     }
-    const blocked =
-      (settled.pending || settled.status === RunStatus.BudgetBlocked) && budget.remaining === 0
-        ? exhaustedReason(budget)
-        : undefined;
+    const blocked = pendingBlocker(settled, budget, task.state.checkpoint);
     return report(settled, budget, blocked);
   } catch (error) {
     if (closing) {

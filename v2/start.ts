@@ -168,6 +168,7 @@ async function prepareStart(
     maximumSubmissions,
     traversalLimits: resolved.traversalLimits,
     awaitRepairApproval: request.awaitRepairApproval ?? false,
+    awaitExhaustionDecision: request.awaitExhaustionDecision ?? false,
   };
 }
 
@@ -209,7 +210,7 @@ export async function start(request: StartRequest, context?: Context) {
   }
 }
 
-/** Reopens the selected run by its UUID; a scoped decision can release a parked Repair. */
+/** Reopens the selected run by UUID and optionally resolves its current operator decision. */
 export async function resume(
   stateDir: string,
   runId: string,

@@ -35,12 +35,25 @@ Harness.open = new Proxy(Harness.open, {
         return Reflect.apply(method, instance, parameters);
       },
     });
-    harness.signal = new Proxy(harness.signal, {
-      apply(method, instance, parameters) {
-        note("decision");
-        return Reflect.apply(method, instance, parameters);
-      },
-    });
+    const originalRoot = harness.root.bind(harness);
+    harness.root = async (...args) => {
+      const root = await originalRoot(...args);
+      const commit = root.commit.bind(root);
+      root.commit = (change, context, options) =>
+        commit(
+          (tx) => {
+            const signal = tx.signal.bind(tx);
+            tx.signal = (...parameters) => {
+              note("decision");
+              return signal(...parameters);
+            };
+            return change(tx);
+          },
+          context,
+          options,
+        );
+      return root;
+    };
     return harness;
   },
 });

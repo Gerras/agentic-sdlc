@@ -21,6 +21,7 @@ export interface StartRequest {
   profile: string;
   model: string;
   awaitRepairApproval?: boolean;
+  awaitExhaustionDecision?: boolean;
   maximumSubmissions?: number;
   closeSignal?: AbortSignal;
   subscriptionDelivery?: boolean;
@@ -50,6 +51,9 @@ function canonicalProfile(profile: string) {
 
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
+  if (request.subscriptionDelivery && request.awaitExhaustionDecision) {
+    throw new Error("Exhaustion decisions require local delivery");
+  }
   if (request.requestKey.trim().length === 0) {
     throw new Error("Start requires a nonempty request key");
   }
@@ -116,6 +120,7 @@ export async function resolveStart(request: StartRequest) {
       maximumSubmissions,
       traversalLimits,
       awaitRepairApproval: request.awaitRepairApproval ?? false,
+      awaitExhaustionDecision: request.awaitExhaustionDecision ?? false,
     }),
   };
   return {

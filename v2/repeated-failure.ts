@@ -7,7 +7,7 @@ import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import { RepairCauseKind } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
-import { type RunState, RunStatus } from "./workflow-state.js";
+import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
 
 /** Identifies the remaining failure without copying private test output or review prose. */
 export type RepeatedFailure =
@@ -126,7 +126,7 @@ export function reviewHandoff(state: RunState) {
   const review = state.attempts[1]?.review;
   const result = review?.result;
   if (
-    state.status !== RunStatus.Unverified ||
+    (state.status !== RunStatus.Unverified && state.pending?.kind !== DecisionKind.Exhaustion) ||
     review?.error ||
     result?.decision !== ReviewDecision.ChangesRequested
   ) {
@@ -137,7 +137,10 @@ export function reviewHandoff(state: RunState) {
     scenarioId: result.finding.scenarioId,
     candidateDigest: result.finding.candidateDigest,
     remainingWork: "Resolve B's finding, rerun the required checks and obtain fresh approval.",
-    reason: reviewStopReason(state),
+    reason:
+      state.pending?.kind === DecisionKind.Exhaustion
+        ? "Review rejected B. One repair spent. Developer: inspect both attempts and decide."
+        : reviewStopReason(state),
   };
 }
 
