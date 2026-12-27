@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
 import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import type { NamedCheck } from "./check.js";
+import type { TaskRisk } from "./risk.js";
 
 /** Computes a reproducible digest for a trusted, serialized workflow artifact. */
 export function artifactDigest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-/** Pins the exact admitted task, base, governing requirements and required check definitions. */
+/** Pins the exact task, base, risk policy, governing requirements and required check definitions. */
 export function requirementsIdentity(inputs: {
+  risk: TaskRisk;
   change: string;
   base: string;
   task: ReadyIntakeTask;
@@ -17,8 +19,8 @@ export function requirementsIdentity(inputs: {
   artifacts: readonly string[];
   checks: readonly NamedCheck[];
 }) {
-  const { change, base, task, requirements, artifacts, checks } = inputs;
-  return artifactDigest({ change, base, task, requirements, artifacts, checks });
+  const { change, base, task, requirements, artifacts, checks, risk } = inputs;
+  return artifactDigest({ change, base, task, requirements, artifacts, checks, risk });
 }
 
 /** Identifies the approved requirements and the producing invocation within one run. */

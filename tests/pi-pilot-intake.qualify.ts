@@ -9,7 +9,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest, requirementsIdentity, requirePlan } from "../v2/bindings.js";
 import { checkout, digest, git } from "../v2/candidate.js";
-import { checkResult, namedCheck } from "../v2/check.js";
+import { checkResult, readTaskProfile } from "../v2/check.js";
 import { createCheck, executeCheck, inspectCheck } from "../v2/check-container.js";
 import { checkDocker, dockerIdentity, reconcileCheck } from "../v2/check-docker.js";
 import { openRunStorage } from "../v2/durable-storage.js";
@@ -57,18 +57,19 @@ test("qualifies the selected committed pilot intake and protected red scenario",
     [scenario],
   );
 
-  const check = namedCheck(intake.specRoot, checkName);
+  const taskProfile = readTaskProfile(intake.specRoot, task);
+  const check = taskProfile.checks[0];
   assert.deepEqual(check, { name: checkName, file: checkFile, tests: 1, phase: "pre-review" });
   const artifacts = ["proposal.md", "design.md"].map((file) =>
     readFileSync(join(intake.specRoot, "changes", change, file), "utf8"),
   );
   const requirementsDigest = requirementsIdentity({
+    ...taskProfile,
     change,
     base,
     task,
     requirements: intake.scenarios,
     artifacts,
-    checks: [check],
   });
 
   const outside = dirname(root);

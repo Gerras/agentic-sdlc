@@ -3,9 +3,9 @@ import { type Acceptance, acceptanceBinding } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
-import { planTask } from "./delivery.js";
 import { verifyChecks } from "./durable-check.js";
 import { DeliveryTaskKind, TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
+import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
 import {
@@ -57,18 +57,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   version: 1,
   initial: () => ({ phase: "plan" }),
   phases: {
-    plan: async (_task, runtime, context) => {
-      const state = await readRun(runtime, runtime.conversationId, context);
-      const planned = await pilotBudgetedRole(state, runtime, context, planTask);
-      if (planned.kind !== RoleCompletion.Completed) {
-        return;
-      }
-      state.plan = planned.value;
-      await runtime.commit(async (tx) => {
-        await writeRun(tx, runtime.conversationId, state);
-        return { status: TaskStatus.Running, checkpoint: { phase: "implement" } };
-      }, context);
-    },
+    plan: planDelivery,
     implement: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
       if (!state.plan) {

@@ -13,6 +13,7 @@ import {
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
+import type { TaskRisk } from "./risk.js";
 import { type RoleActivitySink, type RoleObservation, roleActivityKey } from "./role-activity.js";
 import { dispatch, initializePi, MessageRole, openRole, Role } from "./roles.js";
 
@@ -29,6 +30,7 @@ export interface DeliveryInputs {
   requirements: readonly EffectiveScenario[];
   artifacts: readonly string[];
   requirementsDigest: string;
+  risk: TaskRisk;
   checks: readonly NamedCheck[];
   protectedPaths: readonly string[];
   pi: Awaited<ReturnType<typeof initializePi>>;
