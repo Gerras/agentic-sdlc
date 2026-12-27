@@ -6,18 +6,15 @@ const maxOutputBytes = 256 * 1024;
 const exec = promisify(execFile);
 
 /** Captures both Docker streams for validation before any diagnostics are published. */
-export type DockerReply = { stdout: string; stderr: string; succeeded: boolean };
+type DockerReply = { stdout: string; stderr: string; succeeded: boolean };
 
 /** Invokes the local Docker CLI with an explicit set of child environment values. */
-export type RunDocker = (
+type RunDocker = (
   executable: string,
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   timeoutMs?: number,
 ) => DockerReply;
-
-/** Reports a qualification failure with a launcher-owned message safe to print. */
-export class QualificationError extends Error {}
 
 /** Narrows Docker JSON and child process errors before their fields are inspected. */
 export function dockerRecord(value: unknown): value is Record<string, unknown> {
@@ -25,7 +22,7 @@ export function dockerRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Carries bounded TAP, optional stderr and the observed CLI exit code for daemon reconciliation. */
-export type AttachedCheck = {
+type AttachedCheck = {
   readonly stdout: string;
   readonly stderr?: string;
   readonly exitCode: number;
@@ -48,13 +45,10 @@ export const runDocker: RunDocker = (executable, args, env, timeoutMs = metadata
   };
 };
 
-/** Names a qualification command against one resolved daemon and private CLI configuration. */
-export type DockerCommand = (args: readonly string[], timeoutMs?: number) => DockerReply;
-
 /** Returns metadata from a successful Docker operation or reports its safe operation label. */
 export function dockerMetadata(reply: DockerReply, operation: string) {
   if (!reply.succeeded) {
-    throw new QualificationError(`Docker could not ${operation}`);
+    throw new Error(`Docker could not ${operation}`);
   }
   return reply.stdout.trim();
 }
@@ -78,12 +72,12 @@ export function localDockerEndpoint(run: RunDocker, executable: string, context:
     "resolve the selected context",
   );
   if (!/^(?:npipe:\/\/\/\/\.\/pipe\/|unix:\/\/\/)[^\r\n\0]+$/u.test(endpoint)) {
-    throw new QualificationError("Select a local Docker socket");
+    throw new Error("Select a local Docker socket");
   }
   return endpoint;
 }
 
-/** Binds qualification to a resolved socket, private CLI config and bounded attached output. */
+/** Binds checks to a resolved socket, private CLI config and bounded attached output. */
 export function isolatedDocker(
   run: RunDocker,
   executable: string,
@@ -132,7 +126,7 @@ export function isolatedDocker(
             exitCode: error.code,
           };
         }
-        throw new QualificationError("Docker check exit could not be observed");
+        throw new Error("Docker check exit could not be observed");
       }
     },
   };
