@@ -195,8 +195,6 @@ test("programmatic start and resume stay headless even with a terminal attached"
   const result = await promisify(execFile)(
     process.execPath,
     [
-      "--import",
-      new URL("./fixtures/pi-disable.js", import.meta.url).href,
       "--input-type=module",
       "-e",
       script,

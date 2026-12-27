@@ -15,7 +15,6 @@ const exec = promisify(execFile);
 export async function launch(
   context: TestContext,
   mode: ProviderMode,
-  disabled: boolean,
   unavailable: "sdk" | "model" | false = false,
   variation?: "alternate-index" | "latin1" | "metadata" | "missing-profile",
 ) {
@@ -45,10 +44,11 @@ export async function launch(
     ...(index ? { GIT_INDEX_FILE: index.indexPath } : {}),
     ...probe?.env,
     NODE_OPTIONS: [
-      ...(disabled ? [`--import=${new URL("./pi-disable.js", import.meta.url).href}`] : []),
+      ...(unavailable === "sdk"
+        ? [`--import=${new URL("./pi-unavailable.js", import.meta.url).href}`]
+        : []),
       ...(probe ? [`--import=${probe.preload}`] : []),
     ].join(" "),
-    ...(unavailable === "sdk" ? { PI_QUALIFICATION_UNAVAILABLE: "1" } : {}),
   };
   const result = await exec(
     process.execPath,
