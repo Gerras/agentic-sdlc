@@ -39,11 +39,13 @@ Harness.open = new Proxy(Harness.open, {
     harness.root = async (...args) => {
       const root = await originalRoot(...args);
       const commit = root.commit.bind(root);
-      root.commit = (change, context, options) =>
-        commit(
+      root.commit = async (change, context, options) => {
+        let decision = false;
+        const result = await commit(
           (tx) => {
             const signal = tx.signal.bind(tx);
             tx.signal = (...parameters) => {
+              decision = true;
               note("decision");
               return signal(...parameters);
             };
@@ -52,6 +54,12 @@ Harness.open = new Proxy(Harness.open, {
           context,
           options,
         );
+        if (boundary === "Replan committed" && decision && result === "delivered") {
+          writeSync(process.stderr.fd, "Decision signal committed\n");
+          process.kill(process.pid, "SIGKILL");
+        }
+        return result;
+      };
       return root;
     };
     return harness;
@@ -146,7 +154,9 @@ process.stderr.write = new Proxy(process.stderr.write, {
     const chunk: unknown = args[0];
     const marker =
       typeof chunk === "string" &&
-      /^(Acceptance committed|Review approved) [0-9a-f-]+ PID (\d+)\n$/u.exec(chunk);
+      /^(Acceptance committed|Review approved|Replan committed)(?: [0-9a-f-]+)? PID (\d+)\n$/u.exec(
+        chunk,
+      );
     if (
       typeof chunk === "string" &&
       marker &&

@@ -49,4 +49,23 @@ steps under the same scenarios, checks and write scope. The original Plan,
 both candidates and prior send receipts remained intact. Replay issued no
 additional work. The result remained unverified pending developer review.
 
+## Replan recovery
+
+The CLI was killed immediately after the native decision signal and again
+after the decision, charge and successor checkpoint committed. The original
+signal won over a conflicting Stop. Both interruptions left the count at ten.
+The final resume completed the proposal at twelve, with one charge per loop
+and two run traversals. Reopening reproduced the report byte for byte.
+
+With one held Plan send and three submissions still available, a changed Run
+invocation failed the checkpoint check. Two resumes kept eleven requests,
+the held reservation and the original attempts, with no proposal. A separate
+request at the submission ceiling recorded a refusal before charging the loop.
+
+The first combined Windows run passed 201 of 202 cases. The synthetic
+subscription Repair test exited with the expected code 1, but parsing its
+initial stdout raised `Unexpected end of JSON input` before the waiting
+assertion. The test captured no underlying diagnostic for that failure.
+The unchanged focused case passed on rerun. No cause was established.
+
 Risk changes and independent higher-risk acceptance remain open.
