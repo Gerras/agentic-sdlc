@@ -242,7 +242,7 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,
     nextAction: value.repeatedFailure
-      ? repeatReason
+      ? repeatReason(value.repeatedFailure)
       : (action(value) ?? (value.resumeRequired ? "Explicitly resume this run." : undefined)),
   };
 }

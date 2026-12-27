@@ -220,7 +220,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       const repeat = acceptance ? undefined : repeatedFailure(state, first, repaired, plan);
       if (repeat) {
         state.repeatedFailure = repeat;
-        reason = repeatReason;
+        reason = repeatReason(repeat);
       }
       const terminal = finished(state, acceptance, acceptance ? undefined : reason);
       await runtime.commit(async (tx) => {
