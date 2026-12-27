@@ -25,7 +25,7 @@ function reportOf(stdout: string) {
 }
 
 test("production Pi Plan, A review finding, one Repair and fresh B review verify zero and blank", async (context) => {
-  const { target, provider, result } = await launch(context, "repair", true);
+  const { target, provider, result } = await launch(context, "repair");
   assert.ok(!("code" in result), result.stderr || result.stdout);
   const report = reportOf(result.stdout);
   assert.equal(report.status, "accepted");
@@ -126,7 +126,7 @@ test("production Pi Plan, A review finding, one Repair and fresh B review verify
 
 for (const mode of ["correct-first", "deferred-fails"] as const) {
   test(`production correct-first path requires all deferred checks: ${mode}`, async (context) => {
-    const { result, provider } = await launch(context, mode, true);
+    const { result, provider } = await launch(context, mode);
     const report = reportOf(result.stdout);
     assert.equal(report.status, mode === "correct-first" ? "accepted" : "unverified");
     assert.equal("code" in result, mode === "deferred-fails");
@@ -157,7 +157,7 @@ for (const mode of [
   "missing-review-binding",
 ] as const) {
   test(`production review refuses invalid or exhausted disposition: ${mode}`, async (context) => {
-    const { result, provider } = await launch(context, mode, true);
+    const { result, provider } = await launch(context, mode);
     assert.equal("code" in result && result.code, 1);
     const report = reportOf(result.stdout);
     assert.equal(report.status, "unverified");
@@ -234,7 +234,7 @@ test("a new finding on B hands both attempts to the developer without another re
 
 for (const mode of ["missing-plan", "wrong-plan", "missing-check"] as const) {
   test(`production rejects an incomplete or incompatible Plan before Implement: ${mode}`, async (context) => {
-    const { result, provider } = await launch(context, mode, true);
+    const { result, provider } = await launch(context, mode);
     assert.equal("code" in result && result.code, 1);
     assert.match(result.stderr, /Missing Plan binding|Incompatible Plan/u);
     assert.equal(provider.requests.length, 2);
@@ -242,7 +242,7 @@ for (const mode of ["missing-plan", "wrong-plan", "missing-check"] as const) {
 }
 
 test("production validates every mapped check profile before Plan dispatch", async (context) => {
-  const { result, provider } = await launch(context, "repair", true, false, "missing-profile");
+  const { result, provider } = await launch(context, "repair", false, "missing-profile");
   assert.equal("code" in result && result.code, 1);
   assert.match(result.stderr, /Missing named check profile: blank/u);
   assert.equal(provider.requests.length, 0);

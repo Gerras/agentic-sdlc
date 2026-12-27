@@ -15,7 +15,7 @@ import { initializePi, openRole, Role } from "../../v2/roles.js";
 /** Real native role and minimal endpoint for transport behavior probes independent of workflow scripts. */
 export async function transportProbe(
   context: TestContext,
-  options: { firstStatus?: 429 | 307; usage?: boolean; afterFirstChunk?: () => Promise<void> } = {},
+  options: { usage?: boolean; afterFirstChunk?: () => Promise<void> } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "pi-transport-probe-"));
   const profile = join(directory, "profile");
@@ -31,16 +31,6 @@ export async function transportProbe(
       url: request.url ?? "",
       identity: typeof identity === "string" ? identity : undefined,
     });
-    if (posts.length === 1 && options.firstStatus === 429) {
-      response
-        .writeHead(429, { "Retry-After": "0" })
-        .end(JSON.stringify({ error: { message: "retry" } }));
-      return;
-    }
-    if (posts.length === 1 && options.firstStatus === 307) {
-      response.writeHead(307, { Location: "/v1/redirected" }).end();
-      return;
-    }
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     const base = { id: "probe", object: "chat.completion.chunk", created: 1, model: "controlled" };
     const choices = [

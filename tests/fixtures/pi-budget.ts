@@ -93,7 +93,7 @@ export async function budgetProject(
     ...options.env,
     AGENTIC_SDLC_PI_PROFILE: target.profile,
     AGENTIC_SDLC_PI_MODEL: "qualification/controlled",
-    NODE_OPTIONS: `--import=${new URL("./pi-disable.js", import.meta.url).href}${options.preload ? ` --import=${options.preload.href}` : ""}`,
+    NODE_OPTIONS: options.preload ? `--import=${options.preload.href}` : "",
   };
   const launch = cliLauncher(context, env, target.state);
   /** Opens the admitted run with a fixed maximum submission count. */

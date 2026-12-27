@@ -101,7 +101,7 @@ test("qualifies the selected committed pilot intake and protected red scenario",
       ...process.env,
       AGENTIC_SDLC_PI_PROFILE: profile,
       AGENTIC_SDLC_PI_MODEL: "qualification/controlled",
-      NODE_OPTIONS: `--import=${new URL("./fixtures/pi-disable.js", import.meta.url).href}`,
+      NODE_OPTIONS: "",
     },
     stateDir,
   );

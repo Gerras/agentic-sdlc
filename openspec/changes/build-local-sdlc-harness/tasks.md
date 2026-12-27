@@ -53,6 +53,12 @@ From 8.4 onward, demonstrate each new operator action on the same Pi workflow us
   - **Regression check.** Exercise both sequential and concurrent starts in fresh CLI processes sharing one state directory. The same key and inputs must yield one UUID, one initial request and one history entry. Changing the revision or submission limit with that key must fail before dispatch. A fresh key must still start B. Verify these rules at admission so terminal and headless callers share them. [Start identity](specs/verified-delivery/spec.md#requirement-retrying-a-start-returns-the-original-run)
   - **Qualification.** [Admission and history](verification-8.4-admission.md), [terminal and headless execution](verification-8.4-terminal.md) and [supervisor selection](verification-8.4-supervisor.md) preceded the [separately approved live run and integration](verification-8.4.md#integration). The developer approved the wording change in [PR #64](https://github.com/Gerras/agentic-sdlc/pull/64) after Pi approved the original candidate.
 
+## Retire the prototype before continuing 9.1
+
+- [ ] R1 Remove framework-only probes and the redundant in-memory Review gate. Keep SDK-unavailable refusal, actual send accounting, independent checks and one durable repair charge on replay.
+- [ ] R2 Move useful intake, scoped risk, Git and workflow cases off the fixture runtime. Remove its dispatcher, CLI, role adapters, ledger, migrations and build dependencies. Verify from a clean frozen install.
+- [ ] R3 Test input variants at their owning decision boundaries and keep real CLI coverage for external effects. Recheck the full suite and active OpenSpec links.
+
 ## 9. Qualify the remaining OpenSpec behavior before routine use
 
 - [ ] 9.1 After the supervised pilot, expose pause, resume, cancel and permitted retries in the terminal. Verify bounded escalation, replanning, no-progress detection, risk changes and independent higher-risk feature acceptance. Exercise stale decisions and unauthorized effects through real role and check entry points. Exhausted work must expose its evidence and responsible operator. [Bounded execution](specs/bounded-execution/spec.md) · [Scoped decisions](../../../tests/policy-operation-cli.test.ts) · [Repeated Review evidence](verification-9.1-review-repeat.md) · [Repeated assertion evidence](verification-9.1-progress.md)

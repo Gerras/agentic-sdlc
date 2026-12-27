@@ -9,32 +9,6 @@ import { Role } from "../v2/roles.js";
 import { event } from "./fixtures/pi-recovery.js";
 import { nativeBudget, transportProbe } from "./fixtures/pi-transport-probe.js";
 
-for (const status of [429, 307] as const) {
-  test(`pinned native stream/fetch request gap reproduced for ${status}`, async (context) => {
-    const probe = await transportProbe(context, { firstStatus: status });
-    const session = await probe.session();
-    let streams = 0;
-    let fetches = 0;
-    const original = session.agent.streamFunction;
-    session.agent.streamFunction = (model, transcript, options) => {
-      streams += 1;
-      return original(model, transcript, {
-        ...options,
-        maxRetries: status === 429 ? 1 : 0,
-        fetch: (input, init) => {
-          fetches += 1;
-          return fetch(input, init);
-        },
-      });
-    };
-    await session.prompt("Reply once.");
-    assert.equal(session.getLastAssistantText(), "done");
-    assert.equal(streams, 1);
-    assert.equal(fetches, status === 429 ? 2 : 1);
-    assert.equal(probe.posts.length, 2);
-  });
-}
-
 test("native streaming stays live and a completed response without usage has null observed usage", async (context) => {
   const finish = Promise.withResolvers<void>();
   const probe = await transportProbe(context, {
