@@ -31,6 +31,7 @@ export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "a
   profile: string;
   model: string;
   awaitRepairApproval: boolean;
+  awaitExhaustionDecision: boolean;
   maximumSubmissions: number;
   traversalLimits: { repair: number; run: number };
 };
@@ -70,17 +71,28 @@ export type WriterExecution = {
 export const DecisionKind = {
   ApproveRepair: "approve-repair",
   RetryRepair: "retry-repair",
+  Exhaustion: "review-exhausted",
 } as const;
 
-/** A decision authorizes precisely one parked Repair task and generation. */
+export const ExhaustionAction = { Stop: "stop" } as const;
+
+/** A decision identifies the parked task and the exact candidate, cause and writer generation. */
 export type PendingDecision = {
   token: string;
-  taskId: TaskId<null>;
   candidateDigest: string;
   cause: RepairCause;
   generation: number;
-  kind: (typeof DecisionKind)[keyof typeof DecisionKind];
-};
+} & (
+  | {
+      kind: typeof DecisionKind.ApproveRepair | typeof DecisionKind.RetryRepair;
+      taskId: TaskId<null>;
+    }
+  | {
+      kind: typeof DecisionKind.Exhaustion;
+      taskId: TaskId<Acceptance | null>;
+      evidenceDigest: string;
+    }
+);
 
 /** A native sleeping subscription phase waits for reauthentication on its own private signal. */
 export interface PendingAuthentication {
@@ -106,7 +118,9 @@ export type RunState = {
   implementations: WriterExecution[];
   pending?: PendingDecision;
   authPending?: PendingAuthentication;
-  decisions: PendingDecision[];
+  decisions: (PendingDecision & {
+    action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction];
+  })[];
   reason?: string;
 };
 

@@ -14,6 +14,7 @@ export function stageProgress(task: TaskGraphNode) {
       "review-a": "Verify candidate A",
       "accept-a": "Complete candidate A verification",
       "review-b": "Verify candidate B",
+      exhaustion: "Developer decision on Review B",
     };
     if (phase === "review-b" && state === TaskStatus.Waiting) {
       return "Stage: Waiting for Repair";

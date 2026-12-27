@@ -7,6 +7,7 @@ import { planTask } from "./delivery.js";
 import { verifyChecks } from "./durable-check.js";
 import { DeliveryTaskKind, TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { RepairTask } from "./durable-repair.js";
+import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
 import {
   commitImplementation,
   failImplementation,
@@ -29,12 +30,13 @@ import {
 } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
-type DeliveryPhase =
+export type DeliveryPhase =
   | { phase: "plan" }
   | { phase: "implement" }
   | { phase: "review-a" }
   | { phase: "accept-a" }
-  | { phase: "review-b" };
+  | { phase: "review-b" }
+  | { phase: "exhaustion"; pending: ExhaustionRequest };
 
 /** Commits the terminal policy result alongside the evidence in the same task phase. */
 function finished(state: RunState, acceptance: Acceptance | null, reason?: string) {
@@ -220,18 +222,20 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
       const acceptance = accepted ? acceptanceBinding(state) : null;
-      const failure = acceptance
-        ? undefined
-        : (recordRepairFailure(state, first, repaired, plan) ?? reason);
-      const terminal = finished(state, acceptance, failure);
+      const failure = acceptance ? undefined : recordRepairFailure(state, first, repaired, plan);
+      const next =
+        parkExhaustion(state, failure) ??
+        finished(state, acceptance, acceptance ? undefined : (failure ?? reason));
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
-        return terminal;
+        return next;
       }, context);
       if (acceptance) {
         process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
       }
     },
+    exhaustion: (task, runtime, context) =>
+      resolveExhaustion(runtime, task.state.checkpoint.pending, context),
   },
   abort: async (_task, runtime, context) => {
     const state = await readRun(runtime, runtime.conversationId, context);

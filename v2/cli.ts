@@ -22,6 +22,7 @@ async function main() {
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
       "await-repair-approval": { type: "boolean" },
+      "await-exhaustion-decision": { type: "boolean" },
       project: { type: "string" },
       change: { type: "string" },
       "spec-root": { type: "string" },
@@ -36,6 +37,9 @@ async function main() {
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
+    console.log(
+      "Local start: --await-exhaustion-decision. Stop after Review B with --resume and --decision stop:<pending-token>.",
+    );
     console.log(
       "Delivery controls: add --controls to start or resume. Terminal: p pause, Ctrl+X cancel, Ctrl+C close. Redirected input: pause, cancel or close on a separate line.",
     );
@@ -210,6 +214,7 @@ async function main() {
       profile: resolve(profile),
       model,
       awaitRepairApproval: values["await-repair-approval"] ?? false,
+      awaitExhaustionDecision: values["await-exhaustion-decision"] ?? false,
       ...(values["max-submissions"] === undefined
         ? {}
         : { maximumSubmissions: Number(values["max-submissions"]) }),

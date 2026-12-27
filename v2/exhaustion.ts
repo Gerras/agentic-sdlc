@@ -1,0 +1,112 @@
+import { randomUUID } from "node:crypto";
+import type { Context } from "@earendil-works/chord/context";
+import type { TaskRuntime } from "@earendil-works/pi-durable";
+import { type Acceptance, verifyProducer } from "./acceptance.js";
+import { artifactDigest } from "./bindings.js";
+import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import type { DeliveryPhase } from "./durable-delivery.js";
+import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
+import { recordRepairFailure } from "./repeated-failure.js";
+import { ReviewDecision } from "./review.js";
+import {
+  DecisionKind,
+  ExhaustionAction,
+  OperatorDecision,
+  type PendingDecision,
+  type RunState,
+  RunStatus,
+  readTransactionalRun,
+  writeRun,
+} from "./workflow-state.js";
+
+/** The parent waits for a developer decision on one verified rejection of candidate B. */
+export type ExhaustionRequest = Extract<PendingDecision, { kind: typeof DecisionKind.Exhaustion }>;
+
+/** Binds the gate to the original scope, Plan, both attempts, their producers and the spent Repair. */
+function requestFor(state: RunState, token: string): ExhaustionRequest {
+  const { status: _status, pending: _pending, reason: _reason, ...evidence } = state;
+  const { admission, workflowTask, attempts, executions } = evidence;
+  const review = attempts[1]?.review?.result;
+  const writer = executions.at(-1);
+  if (
+    !admission.awaitExhaustionDecision ||
+    admission.pilot ||
+    !workflowTask ||
+    attempts.length !== 2 ||
+    !writer ||
+    review?.decision !== ReviewDecision.ChangesRequested
+  ) {
+    throw new Error("Missing verified Review exhaustion");
+  }
+  return {
+    kind: DecisionKind.Exhaustion,
+    token,
+    taskId: workflowTask,
+    generation: writer.generation,
+    candidateDigest: review.finding.candidateDigest,
+    cause: { kind: RepairCauseKind.Review, digest: review.digest },
+    evidenceDigest: artifactDigest(evidence),
+  };
+}
+
+/** Parks the parent in the same transaction as the verified rejection and its evidence. */
+export function parkExhaustion(state: RunState, reason: string | undefined) {
+  if (
+    !state.admission.awaitExhaustionDecision ||
+    !reason ||
+    state.attempts[1]?.review?.result?.decision !== ReviewDecision.ChangesRequested
+  ) {
+    return;
+  }
+  const pending = requestFor(state, randomUUID());
+  state.pending = pending;
+  state.status = RunStatus.Waiting;
+  state.reason = reason;
+  return {
+    status: TaskStatus.Sleeping,
+    signals: [OperatorDecision.key(pending.token)],
+    checkpoint: { phase: "exhaustion", pending },
+  } as const;
+}
+
+/** Rechecks the original charged cause and current rejection before signaling or consuming a decision. */
+export function requireExhaustion(state: RunState, pending: ExhaustionRequest, decision: string) {
+  if (
+    state.status !== RunStatus.Waiting ||
+    decision !== `${ExhaustionAction.Stop}:${pending.token}` ||
+    artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
+    artifactDigest(requestFor(state, pending.token)) !== artifactDigest(pending)
+  ) {
+    throw new Error("Incompatible or stale operator decision");
+  }
+  const { first, plan } = requireRepairCause(state);
+  const repaired = state.attempts[1];
+  verifyProducer(state, first, plan, state.implementations.at(-1));
+  if (!repaired || !recordRepairFailure(state, first, repaired, plan)) {
+    throw new Error("Missing verified Review exhaustion");
+  }
+}
+
+/** Consumes the scoped Stop and completes the handoff without another role or check. */
+export async function resolveExhaustion(
+  runtime: TaskRuntime<null, DeliveryPhase, Acceptance | null, object>,
+  pending: ExhaustionRequest,
+  context: Context,
+) {
+  const signal = await runtime.readSignal(OperatorDecision, pending.token, context);
+  if (signal?.kind !== SignalKind.Value || pending.taskId !== runtime.taskId) {
+    throw new Error("Incompatible operator decision");
+  }
+  await runtime.commit(async (tx) => {
+    const state = await readTransactionalRun(tx, runtime.conversationId);
+    requireExhaustion(state, pending, signal.value.token);
+    state.decisions.push({ ...pending, action: ExhaustionAction.Stop });
+    delete state.pending;
+    state.status = RunStatus.Unverified;
+    await writeRun(tx, runtime.conversationId, state);
+    return {
+      status: TaskStatus.Terminal,
+      outcome: { status: TaskOutcomeStatus.Completed, result: null },
+    };
+  }, context);
+}

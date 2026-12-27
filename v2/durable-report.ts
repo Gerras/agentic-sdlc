@@ -9,7 +9,7 @@ import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inferen
 import { publishFile, publishPatches } from "./publication.js";
 import { reviewHandoff } from "./repeated-failure.js";
 import { traversalBudget } from "./traversals.js";
-import { type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
+import { DecisionKind, type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
 /** Provides a stable budget blocker while preserving an interrupted or parked workflow state. */
 export function exhaustedReason(budget: Awaited<ReturnType<typeof readBudget>>) {
@@ -51,7 +51,9 @@ export function pendingBlocker(
   const blocked =
     heldCeiling(state, budget, checkpoint) ||
     (budget.remaining === 0 &&
-      (state.pending || state.authPending || state.status === RunStatus.BudgetBlocked));
+      ((state.pending && state.pending.kind !== DecisionKind.Exhaustion) ||
+        state.authPending ||
+        state.status === RunStatus.BudgetBlocked));
   return blocked ? exhaustedReason(budget) : undefined;
 }
 

@@ -101,6 +101,8 @@ One CLI owns each run database using the native SQLite connection in exclusive l
 
 ## Terminal progress
 
+By default a fresh Review rejection of B ends delivery unverified. A local start with `--await-exhaustion-decision` instead parks on that verified finding. The private report identifies the developer, both attempts and the `review-exhausted` request. Inspect them and use `--resume <run-uuid> --state-dir <dir> --decision "stop:<pending-token>"` to record the handoff. Stop works at the submission ceiling. A lookup or plain resume leaves an unanswered request pending. The choice belongs to the original local start.
+
 When stderr is a terminal, Pi TUI displays the current role, admitted model and effort, permitted file activity, committed Plan and candidate checks, review and repair progress, and submission allowance. The CLI observes native sessions and the same run's Durable documents and task graph. Elapsed wall time comes from the delivery task's start and end timestamps and includes waits. The final view identifies the developer's remaining work and the private evidence to inspect. Programmatic start and resume remain headless by default.
 
 Add `--controls` to a delivery start or resume to enable operator input. With all three streams attached to a terminal, press **p** to request a pause, **Ctrl+X** to cancel, or **Ctrl+C** to close. Pi's terminal handles the keys and restores the terminal before final output. With redirected streams, send a complete line containing `pause`, `cancel` or `close` on stdin. Choose either `--controls` or `--close-on-input`.

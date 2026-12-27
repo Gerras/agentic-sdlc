@@ -1,8 +1,9 @@
 import type { Context } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
+import type { Conversation } from "@earendil-works/pi-durable";
 import { requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
 import { exhaustedReason, report } from "./durable-report.js";
+import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
@@ -13,25 +14,54 @@ import {
   WriterExecutionStatus,
 } from "./workflow-state.js";
 
-/** Releases only the exact current repair gate, after validating evidence and remaining capacity. */
+/** Commits the validated decision before the owner resumes native scheduling. */
 export async function deliverDecision(
-  harness: Harness,
+  root: Conversation,
   state: RunState,
   decision: string,
   initialBudget: Awaited<ReturnType<typeof readBudget>>,
   context: Context,
 ) {
   const pending = state.pending;
+  if (!pending) {
+    throw new Error("Incompatible or stale operator decision");
+  }
+  if (pending.kind === DecisionKind.Exhaustion) {
+    requireExhaustion(state, pending, decision);
+  } else {
+    requireRepairDecision(state, pending, decision);
+    if (initialBudget.remaining === 0) {
+      return report(state, initialBudget, exhaustedReason(initialBudget));
+    }
+  }
+  const delivered = await root.commit(
+    (tx) => tx.signal(pending.taskId, OperatorDecision, pending.token, { token: decision }),
+    context,
+  );
+  // A duplicate key does not prove the operator sent the same value. Resume the original signal.
+  if (
+    delivered !== "delivered" &&
+    (pending.kind === DecisionKind.Exhaustion || delivered !== "duplicate")
+  ) {
+    throw new Error(`Operator decision refused: ${delivered}`);
+  }
+}
+
+/** Checks an already charged Repair against its original cause and current writer generation. */
+function requireRepairDecision(
+  state: RunState,
+  pending: NonNullable<RunState["pending"]>,
+  decision: string,
+) {
   const execution = state.executions.at(-1);
   const matchedGeneration =
-    pending?.kind === DecisionKind.ApproveRepair
+    pending.kind === DecisionKind.ApproveRepair
       ? state.status === RunStatus.Waiting &&
         pending.generation === (execution?.generation ?? 0) + 1
       : state.status === RunStatus.Interrupted &&
         execution?.status === WriterExecutionStatus.Interrupted &&
-        pending?.generation === execution.generation;
+        pending.generation === execution.generation;
   if (
-    !pending ||
     !matchedGeneration ||
     pending.token !== decision ||
     pending.taskId !== state.repairTask ||
@@ -42,17 +72,4 @@ export async function deliverDecision(
   }
   const { first } = requireRepairCause(state);
   requireCandidate(first);
-  if (initialBudget.remaining === 0) {
-    return report(state, initialBudget, exhaustedReason(initialBudget));
-  }
-  const delivered = await harness.signal(
-    pending.taskId,
-    OperatorDecision,
-    pending.token,
-    { token: decision },
-    context,
-  );
-  if (delivered !== "delivered" && delivered !== "duplicate") {
-    throw new Error(`Operator decision refused: ${delivered}`);
-  }
 }
