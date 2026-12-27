@@ -51,20 +51,13 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
   assert.ok(messageText(read).includes(expectedText));
   const needsRepair =
     !repaired &&
-    [
-      "repair",
-      "durable-repair",
-      "repair-reject",
-      "new-finding",
-      "stale-review",
-      "wrong-finding",
-    ].includes(mode);
+    ["repair", "durable-repair", "repair-reject", "new-finding", "stale-review"].includes(mode);
   const reviewFinding = {
     scenarioId:
       repaired && mode === "new-finding"
         ? "quantity#Preserve%20zero/Stored%20zero"
         : missingScenario,
-    candidateDigest: mode === "wrong-finding" ? "0".repeat(64) : candidate.digest,
+    candidateDigest: candidate.digest,
     observation: repaired
       ? "The missing quantity scenario still needs work."
       : (finding ?? 'Missing quantity renders as "0" instead of a blank cell.'),
@@ -79,8 +72,6 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
     result = { binding, decision: "changes_requested" };
   } else if (mode === "wrong-digest") {
     result = { binding: { ...binding, candidateDigest: "0".repeat(64) }, decision: "approved" };
-  } else if (mode === "missing-review-binding") {
-    result = { binding: { ...binding, checkDigest: undefined }, decision: "approved" };
   } else if (repaired && mode === "stale-review") {
     result = { binding: first.review?.binding, decision: "approved" };
   }

@@ -12,7 +12,7 @@ export function planReply({ mode, request, binding, followup, toolResult }: Scri
   assert.ok(toolResult("plan_read"));
   const task = object(request.task);
   const result = {
-    binding: mode === "wrong-plan" ? { ...binding, requirementsDigest: "0".repeat(64) } : binding,
+    binding,
     scenarios: task.scenarios,
     writeScope: task.writeScope,
     checks: mode === "missing-check" ? [] : task.checks,

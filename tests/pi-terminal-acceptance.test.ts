@@ -20,6 +20,7 @@ import { digest, patchBytes } from "../v2/candidate.js";
 import { openRunStorage } from "../v2/durable-storage.js";
 import { readBudget } from "../v2/inference-budget.js";
 import { readRun, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
+import { challengeReceipts } from "./fixtures/pi-evidence.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { verifyExport } from "./fixtures/pi-verify-export.js";
 
@@ -131,6 +132,9 @@ for (const mode of ["correct-first", "durable-repair"] as const) {
     assert.equal(stopped.stdout, "");
     const original = await committedRun(directory);
     assert.equal(original.state.status, "accepted");
+    if (mode === "correct-first") {
+      challengeReceipts(original.state);
+    }
     assert.equal(original.state.repairs, mode === "durable-repair" ? 1 : 0);
     assert.deepEqual(original.state.admission.traversalLimits, { repair: 1, run: 1 });
     const final = original.state.attempts.at(-1);

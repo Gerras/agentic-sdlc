@@ -15,10 +15,7 @@ export type ProviderMode =
   | "stale-review"
   | "repair-reject"
   | "new-finding"
-  | "wrong-finding"
-  | "missing-review-binding"
   | "missing-plan"
-  | "wrong-plan"
   | "missing-check";
 
 /** One parsed provider turn, shared by the role fixtures for prompt and tool assertions. */
@@ -76,7 +73,6 @@ export function implementationText(mode: ProviderMode) {
     case "stale-review":
     case "repair-reject":
     case "new-finding":
-    case "wrong-finding":
     case "deferred-fails":
       return "return String(quantity ?? 0);";
     case "correct-first":
