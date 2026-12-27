@@ -7,7 +7,11 @@ import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import { RepairCauseKind } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
-import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
+import { traversalBudget } from "./traversals.js";
+import { DecisionKind, ExhaustionAction, type RunState, RunStatus } from "./workflow-state.js";
+
+export const exhaustedReplanReason =
+  "Review rejected B. Replan refused: run traversal limit spent. Developer: inspect both attempts.";
 
 /** Identifies the remaining failure without copying private test output or review prose. */
 export type RepeatedFailure =
@@ -116,6 +120,12 @@ export function repeatedAssertion(
 
 /** Describes a verified rejection without quoting the reviewer's private observation. */
 function reviewStopReason(state: RunState) {
+  if (
+    state.decisions.at(-1)?.action === ExhaustionAction.Replan &&
+    !traversalBudget(state).run.remaining
+  ) {
+    return exhaustedReplanReason;
+  }
   return state.repeatedFailure
     ? repeatReason(state.repeatedFailure)
     : "Review rejected candidate B. One repair spent. Developer: inspect both attempts in the private report.";

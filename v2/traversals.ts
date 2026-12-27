@@ -1,18 +1,32 @@
 import type { Admission, RunState } from "./workflow-state.js";
 
-export const traversalLimits = { repair: 1, run: 1 } as const;
+const defaultLimits = { repair: 1, run: 1 } as const;
+const exhaustionLimits = { ...defaultLimits, replan: 1 } as const;
+
+/** Pins an independent replan allowance for the opted-in gate within the original run ceiling. */
+export function resolveTraversalLimits(
+  awaitExhaustionDecision: boolean,
+): Admission["traversalLimits"] {
+  return awaitExhaustionDecision ? exhaustionLimits : defaultLimits;
+}
 
 /** Refuses an unsupported or missing policy before the owner dispatches any work. */
 export function requireTraversalLimits(admission: Admission) {
   const limits = admission.traversalLimits;
-  if (limits?.repair !== traversalLimits.repair || limits.run !== traversalLimits.run) {
+  const expected = resolveTraversalLimits(admission.awaitExhaustionDecision);
+  if (
+    limits?.repair !== expected.repair ||
+    limits.run !== expected.run ||
+    limits.replan !== expected.replan ||
+    (admission.pilot && admission.awaitExhaustionDecision)
+  ) {
     throw new Error("Invalid admitted traversal limits");
   }
 }
 
-/** Projects both allowances from the original admission, even on terminal replay after a policy change. */
+/** Projects the admitted loop and run allowances, including on historical terminal replay. */
 export function traversalBudget(state: RunState) {
-  const { repair, run } = state.admission.traversalLimits ?? {};
+  const { repair, run, replan } = state.admission.traversalLimits ?? {};
   if (!Number.isSafeInteger(repair) || !Number.isSafeInteger(run) || repair < 1 || run < 1) {
     throw new Error("Invalid admitted traversal limits");
   }
@@ -20,8 +34,12 @@ export function traversalBudget(state: RunState) {
   if (!Number.isSafeInteger(used) || used < 0 || used > repair || used > run) {
     throw new Error("Invalid committed Repair charge");
   }
+  if (replan !== undefined && (!Number.isSafeInteger(replan) || replan < 1)) {
+    throw new Error("Invalid admitted traversal limits");
+  }
   return {
     repair: { limit: repair, used, remaining: repair - used },
+    ...(replan === undefined ? {} : { replan: { limit: replan, used: 0, remaining: replan } }),
     run: { limit: run, used, remaining: run - used },
   };
 }

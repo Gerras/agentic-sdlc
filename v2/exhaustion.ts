@@ -6,8 +6,9 @@ import { artifactDigest } from "./bindings.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
-import { recordRepairFailure } from "./repeated-failure.js";
+import { exhaustedReplanReason, recordRepairFailure } from "./repeated-failure.js";
 import { ReviewDecision } from "./review.js";
+import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
   ExhaustionAction,
@@ -71,9 +72,12 @@ export function parkExhaustion(state: RunState, reason: string | undefined) {
 
 /** Rechecks the original charged cause and current rejection before signaling or consuming a decision. */
 export function requireExhaustion(state: RunState, pending: ExhaustionRequest, decision: string) {
+  const action = Object.values(ExhaustionAction).find(
+    (value) => decision === `${value}:${pending.token}`,
+  );
   if (
     state.status !== RunStatus.Waiting ||
-    decision !== `${ExhaustionAction.Stop}:${pending.token}` ||
+    !action ||
     artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
     artifactDigest(requestFor(state, pending.token)) !== artifactDigest(pending)
   ) {
@@ -85,9 +89,10 @@ export function requireExhaustion(state: RunState, pending: ExhaustionRequest, d
   if (!repaired || !recordRepairFailure(state, first, repaired, plan)) {
     throw new Error("Missing verified Review exhaustion");
   }
+  return action;
 }
 
-/** Consumes the scoped Stop and completes the handoff without another role or check. */
+/** Records a scoped Stop or a refused replan without creating another attempt. */
 export async function resolveExhaustion(
   runtime: TaskRuntime<null, DeliveryPhase, Acceptance | null, object>,
   pending: ExhaustionRequest,
@@ -99,8 +104,15 @@ export async function resolveExhaustion(
   }
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
-    requireExhaustion(state, pending, signal.value.token);
-    state.decisions.push({ ...pending, action: ExhaustionAction.Stop });
+    const action = requireExhaustion(state, pending, signal.value.token);
+    if (action === ExhaustionAction.Replan) {
+      const { replan, run } = traversalBudget(state);
+      if (!replan?.remaining || run.remaining !== 0) {
+        throw new Error("Invalid replan policy");
+      }
+      state.reason = exhaustedReplanReason;
+    }
+    state.decisions.push({ ...pending, action });
     delete state.pending;
     state.status = RunStatus.Unverified;
     await writeRun(tx, runtime.conversationId, state);

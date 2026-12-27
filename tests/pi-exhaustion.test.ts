@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { openRunStorage } from "../v2/durable-storage.js";
+import { pilotReport } from "../v2/pilot-report.js";
+import { interactiveReport } from "../v2/progress-view.js";
+import { reviewHandoff } from "../v2/repeated-failure.js";
+import { readRun } from "../v2/workflow-state.js";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
@@ -42,6 +50,7 @@ test("a scoped Stop resolves Review B at the submission ceiling without spending
   assert.equal(pending.cause.digest, b.review.result.digest);
   assert.equal(pending.candidateDigest, b.candidate.digest);
   assert.match(summary.nextAction, /--decision stop:/u);
+  assert.match(initial.stderr, /Replan 0\/1 used, 1 left/u);
   assert.ok(!(initial.stdout + initial.stderr).includes(pending.token));
   assert.ok(!(initial.stdout + initial.stderr).includes(b.review.result.finding.observation));
   assert.equal(run.provider.arrivals.length, 10);
@@ -60,7 +69,7 @@ test("a scoped Stop resolves Review B at the submission ceiling without spending
   assert.equal(entry.workflowStatus, "waiting");
   assert.equal(entry.taskStatus, "sleeping");
   assert.equal(entry.budgetBlocker, undefined);
-  for (const wrong of [pending.token, "stop:stale", `replan:${pending.token}`]) {
+  for (const wrong of [pending.token, "stop:stale", "replan:stale"]) {
     assert.equal((await run.resume(runId, wrong).done).code, 1);
     assert.equal(readFileSync(path, "utf8"), bytes);
   }
@@ -93,6 +102,66 @@ test("exhaustion policy cannot be added on resume or to the subscription route",
     assert.match(result.stderr, /require a local delivery start/u);
   }
   assert.equal(run.provider.arrivals.length, 0);
+});
+
+test("a remaining replan allowance cannot override a spent run traversal", async (t) => {
+  const run = await recoveryProject(t, "repair-reject");
+  const start = await run.launch([
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--revision",
+    run.target.base,
+    "--await-exhaustion-decision",
+    "--max-submissions",
+    "14",
+  ]).done;
+  const parked = reportOf(start.stdout);
+  const { runId, pending } = parked;
+  assert.ok(pending?.kind === "review-exhausted");
+  assert.equal(parked.budget.remaining, 4);
+  const spent = { limit: 1, used: 1, remaining: 0 };
+  assert.deepEqual(parked.traversals, {
+    repair: spent,
+    run: spent,
+    replan: { limit: 1, used: 0, remaining: 1 },
+  });
+  const decision = `replan:${pending.token}`;
+  const result = await run.resume(runId, decision).done;
+  const stopped = reportOf(result.stdout);
+  assert.equal(stopped.status, "unverified");
+  assert.equal(stopped.pending, undefined);
+  assert.deepEqual(stopped.decisions, [{ ...pending, action: "replan" }]);
+  assert.match(stopped.reason ?? "", /Replan refused: run traversal limit spent/u);
+  assert.equal(stopped.reviewHandoff?.reason, stopped.reason);
+  const storage = await openRunStorage(join(run.target.state, runId, "workflow.sqlite"));
+  const harness = await Harness.open(
+    storage,
+    { models: createModels(), registry: createRegistry() },
+    ctx,
+  );
+  try {
+    const root = await harness.root(ctx);
+    const state = await readRun(harness, root.id, ctx);
+    state.reason = "PRIVATE_SENTINEL";
+    const projection = { ...stopped, reason: state.reason, reviewHandoff: reviewHandoff(state) };
+    assert.equal(projection.reviewHandoff?.reason, stopped.reason);
+    assert.doesNotMatch(
+      JSON.stringify([pilotReport(projection), interactiveReport(projection)]),
+      /PRIVATE_SENTINEL/u,
+    );
+  } finally {
+    await harness.close(ctx);
+  }
+  assert.deepEqual(stopped.traversals, parked.traversals);
+  assert.deepEqual(stopped.budget, parked.budget);
+  assert.deepEqual(stopped.plan, parked.plan);
+  assert.deepEqual(stopped.attempts, parked.attempts);
+  assert.equal(run.provider.arrivals.length, 10);
+  assert.equal((await run.resume(runId, decision).done).code, 1);
+  assert.equal((await run.resume(runId).done).stdout, result.stdout);
+  assert.equal(run.provider.arrivals.length, 10);
 });
 
 test("a stale Review B cannot open an exhaustion decision", async (t) => {

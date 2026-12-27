@@ -24,5 +24,15 @@ real Docker checks, `tests/pi-exhaustion.test.ts` exercised the ordinary CLI.
   actual native transaction call. Both acceptance modes passed with their
   original positive effect counts and no effects on terminal replay.
 
-This step supports Stop only. Replanning and the remaining risk and acceptance
+## Run-wide exhaustion
+
+An opted-in local run exposes the replan loop separately from cumulative
+traversals. The run-wide ceiling remains one. With a repeated Review finding,
+the CLI recorded a scoped request to replan at ten of fourteen submissions.
+The Repair and run allowances were both spent, although the replan loop had
+one traversal left. The decision closed the gate unverified, preserving the
+original Plan, findings, attempts and budget. Reopening the run returned the
+same result at ten submissions. No new Plan or traversal was authorized.
+
+Dispatch of a permitted replan and the remaining risk and acceptance
 scenarios need their own verification.

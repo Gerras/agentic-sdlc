@@ -33,7 +33,7 @@ export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "a
   awaitRepairApproval: boolean;
   awaitExhaustionDecision: boolean;
   maximumSubmissions: number;
-  traversalLimits: { repair: number; run: number };
+  traversalLimits: { repair: number; run: number; replan?: number };
 };
 
 export const RunStatus = {
@@ -74,7 +74,7 @@ export const DecisionKind = {
   Exhaustion: "review-exhausted",
 } as const;
 
-export const ExhaustionAction = { Stop: "stop" } as const;
+export const ExhaustionAction = { Stop: "stop", Replan: "replan" } as const;
 
 /** A decision identifies the parked task and the exact candidate, cause and writer generation. */
 export type PendingDecision = {
