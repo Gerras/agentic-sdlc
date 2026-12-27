@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { artifactDigest } from "../v2/bindings.js";
 import type { report } from "../v2/durable-report.js";
 import { reproducePatch } from "./fixtures/pi-evidence.js";
+import { recoveryProject } from "./fixtures/pi-recovery.js";
 import { verifyReviewReplay } from "./fixtures/pi-review-replay.js";
 import { launch } from "./fixtures/pi-start.js";
 
@@ -178,13 +179,58 @@ for (const mode of [
         scenarioId: first.finding.scenarioId,
       });
       assert.match(report.reason ?? "", /same scenario again.*One repair spent.*Developer/u);
+      assert.equal(report.reviewHandoff?.scenarioId, first.finding.scenarioId);
+      assert.equal(report.reviewHandoff?.reason, report.reason);
     } else {
+      assert.equal(report.reviewHandoff, undefined);
       assert.equal(report.repeatedFailure, undefined);
       assert.match(last.review.error ?? "", /Incompatible|Missing or incompatible/u);
     }
     assert.ok(last.checks.every((check) => check.passed));
   });
 }
+
+test("a new finding on B hands both attempts to the developer without another repair", async (t) => {
+  const run = await recoveryProject(t, "new-finding", undefined, {
+    preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
+    env: { PI_TEST_STDOUT_TTY: "1" },
+    maximumSubmissions: 14,
+  });
+  const result = await run.startRun().done;
+  assert.equal(result.code, 1);
+  const summary = JSON.parse(result.stdout);
+  assert.equal(summary.status, "unverified");
+  assert.equal(summary.responsible, "developer");
+  assert.match(summary.remainingWork, /Resolve B's finding.*fresh approval/u);
+  assert.match(result.stderr, /Review rejected candidate B.*One repair spent/u);
+  const path = join(run.target.state, summary.report);
+  const bytes = readFileSync(path, "utf8");
+  const report = reportOf(bytes);
+  const [a, b] = report.attempts;
+  assert.ok(a && b);
+  assert.ok(b.checks.every((check) => check.passed));
+  const first = a.review?.result;
+  const second = b.review?.result;
+  assert.ok(first?.decision === "changes_requested" && second?.decision === "changes_requested");
+  assert.notEqual(first.finding.scenarioId, second.finding.scenarioId);
+  assert.equal(report.repeatedFailure, undefined);
+  assert.equal(report.reviewHandoff?.scenarioId, second.finding.scenarioId);
+  assert.equal(report.reviewHandoff?.candidateDigest, b.candidate.digest);
+  assert.ok(
+    result.stderr.includes(
+      `Review B finding: Stored zero on candidate ${b.candidate.digest.slice(0, 12)}`,
+    ),
+  );
+  assert.match(result.stderr, /Review finding: Missing quantity/u);
+  assert.equal(report.reviewHandoff?.reason, report.reason);
+  assert.equal(report.repairs, 1);
+  assert.equal(report.budget.remaining, 4);
+  assert.equal(summary.nextAction, report.reason);
+  assert.ok(!(result.stdout + result.stderr).includes(second.finding.observation));
+  assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
+  assert.equal(readFileSync(path, "utf8"), bytes);
+  assert.equal(run.provider.arrivals.length, 10);
+});
 
 for (const mode of ["missing-plan", "wrong-plan", "missing-check"] as const) {
   test(`production rejects an incomplete or incompatible Plan before Implement: ${mode}`, async (context) => {

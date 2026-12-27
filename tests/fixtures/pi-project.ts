@@ -41,6 +41,7 @@ export function fixture(
       "deferred-fails",
       "stale-review",
       "repair-reject",
+      "new-finding",
       "wrong-finding",
       "missing-check",
     ].includes(mode)

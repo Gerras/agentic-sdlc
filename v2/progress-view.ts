@@ -95,8 +95,17 @@ export function runProgress(state: RunState) {
         `Check ${safeLabel(check.name)} on ${label}: ${resultLabel}${counts ? ` (${counts.passed}/${check.expectedTests} passed)` : ""}`,
       );
     }
-    if (attempt.review?.result) {
-      lines.push(`Review ${label}: ${safeLabel(attempt.review.result.decision)}`);
+    const review = attempt.review?.result;
+    if (review) {
+      lines.push(`Review ${label}: ${safeLabel(review.decision)}`);
+    }
+    if (review && "finding" in review) {
+      const { finding } = review;
+      const scenario = state.admission.requirements.find((item) => item.id === finding.scenarioId);
+      const title = index === 0 ? "Review finding" : "Review B finding";
+      lines.push(
+        `${title}: ${safeLabel(scenario?.scenario ?? finding.scenarioId)} on candidate ${candidateReference(finding.candidateDigest)}. Detail in private report.`,
+      );
     }
   }
   if (state.activeCheck) {
@@ -110,14 +119,6 @@ export function runProgress(state: RunState) {
     const failed = first.checks.filter((check) => check.outcome === CheckOutcome.AssertionFailed);
     lines.push(
       `Repair cause: ${safeLabel(failed.map((check) => check.name).join(", "))} assertion failed on candidate ${candidateReference(first.candidate.digest)}. Detail in private report.`,
-    );
-  }
-  const review = first?.review?.result;
-  if (state.repairCause?.kind === RepairCauseKind.Review && review && "finding" in review) {
-    const finding = review.finding;
-    const scenario = state.admission.requirements.find((item) => item.id === finding.scenarioId);
-    lines.push(
-      `Review finding: ${safeLabel(scenario?.scenario ?? finding.scenarioId)} on candidate ${candidateReference(finding.candidateDigest)}. Detail in private report.`,
     );
   }
   for (const execution of state.executions) {
@@ -197,9 +198,9 @@ function remainingWork(value: ReturnType<typeof report>) {
   if (value.status === RunStatus.Accepted) {
     return "Developer review before integration";
   }
-  if (value.activeCheck || value.cancelledCheck) {
-    const check = value.activeCheck ?? value.cancelledCheck;
-    return `Check ${safeLabel(check?.check.name ?? "")} needs a fresh result`;
+  const check = value.activeCheck ?? value.cancelledCheck;
+  if (check) {
+    return `Check ${safeLabel(check.check.name)} needs a fresh result`;
   }
   if (!value.plan) {
     return "Plan, implementation, checks and review";
@@ -216,13 +217,15 @@ function remainingWork(value: ReturnType<typeof report>) {
 /** The compact safe final view for interactive stdout, sourced from the validated committed report. */
 export function interactiveReport(value: ReturnType<typeof report>) {
   const candidate = value.attempts.at(-1)?.candidate;
+  const repeat = value.repeatedFailure && repeatReason(value.repeatedFailure);
+  const resumeHint = value.resumeRequired ? "Explicitly resume this run." : undefined;
   return {
     runId: value.runId,
     change: safeLabel(value.change),
     task: safeLabel(value.task),
     status: value.status,
     responsible: "developer",
-    remainingWork: remainingWork(value),
+    remainingWork: value.reviewHandoff?.remainingWork ?? remainingWork(value),
     candidateHistory: value.attempts.map(({ candidate }) => candidateReference(candidate.digest)),
     repairAttempts: value.executions.map(({ generation, status }) => ({ generation, status })),
     ...(value.status === RunStatus.Accepted ? { integration: "awaiting developer review" } : {}),
@@ -241,8 +244,6 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     patchDigest: candidate?.patchDigest,
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,
-    nextAction: value.repeatedFailure
-      ? repeatReason(value.repeatedFailure)
-      : (action(value) ?? (value.resumeRequired ? "Explicitly resume this run." : undefined)),
+    nextAction: repeat ?? value.reviewHandoff?.reason ?? action(value) ?? resumeHint,
   };
 }

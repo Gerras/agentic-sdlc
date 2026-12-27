@@ -17,3 +17,11 @@ Frozen Bun 1.4.5 and Node 24.22.3 `node --run check` passed all 376 tests with z
 The [delivery script](../../../tests/fixtures/pi-script.ts) now parses and dispatches each turn to Plan, Implement, Repair or Review. An independent offline comparison against `8199950` interleaved two provider instances in each of the 18 modes. All 320 serialized replies and 366 assertion rejections matched. This comparison ran separately from the regression suite.
 
 The focused suite passed 34 tests. Frozen Bun 1.4.5, Node 24.22.3 `node --run check` (376/376), strict OpenSpec validation (3/3) and Git diff checks passed.
+
+## Handoff after Review rejects B
+
+The [production CLI cases](../../../tests/pi-repair.test.ts) exercised a new finding on B after A's missing-quantity finding. Both checks passed on B. The fresh Review rejected stored zero, so the run stopped unverified with one repair spent, ten submissions and four remaining. The terminal identified each scenario and candidate, assigned the developer the remaining work and kept reviewer prose private. Reopening preserved the report bytes and made no new submission.
+
+The same scenario still registers as a repeat. A [check-triggered repair](../../../tests/pi-check-repair.test.ts) followed by a valid rejection also handed off B, with eight submissions and no repeat. Stale and incompatible Review responses produced no verified handoff. The native Run retains the original receipts and stop reason. The report derives the handoff from that evidence.
+
+Frozen Bun 1.4.5, Node 24.22.3 `node --run check` (377/377), ten focused cases, strict OpenSpec validation (3/3) and Git diff checks passed.
