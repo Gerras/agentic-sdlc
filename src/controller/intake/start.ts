@@ -75,11 +75,8 @@ async function namedChecks(specRoot: string): Promise<Set<string>> {
   return names;
 }
 
-export async function prepareIntake(
-  request: IntakeRequest,
-  creationReceipt?: string,
-  inspectPrepared?: (specRoot: string) => Promise<void>,
-) {
+/** Checks project, schema and check names before opening or creating the selected change. */
+async function prepareIntake(request: IntakeRequest) {
   const { change, requirement } = request;
   if (!isActiveChangeId(change)) {
     throw new Error("Expected the name of an active OpenSpec change");
@@ -104,7 +101,7 @@ export async function prepareIntake(
   await requireStockSchema(specRoot);
   const checks = await namedChecks(specRoot);
   if (requirement !== undefined) {
-    await createRequirement(specRoot, change, requirement, creationReceipt, inspectPrepared);
+    await createRequirement(specRoot, change, requirement);
   }
   return { project, specRoot, change, checks };
 }

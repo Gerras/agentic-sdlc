@@ -8,7 +8,6 @@
       "biome*.json",
       "package.json",
       "tsconfig*.json",
-      "!!src/generated/prisma",
       "!!.test-build",
       "v2/**"
     ]
