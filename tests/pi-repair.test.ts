@@ -150,20 +150,14 @@ for (const mode of ["correct-first", "deferred-fails"] as const) {
   });
 }
 
-for (const mode of [
-  "stale-review",
-  "repair-reject",
-  "wrong-finding",
-  "missing-review-binding",
-] as const) {
+for (const mode of ["stale-review", "repair-reject"] as const) {
   test(`production review refuses invalid or exhausted disposition: ${mode}`, async (context) => {
     const { result, provider } = await launch(context, mode);
     assert.equal("code" in result && result.code, 1);
     const report = reportOf(result.stdout);
     assert.equal(report.status, "unverified");
-    const repaired = mode === "stale-review" || mode === "repair-reject";
-    assert.equal(report.repairs, repaired ? 1 : 0);
-    assert.equal(provider.requests.length, repaired ? 10 : 6);
+    assert.equal(report.repairs, 1);
+    assert.equal(provider.requests.length, 10);
     const last = report.attempts.at(-1);
     assert.ok(last?.review);
     if (mode === "repair-reject") {
@@ -232,14 +226,12 @@ test("a new finding on B hands both attempts to the developer without another re
   assert.equal(run.provider.arrivals.length, 10);
 });
 
-for (const mode of ["missing-plan", "wrong-plan", "missing-check"] as const) {
-  test(`production rejects an incomplete or incompatible Plan before Implement: ${mode}`, async (context) => {
-    const { result, provider } = await launch(context, mode);
-    assert.equal("code" in result && result.code, 1);
-    assert.match(result.stderr, /Missing Plan binding|Incompatible Plan/u);
-    assert.equal(provider.requests.length, 2);
-  });
-}
+test("production refuses a Plan missing a mapped check before Implement", async (context) => {
+  const { result, provider } = await launch(context, "missing-check");
+  assert.equal("code" in result && result.code, 1);
+  assert.match(result.stderr, /Incompatible Plan mapping: checks/u);
+  assert.equal(provider.requests.length, 2);
+});
 
 test("production validates every mapped check profile before Plan dispatch", async (context) => {
   const { result, provider } = await launch(context, "repair", false, "missing-profile");

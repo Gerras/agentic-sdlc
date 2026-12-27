@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { acceptanceBinding } from "../../v2/acceptance.js";
 import type { Attempt } from "../../v2/attempt.js";
+import { acceptPlan } from "../../v2/bindings.js";
 import { digest } from "../../v2/candidate.js";
+import { parseReview } from "../../v2/review.js";
+import type { RunState } from "../../v2/workflow-state.js";
 
 const gitTimeoutMs = 30_000;
 
@@ -31,4 +35,56 @@ export function reproducePatch(
   git(destination, "apply", "--index", attempt.patchPath);
   assert.equal(git(destination, "write-tree").trim(), attempt.candidate.tree);
   assert.equal(digest(destination), attempt.candidate.digest);
+}
+
+/** Challenges the real accepted receipts in memory without repeating role or check effects. */
+export function challengeReceipts(original: RunState) {
+  const state = structuredClone(original);
+  const plan = state.plan?.accepted;
+  const attempt = state.attempts[0];
+  assert.ok(plan && attempt?.review);
+  const { binding } = attempt.review;
+  const { task } = state.admission;
+  const accepted = acceptanceBinding(state);
+  assert.equal(accepted.candidateDigest, attempt.candidate.digest);
+
+  for (const badBinding of [undefined, { ...plan.binding, requirementsDigest: "different" }]) {
+    const response = JSON.stringify({ ...plan, binding: badBinding });
+    assert.throws(
+      () => acceptPlan(response, plan.binding, task),
+      /Missing Plan binding|Incompatible Plan binding: requirementsDigest/u,
+    );
+  }
+  const wrong = {
+    binding,
+    decision: "changes_requested",
+    finding: {
+      scenarioId: plan.scenarios[0],
+      candidateDigest: "different",
+      observation: "Wrong candidate",
+    },
+  };
+  assert.throws(
+    () => parseReview(JSON.stringify(wrong), binding, plan.scenarios),
+    /incompatible Review finding/u,
+  );
+  const missing = { decision: "approved", binding: { ...binding, checkDigest: undefined } };
+  assert.throws(
+    () => parseReview(JSON.stringify(missing), binding, plan.scenarios),
+    /Incompatible Review binding: checkDigest/u,
+  );
+
+  attempt.review.binding = { ...binding, candidateDigest: "different" };
+  assert.throws(() => acceptanceBinding(state), /Acceptance Review binding/u);
+  attempt.review.binding = binding;
+
+  const check = attempt.checks[0];
+  assert.ok(check?.passed);
+  const global = check.observations?.find((item) => item.kind === "summary" && item.file === null);
+  assert.ok(global);
+  // Leave the earlier passing flag and TAP intact while removing registered observations.
+  check.stderr = `${JSON.stringify(global)}\n`;
+  assert.throws(() => acceptanceBinding(state), /lacks current passing check evidence/u);
+  attempt.checks = [];
+  assert.throws(() => acceptanceBinding(state), /lacks current passing check evidence/u);
 }

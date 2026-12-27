@@ -42,7 +42,6 @@ export function fixture(
       "stale-review",
       "repair-reject",
       "new-finding",
-      "wrong-finding",
       "missing-check",
     ].includes(mode)
   ) {
