@@ -47,6 +47,7 @@ test("retained start observes the original operator gate and report while B adva
     "--max-submissions",
     "14",
     "--await-repair-approval",
+    "--await-exhaustion-decision",
   ];
   const first = reportOf((await run.launch(aArgs).done).stdout);
   assert.equal(first.status, "waiting");
@@ -77,6 +78,7 @@ test("retained start observes the original operator gate and report while B adva
   for (const limits of [
     { repair: 2, run: 1 },
     { repair: 1, run: 0 },
+    { repair: 1, run: 2, replan: 1 },
   ]) {
     const originalLimits = await setAdmission(store, "traversalLimits", limits);
     const invalid = await run.resume(first.runId, first.pending.token).done;

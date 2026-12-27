@@ -34,5 +34,19 @@ one traversal left. The decision closed the gate unverified, preserving the
 original Plan, findings, attempts and budget. Reopening the run returned the
 same result at ten submissions. No new Plan or traversal was authorized.
 
-Dispatch of a permitted replan and the remaining risk and acceptance
-scenarios need their own verification.
+## A permitted replan
+
+The local gate accepts an explicit `--max-traversals 2` at start. The same
+reservation binds the gate and ceiling, and active resume rejects a raised
+limit. A scoped replan decision commits the charge and a fresh invocation
+in the parent checkpoint. Its read-only Pi Plan uses sealed B, the previous
+Plan, A's cause, B's Review and B's check bindings. Both original attempts
+remain available to the developer. The revision is a proposal only.
+
+The controlled CLI ran one Repair and one replan with twelve actual
+submissions. The new session started empty, read B and proposed different
+steps under the same scenarios, checks and write scope. The original Plan,
+both candidates and prior send receipts remained intact. Replay issued no
+additional work. The result remained unverified pending developer review.
+
+Risk changes and independent higher-risk acceptance remain open.

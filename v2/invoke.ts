@@ -91,13 +91,14 @@ export type RoleReceipt = Awaited<ReturnType<typeof dispatch>> & {
   };
 };
 
-/** Creates the application identity for one native Pi role or named check invocation. */
+/** Binds a Pi role or named check to its reserved invocation, allocating one for new work. */
 export function invocation(
   inputs: Pick<DeliveryInputs, "runId" | "requirementsDigest">,
+  invocationId: string = randomUUID(),
 ): Invocation {
   return {
     runId: inputs.runId,
-    invocationId: randomUUID(),
+    invocationId,
     requirementsDigest: inputs.requirementsDigest,
   };
 }

@@ -19,7 +19,7 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>) {
   if (
-    values["await-exhaustion-decision"] &&
+    (values["await-exhaustion-decision"] || values["max-traversals"] !== undefined) &&
     (values.resume ||
       values.history ||
       values["qualify-subscription"] ||

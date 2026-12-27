@@ -5,7 +5,6 @@ import { parseArgs } from "node:util";
 const deliveryWorkflow = "delivery";
 const subscriptionUsage =
   "agentic-sdlc --qualify-subscription --state-dir <dir> [--resume <run UUID>] [--close-on-input]";
-
 const usage =
   "agentic-sdlc --project <repo> --change <approved-change> [--spec-root openspec] [--revision HEAD] [--state-dir <dir>] [--request-key <key>] [--await-repair-approval] [--max-submissions <count>] [--close-on-input]\nagentic-sdlc --resume <run UUID> --state-dir <dir> [--decision <token>] [--close-on-input]";
 
@@ -23,6 +22,7 @@ async function main() {
       decision: { type: "string" },
       "await-repair-approval": { type: "boolean" },
       "await-exhaustion-decision": { type: "boolean" },
+      "max-traversals": { type: "string" },
       project: { type: "string" },
       change: { type: "string" },
       "spec-root": { type: "string" },
@@ -38,7 +38,7 @@ async function main() {
     console.log(usage);
     console.log(subscriptionUsage);
     console.log(
-      "Local start: --await-exhaustion-decision. Stop after Review B with --resume and --decision stop:<pending-token>.",
+      "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
     );
     console.log(
       "Delivery controls: add --controls to start or resume. Terminal: p pause, Ctrl+X cancel, Ctrl+C close. Redirected input: pause, cancel or close on a separate line.",
@@ -204,6 +204,7 @@ async function main() {
     const { start } = await import("./start.js").catch((error: unknown) => {
       throw new Error("Pi initialization failed", { cause: error });
     });
+    const { "max-traversals": maxTraversals, "max-submissions": maxSubmissions } = values;
     const request = {
       project: values.project ?? process.cwd(),
       specRoot: values["spec-root"] ?? "openspec",
@@ -215,9 +216,8 @@ async function main() {
       model,
       awaitRepairApproval: values["await-repair-approval"] ?? false,
       awaitExhaustionDecision: values["await-exhaustion-decision"] ?? false,
-      ...(values["max-submissions"] === undefined
-        ? {}
-        : { maximumSubmissions: Number(values["max-submissions"]) }),
+      ...(maxTraversals === undefined ? {} : { maximumTraversals: Number(maxTraversals) }),
+      ...(maxSubmissions === undefined ? {} : { maximumSubmissions: Number(maxSubmissions) }),
       closeSignal: controller.signal,
       subscriptionDelivery: live,
     };

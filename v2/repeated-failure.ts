@@ -12,6 +12,12 @@ import { DecisionKind, ExhaustionAction, type RunState, RunStatus } from "./work
 
 export const exhaustedReplanReason =
   "Review rejected B. Replan refused: run traversal limit spent. Developer: inspect both attempts.";
+export const submissionReplanReason =
+  "Review rejected B. Replan refused: inference submission limit spent. Developer: inspect both attempts.";
+export const replanProposedReason =
+  "Replan proposed. Developer: inspect the revised plan and both attempts. Candidate B remains unverified.";
+export const replanInterruptedReason =
+  "Replan ended without a proposal. Developer: inspect the private report and both attempts.";
 
 /** Identifies the remaining failure without copying private test output or review prose. */
 export type RepeatedFailure =
@@ -120,11 +126,14 @@ export function repeatedAssertion(
 
 /** Describes a verified rejection without quoting the reviewer's private observation. */
 function reviewStopReason(state: RunState) {
-  if (
-    state.decisions.at(-1)?.action === ExhaustionAction.Replan &&
-    !traversalBudget(state).run.remaining
-  ) {
-    return exhaustedReplanReason;
+  if (state.replan?.proposal) {
+    return replanProposedReason;
+  }
+  if (state.replan) {
+    return replanInterruptedReason;
+  }
+  if (state.decisions.at(-1)?.action === ExhaustionAction.Replan) {
+    return traversalBudget(state).run.remaining ? submissionReplanReason : exhaustedReplanReason;
   }
   return state.repeatedFailure
     ? repeatReason(state.repeatedFailure)
@@ -146,7 +155,9 @@ export function reviewHandoff(state: RunState) {
     responsible: "developer",
     scenarioId: result.finding.scenarioId,
     candidateDigest: result.finding.candidateDigest,
-    remainingWork: "Resolve B's finding, rerun the required checks and obtain fresh approval.",
+    remainingWork: state.replan?.proposal
+      ? "Inspect the proposed Plan and decide how to resolve B's finding."
+      : "Resolve B's finding, rerun the required checks and obtain fresh approval.",
     reason:
       state.pending?.kind === DecisionKind.Exhaustion
         ? "Review rejected B. One repair spent. Developer: inspect both attempts and decide."

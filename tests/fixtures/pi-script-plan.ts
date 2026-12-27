@@ -16,12 +16,16 @@ export function planReply({ mode, request, binding, followup, toolResult }: Scri
     scenarios: task.scenarios,
     writeScope: task.writeScope,
     checks: mode === "missing-check" ? [] : task.checks,
-    steps: [
-      mode === "pilot-plan"
-        ? "Add the specified help guidance and preserve existing usage and examples."
-        : "Adjust the quantity formatter and preserve the approved scenarios.",
-    ],
+    steps: ["Adjust the quantity formatter and preserve the approved scenarios."],
   };
+  if (mode === "pilot-plan") {
+    result.steps = ["Add the specified help guidance and preserve existing usage and examples."];
+  }
+  if (request.replan) {
+    result.steps = [
+      "Trace the stored zero case on B and verify the missing-value behavior independently.",
+    ];
+  }
   return {
     delta: {
       content: JSON.stringify(mode === "missing-plan" ? { ...result, binding: undefined } : result),
