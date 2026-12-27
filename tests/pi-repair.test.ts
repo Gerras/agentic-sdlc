@@ -167,7 +167,19 @@ for (const mode of [
     assert.ok(last?.review);
     if (mode === "repair-reject") {
       assert.equal(last.review.result?.decision, "changes_requested");
+      const first = report.attempts[0]?.review?.result;
+      const second = last.review.result;
+      assert.ok(
+        first?.decision === "changes_requested" && second?.decision === "changes_requested",
+      );
+      assert.notEqual(first.finding.observation, second.finding.observation);
+      assert.deepEqual(report.repeatedFailure, {
+        kind: "review_rejection",
+        scenarioId: first.finding.scenarioId,
+      });
+      assert.match(report.reason ?? "", /same scenario again.*One repair spent.*Developer/u);
     } else {
+      assert.equal(report.repeatedFailure, undefined);
       assert.match(last.review.error ?? "", /Incompatible|Missing or incompatible/u);
     }
     assert.ok(last.checks.every((check) => check.passed));

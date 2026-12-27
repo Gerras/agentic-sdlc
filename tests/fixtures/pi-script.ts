@@ -221,7 +221,9 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
       const reviewFinding = {
         scenarioId: missingScenario,
         candidateDigest: mode === "wrong-finding" ? "0".repeat(64) : candidate.digest,
-        observation: finding ?? 'Missing quantity renders as "0" instead of a blank cell.',
+        observation: repaired
+          ? "The missing quantity scenario still needs work."
+          : (finding ?? 'Missing quantity renders as "0" instead of a blank cell.'),
       };
       let result: Record<string, unknown> = { binding, decision: "approved" };
       if (needsRepair || (repaired && mode === "repair-reject")) {

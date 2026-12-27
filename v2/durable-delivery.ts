@@ -16,6 +16,7 @@ import {
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
+import { repeatedFailure, repeatReason } from "./repeated-failure.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
 import { cancelledState } from "./run-control.js";
 import { type RunState, RunStatus, readRun, writeRun } from "./workflow-state.js";
@@ -216,6 +217,11 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
       const acceptance = accepted ? acceptanceBinding(state) : null;
+      const repeat = acceptance ? undefined : repeatedFailure(state, first, repaired, plan);
+      if (repeat) {
+        state.repeatedFailure = repeat;
+        reason = repeatReason;
+      }
       const terminal = finished(state, acceptance, acceptance ? undefined : reason);
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);

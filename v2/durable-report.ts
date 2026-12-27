@@ -110,6 +110,7 @@ export function report(
     cancelledCheck: state.cancelledCheck,
     repairs: state.repairs,
     repairCause: state.repairCause,
+    repeatedFailure: state.repeatedFailure,
     workflowTask: state.workflowTask,
     repairTask: state.repairTask,
     executions: state.executions,

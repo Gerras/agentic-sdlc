@@ -39,7 +39,7 @@ export type Acceptance = {
 };
 
 /** Requires the current committed producer, original patch identity and exact candidate binding. */
-function verifyProducer(
+export function verifyProducer(
   state: RunState,
   attempt: Attempt,
   plan: AcceptedPlan,
@@ -136,6 +136,12 @@ export function acceptanceBinding(state: RunState): Acceptance {
     state.repairs === 1 ? admission.checks : preReview,
     ReviewDecision.Approved,
   );
+  requireIndependentEvidence(state);
+  return committedAcceptanceBinding(state);
+}
+
+/** Rejects reused session or check identities across both candidates, even on a failed repair. */
+export function requireIndependentEvidence(state: RunState) {
   const sessions = [
     state.plan?.receipt.sessionId,
     ...state.attempts.flatMap((attempt) => [
@@ -153,7 +159,6 @@ export function acceptanceBinding(state: RunState): Acceptance {
   ) {
     throw new Error("Acceptance reused a role session or check invocation");
   }
-  return committedAcceptanceBinding(state);
 }
 
 /** Projects the original committed evidence without applying a later installed check profile or opening a workspace. */
