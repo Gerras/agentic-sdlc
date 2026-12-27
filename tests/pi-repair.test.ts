@@ -7,7 +7,7 @@ import { artifactDigest } from "../v2/bindings.js";
 import type { report } from "../v2/durable-report.js";
 import { reproducePatch } from "./fixtures/pi-evidence.js";
 import { recoveryProject } from "./fixtures/pi-recovery.js";
-import { verifyReviewReplay } from "./fixtures/pi-review-replay.js";
+import { missingScenario } from "./fixtures/pi-script.js";
 import { launch } from "./fixtures/pi-start.js";
 
 /** Reads the production report for tests that assert its nested evidence and role bindings. */
@@ -58,6 +58,8 @@ test("production Pi Plan, A review finding, one Repair and fresh B review verify
   assert.equal(b.candidate.binding.reviewInvocationId, a.review.binding.invocationId);
   assert.equal(b.candidate.binding.reviewDigest, a.review.result.digest);
   assert.equal(a.review?.result?.decision, "changes_requested");
+  assert.equal(a.review.result.finding.scenarioId, missingScenario);
+  assert.equal(a.review.result.finding.candidateDigest, a.candidate.digest);
   assert.equal(b.review?.result?.decision, "approved");
   assert.equal(a.review?.binding.checkDigest, artifactDigest(a.checks));
   assert.equal(b.review?.binding.checkDigest, artifactDigest(b.checks));
@@ -120,8 +122,6 @@ test("production Pi Plan, A review finding, one Repair and fresh B review verify
   assert.ok(b.review.receipt.toolEvents.some((event) => event.name === "read" && !event.error));
   assert.ok(b.implementation.toolEvents.some((event) => event.name === "edit" && !event.error));
   assert.equal(provider.requests.length, 10);
-
-  verifyReviewReplay(a, b, plan);
 });
 
 for (const mode of ["correct-first", "deferred-fails"] as const) {

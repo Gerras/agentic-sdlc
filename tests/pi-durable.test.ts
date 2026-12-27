@@ -9,7 +9,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { digest } from "../v2/candidate.js";
 import { openRunStorage } from "../v2/durable-storage.js";
 import { chargeRepair } from "../v2/traversals.js";
-import { commitRepair, readRun } from "../v2/workflow-state.js";
+import { commitRepair, readRun, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
 import { reproducePatch } from "./fixtures/pi-evidence.js";
 import {
   editCount,
@@ -19,6 +19,30 @@ import {
   reportOf,
   retiredWrite,
 } from "./fixtures/pi-recovery.js";
+
+/** Replaces only the captured response in a disposable parked run to challenge its committed finding. */
+async function replaceReviewResponse(path: string, response: string) {
+  const storage = await openRunStorage(path);
+  const harness = await Harness.open(
+    storage,
+    { models: createModels(), registry: createRegistry() },
+    ctx,
+  );
+  try {
+    const root = await harness.root(ctx);
+    return await root.commit(async (tx) => {
+      const state = await readTransactionalRun(tx, root.id);
+      const review = state.attempts[0]?.review;
+      assert.ok(review?.receipt.response);
+      const previous = review.receipt.response;
+      review.receipt.response = response;
+      await writeRun(tx, root.id, state);
+      return previous;
+    }, ctx);
+  } finally {
+    await harness.close(ctx);
+  }
+}
 
 test("commit of Review charge and scheduled Repair survives a process kill and two resumes", async (context) => {
   const run = await recoveryProject(context);
@@ -46,6 +70,7 @@ test("commit of Review charge and scheduled Repair survives a process kill and t
   assert.equal(accepted.runId, marker.runId);
   assert.equal(accepted.repairTask, marker.repairTask);
   assert.equal(accepted.repairs, 1);
+  assert.equal(accepted.repairCause?.digest, accepted.attempts[0]?.review?.result?.digest);
   const spent = { limit: 1, used: 1, remaining: 0 };
   assert.deepEqual(accepted.traversals, { repair: spent, run: spent });
   assert.ok(accepted.budget.remaining > 0);
@@ -114,6 +139,19 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   const stale = await run.resume(marker.runId, "wrong-token").done;
   assert.notEqual(stale.code, 0);
   assert.match(stale.stderr, /Incompatible or stale operator decision/u);
+
+  const review = parked.attempts[0]?.review;
+  assert.ok(review?.result);
+  const store = join(run.target.state, marker.runId, "workflow.sqlite");
+  const conflict = JSON.stringify({ binding: review.binding, decision: "approved" });
+  const originalResponse = await replaceReviewResponse(store, conflict);
+  const refused = await run.resume(marker.runId, parked.pending.token).done;
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /Acceptance Review result changed/u);
+  assert.equal(run.provider.requests.length, calls);
+  assert.equal(editCount(oldRoot), 1);
+  await replaceReviewResponse(store, originalResponse);
+  assert.deepEqual(reportOf((await run.resume(marker.runId).done).stdout), parked);
 
   const next = await run.resume(marker.runId, parked.pending.token).done;
   assert.equal(next.code, 0, next.stderr);

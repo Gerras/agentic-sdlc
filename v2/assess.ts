@@ -4,7 +4,7 @@ import { CheckOutcome, checkResult, type NamedCheck } from "./check.js";
 import { checkImage, checkProfile } from "./check-container.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { pilotChecks } from "./pilot-prompt.js";
-import type { ReviewAdmission, ReviewBinding, ReviewGate } from "./review.js";
+import { parseReview, type ReviewBinding } from "./review.js";
 import { Role } from "./roles.js";
 /** Revalidates every required receipt and derives its outcome from the actual runner observations. */
 export function checkOutcomes(attempt: Attempt, required: readonly NamedCheck[]) {
@@ -66,13 +66,12 @@ export function checksPass(attempt: Attempt, required: readonly NamedCheck[]) {
   );
 }
 
-/** Gives a fresh read-only Pi reviewer an exact candidate and its current observed checks. */
+/** Records the fresh read-only review or its validation error on the candidate attempt. */
 export async function reviewCandidate(
   inputs: DeliveryInputs,
   attempt: Attempt,
   plan: AcceptedPlan,
-  gate: ReviewGate,
-): Promise<ReviewAdmission | undefined> {
+): Promise<void> {
   requireCandidate(attempt);
   requirePlan(plan, {
     runId: inputs.runId,
@@ -119,9 +118,8 @@ export async function reviewCandidate(
     if (!receipt.toolEvents.some((event) => event.name === "read" && !event.error)) {
       throw new Error("Pi reviewer made no successful candidate read");
     }
-    const accepted = gate.accept(receipt.response, binding, plan.scenarios);
-    attempt.review = { binding, receipt, checks, result: accepted.result };
-    return accepted;
+    const result = parseReview(receipt.response, binding, plan.scenarios);
+    attempt.review = { binding, receipt, checks, result };
   } catch (error) {
     attempt.review = {
       binding,
@@ -129,6 +127,5 @@ export async function reviewCandidate(
       checks,
       error: error instanceof Error ? error.message : String(error),
     };
-    return undefined;
   }
 }
