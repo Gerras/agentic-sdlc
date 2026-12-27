@@ -90,7 +90,7 @@ export async function prepareImplementation(
   context: Context,
   restarts: number,
 ): Promise<WriterExecution | undefined> {
-  if (state.status === RunStatus.BudgetBlocked) {
+  if (state.escalation || state.status === RunStatus.BudgetBlocked) {
     return undefined;
   }
   const last = state.implementations.at(-1);

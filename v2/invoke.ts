@@ -13,7 +13,8 @@ import {
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
-import type { TaskRisk } from "./risk.js";
+import { RiskStopped, type TaskRisk, writeRisk } from "./risk.js";
+import { stopWriter } from "./risk-stop.js";
 import { type RoleActivitySink, type RoleObservation, roleActivityKey } from "./role-activity.js";
 import { dispatch, initializePi, MessageRole, openRole, Role } from "./roles.js";
 
@@ -36,6 +37,7 @@ export interface DeliveryInputs {
   pi: Awaited<ReturnType<typeof initializePi>>;
   budget: BudgetAccess;
   grantWrite: (root: string, role: Role, execution?: WriterExecution) => Promise<void>;
+  stopWriter: (role: Role, execution: WriterExecution, path: string) => Promise<void>;
   endpoint: string;
   pilot?: PilotAdmission;
   activity?: RoleActivitySink;
@@ -59,6 +61,11 @@ export async function deliveryInputs(
     ...admission,
     ...(activity ? { activity } : {}),
     budget: budgetAccess(runtime, context),
+    stopWriter: (role, execution, path) =>
+      runtime.commit(
+        (tx) => stopWriter(tx, runtime.conversationId, role, execution, path),
+        context,
+      ),
     grantWrite: async (root, role, execution) => {
       runtime.signal.throwIfAborted();
       if (!execution || execution.root !== root) {
@@ -118,6 +125,7 @@ export async function invokeRole(
   const observation: RoleObservation | undefined = inputs.activity
     ? { sink: inputs.activity, approvedPaths: new Map() }
     : undefined;
+  let stopped = false;
   const session = await openRole(
     inputs.pi,
     root,
@@ -127,6 +135,19 @@ export async function invokeRole(
     () => inputs.grantWrite(root, role, execution),
     Boolean(inputs.pilot),
     observation,
+    execution
+      ? async (path) => {
+          if (writeRisk(inputs, path)) {
+            try {
+              await inputs.stopWriter(role, execution, path);
+              stopped = true;
+              throw new RiskStopped();
+            } finally {
+              abort();
+            }
+          }
+        }
+      : undefined,
   ).catch((error: unknown) => {
     throw new Error("Pi initialization failed", inputs.pilot ? undefined : { cause: error });
   });
@@ -134,7 +155,7 @@ export async function invokeRole(
   let unbind: (() => void) | undefined;
   // Native Durable close aborts the native AgentSession and waits for its task to finish.
   const abort = () => {
-    aborting = session.abort();
+    aborting ??= session.abort();
   };
   try {
     const pilot = inputs.pilot
@@ -162,6 +183,9 @@ export async function invokeRole(
     inputs.budget.signal.throwIfAborted();
     inputs.budget.signal.addEventListener("abort", abort, { once: true });
     const receipt = await dispatch(session, role, prompt, observation);
+    if (stopped) {
+      throw new RiskStopped();
+    }
     const assistant = session.messages.at(-1);
     if (
       inputs.pilot &&
@@ -183,6 +207,9 @@ export async function invokeRole(
       },
     };
   } catch (error) {
+    if (stopped) {
+      throw new RiskStopped();
+    }
     const safeError = inputs.pilot ? new Error("Native subscription role failed") : error;
     const denial = inputs.budget.denial();
     if (denial) {

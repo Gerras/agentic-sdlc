@@ -18,10 +18,14 @@ import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import type { RepeatedFailure } from "./repeated-failure.js";
+import type { RiskEscalation } from "./risk.js";
 import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
-export type Admission = Omit<DeliveryInputs, "pi" | "budget" | "grantWrite" | "activity"> & {
+export type Admission = Omit<
+  DeliveryInputs,
+  "pi" | "budget" | "grantWrite" | "stopWriter" | "activity"
+> & {
   change: string;
   requestKey: string;
   /** The complete resolved caller-input fingerprint retained in the native start catalog. */
@@ -115,6 +119,7 @@ export type RunState = {
   repairTask?: TaskId<null>;
   repairCause?: RepairCause;
   repeatedFailure?: RepeatedFailure;
+  escalation?: RiskEscalation;
   executions: WriterExecution[];
   implementations: WriterExecution[];
   pending?: PendingDecision;
@@ -177,8 +182,8 @@ async function currentRepair(
   result?: Attempt,
 ) {
   const state = await readTransactionalRun(tx, id);
-  requireRepairWriter(state, execution, result);
   const current = state.executions.at(-1);
+  requireWriter(current, execution, "Repair", result);
   if (!current) {
     throw new Error("Missing Repair execution");
   }
@@ -223,11 +228,6 @@ export async function failRepair(tx: Tx, id: ConversationId, execution: WriterEx
   current.status = WriterExecutionStatus.Failed;
   await writeRun(tx, id, state);
 }
-/** Rejects an old generation or a result with a producer different from its active workspace. */
-export function requireRepairWriter(state: RunState, execution: WriterExecution, result?: Attempt) {
-  requireWriter(state.executions.at(-1), execution, "Repair", result);
-}
-
 /** Uses the current generation and producer identity to fence new grants and late results. */
 export function requireWriter(
   current: WriterExecution | undefined,

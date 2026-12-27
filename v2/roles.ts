@@ -79,6 +79,7 @@ export async function openRole(
   grantWrite?: () => Promise<void>,
   pilot = false,
   observation?: RoleObservation,
+  observeWrite?: (path: string) => Promise<void>,
 ) {
   const { tools, preflight } = candidateTools(
     root,
@@ -86,6 +87,7 @@ export async function openRole(
     protectedPaths,
     grantWrite,
     pilot ? [pilotFile] : undefined,
+    observeWrite,
   );
   return openTrustedRole(pi, root, role, tools, preflight, pilot, observation);
 }
