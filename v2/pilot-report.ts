@@ -54,7 +54,8 @@ export function pilotReport(value: ReturnType<typeof report>) {
       : {
           ...(value.reason
             ? {
-                reason: "Delivery stopped; consult private run evidence.",
+                reason:
+                  value.reviewHandoff?.reason ?? "Delivery stopped; consult private run evidence.",
                 reasonDigest: artifactDigest(value.reason),
               }
             : {}),
@@ -91,6 +92,7 @@ export function pilotReport(value: ReturnType<typeof report>) {
     repairs: value.repairs,
     repairCause: value.repairCause,
     repeatedFailure: value.repeatedFailure,
+    reviewHandoff: value.reviewHandoff,
     pending: pending
       ? {
           kind: pending.kind,

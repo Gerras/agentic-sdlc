@@ -7,7 +7,7 @@ import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import { RepairCauseKind } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
-import type { RunState } from "./workflow-state.js";
+import { type RunState, RunStatus } from "./workflow-state.js";
 
 /** Identifies the remaining failure without copying private test output or review prose. */
 export type RepeatedFailure =
@@ -34,13 +34,13 @@ function failedSites(attempt: Attempt) {
   );
 }
 
-/** Compares B only with the charged A, after the owner has revalidated A's cause and B's checks. */
-export function repeatedFailure(
+/** Validates B against the charged A and returns a safe stop reason for confirmed failures. */
+export function recordRepairFailure(
   state: RunState,
   first: Attempt,
   repaired: Attempt,
   plan: AcceptedPlan,
-): RepeatedFailure | undefined {
+) {
   const { checks } = state.admission;
   const outcomes = checkOutcomes(repaired, checks);
   if (
@@ -48,7 +48,7 @@ export function repeatedFailure(
       (item) => item === CheckOutcome.Passed || item === CheckOutcome.AssertionFailed,
     )
   ) {
-    return undefined;
+    return;
   }
   requireCandidate(first);
   requireCandidate(repaired);
@@ -56,25 +56,24 @@ export function repeatedFailure(
   requireIndependentEvidence(state);
 
   const a = first.review?.result;
-  if (
-    a?.decision === ReviewDecision.ChangesRequested &&
-    repaired.review?.result?.decision === ReviewDecision.ChangesRequested
-  ) {
+  if (repaired.review?.result?.decision === ReviewDecision.ChangesRequested) {
     const b = verifyReview(state, repaired, plan, checks, ReviewDecision.ChangesRequested);
     if (
+      a?.decision === ReviewDecision.ChangesRequested &&
       b.decision === ReviewDecision.ChangesRequested &&
       b.finding.scenarioId === a.finding.scenarioId
     ) {
-      return { kind: RepairCauseKind.Review, scenarioId: b.finding.scenarioId };
+      state.repeatedFailure = { kind: RepairCauseKind.Review, scenarioId: b.finding.scenarioId };
     }
+    return reviewStopReason(state);
   }
   if (state.repairCause?.kind !== RepairCauseKind.Check) {
-    return undefined;
+    return;
   }
   const original = failedSites(first);
   const current = failedSites(repaired);
   if ([...original, ...current].some((site) => !site.line || !site.column || !site.operator)) {
-    return undefined;
+    return;
   }
   const repeated = original.filter((site) =>
     current.some(
@@ -89,7 +88,7 @@ export function repeatedFailure(
   );
   const site = repeated[0];
   if (site?.line && site.column) {
-    return {
+    state.repeatedFailure = {
       kind: RepairCauseKind.Check,
       check: site.check,
       testOrdinal: site.testOrdinal,
@@ -97,8 +96,35 @@ export function repeatedFailure(
       column: site.column,
       partial: repeated.length < original.length,
     };
+    return repeatReason(state.repeatedFailure);
   }
-  return undefined;
+}
+
+/** Describes a verified rejection without quoting the reviewer's private observation. */
+function reviewStopReason(state: RunState) {
+  return state.repeatedFailure
+    ? repeatReason(state.repeatedFailure)
+    : "Review rejected candidate B. One repair spent. Developer: inspect both attempts in the private report.";
+}
+
+/** Projects the committed B finding for handoff without storing a second copy of the evidence. */
+export function reviewHandoff(state: RunState) {
+  const review = state.attempts[1]?.review;
+  const result = review?.result;
+  if (
+    state.status !== RunStatus.Unverified ||
+    review?.error ||
+    result?.decision !== ReviewDecision.ChangesRequested
+  ) {
+    return undefined;
+  }
+  return {
+    responsible: "developer",
+    scenarioId: result.finding.scenarioId,
+    candidateDigest: result.finding.candidateDigest,
+    remainingWork: "Resolve B's finding, rerun the required checks and obtain fresh approval.",
+    reason: reviewStopReason(state),
+  };
 }
 
 /** Gives both the private report and the terminal a fixed, operator-safe explanation. */

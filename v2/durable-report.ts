@@ -7,6 +7,7 @@ import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { publishFile, publishPatches } from "./publication.js";
+import { reviewHandoff } from "./repeated-failure.js";
 import { type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
 /** Provides a stable budget blocker while preserving an interrupted or parked workflow state. */
@@ -111,6 +112,7 @@ export function report(
     repairs: state.repairs,
     repairCause: state.repairCause,
     repeatedFailure: state.repeatedFailure,
+    reviewHandoff: reviewHandoff(state),
     workflowTask: state.workflowTask,
     repairTask: state.repairTask,
     executions: state.executions,
