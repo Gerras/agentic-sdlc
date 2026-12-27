@@ -1,4 +1,4 @@
-import { digestRecord } from "../runs/manifest-digest.js";
+import { artifactDigest } from "../../../v2/bindings.js";
 import {
   PolicyAction,
   type PolicyContext,
@@ -111,7 +111,7 @@ function decision(
       ? {}
       : { details: { operation: details.operation, destination: details.destination } }),
   };
-  const key = digestRecord({
+  const key = artifactDigest({
     purpose,
     runId: context.runId,
     manifestDigest: context.manifestDigest,

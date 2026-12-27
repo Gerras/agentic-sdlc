@@ -1,4 +1,4 @@
-import { isArtifactType } from "./messages.js";
+const artifactType = /^[a-z][a-z0-9-]*@[1-9][0-9]*$/u;
 
 export type StageRef = { readonly id: string; readonly version: number };
 export type StagePort = { readonly type: string; readonly required?: false };
@@ -23,9 +23,10 @@ export function validateRef(ref: StageRef, owner: string): void {
   }
 }
 
+/** Validates versioned port types before the graph is checked for missing or ambiguous bindings. */
 export function validatePorts(ports: StagePorts, owner: string): void {
   for (const [name, port] of Object.entries(ports)) {
-    if (!name.trim() || !isArtifactType(port.type)) {
+    if (!name.trim() || typeof port.type !== "string" || !artifactType.test(port.type)) {
       throw new Error(
         `${owner} declares invalid port ${JSON.stringify(name)} or artifact type ${port.type}`,
       );

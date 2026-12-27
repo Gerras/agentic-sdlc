@@ -1,6 +1,4 @@
 import { freezeWorkflowData, type WorkflowDefinition } from "./definition.js";
-import { deliveryStages } from "./delivery.js";
-import { validateDeliveryObligations } from "./delivery-obligations.js";
 import { type StageContract, validateRegistry } from "./registry.js";
 import { validatePaths } from "./validate-paths.js";
 import { indexWorkflow, validateCycles } from "./workflow-index.js";
@@ -11,9 +9,10 @@ export type PinnedWorkflow = {
   readonly stages: readonly StageContract[];
 };
 
+/** Checks declared bindings and loop topology and freezes only the referenced stage contracts. */
 export function validateWorkflow(
   graph: WorkflowDefinition,
-  stages: readonly StageContract[] = deliveryStages,
+  stages: readonly StageContract[],
 ): PinnedWorkflow {
   const { graph: capturedGraph, stages: capturedStages } = structuredClone({ graph, stages });
   validateRegistry(capturedStages);
@@ -21,7 +20,6 @@ export function validateWorkflow(
   validateLoopTopology(capturedGraph, index);
   validateCycles(capturedGraph, index);
   validatePaths(capturedGraph, index);
-  validateDeliveryObligations(capturedGraph, index);
 
   const used = [...new Set([...index.values()].map(({ stage }) => stage))];
   return freezeWorkflowData({ graph: capturedGraph, stages: used });
