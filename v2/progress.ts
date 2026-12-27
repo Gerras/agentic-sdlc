@@ -4,14 +4,8 @@ import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { Text } from "@earendil-works/pi-tui";
 import type { report } from "./durable-report.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
-import {
-  budgetProgress,
-  interactiveReport,
-  roleProgress,
-  runProgress,
-  safeLabel,
-  stageProgress,
-} from "./progress-view.js";
+import { roleProgress, stageProgress } from "./progress-activity.js";
+import { budgetProgress, interactiveReport, runProgress, safeLabel } from "./progress-view.js";
 import { type RoleActivity, roleActivityKey } from "./role-activity.js";
 import { runObserverKey, type TaskTiming } from "./run-observer.js";
 import type { start } from "./start.js";
