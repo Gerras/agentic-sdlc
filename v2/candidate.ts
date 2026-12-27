@@ -124,36 +124,44 @@ export function digest(root: string) {
   return hash.digest("hex");
 }
 
-/** Records the actual workspace digest and exportable Git patch after the implementer has stopped. */
-export function seal(root: string, base: string) {
+/** Reads all paths between two trees, including both sides of a move and forced additions. */
+export function changedPaths(root: string, base: string, tree: string) {
+  return git(root, "diff", "--name-only", "--no-renames", "-z", base, tree)
+    .split("\0")
+    .filter(Boolean);
+}
+
+/** Freezes the writer's actual changes for scope review before exporting any patch. */
+export function stageTree(root: string, base: string) {
   const candidateDigest = digest(root);
   git(root, "add", "-A", "--force");
   const tree = git(root, "write-tree").trim();
-  const changed = git(root, "diff", "--cached", "--name-only", "-z", base)
-    .split("\0")
-    .filter(Boolean);
-  for (const path of changed) {
+  return { digest: candidateDigest, tree, paths: changedPaths(root, base, tree) };
+}
+
+/** Binds exact file bytes and the exported patch to the same reviewed Git tree. */
+export function seal(root: string, base: string, staged = stageTree(root, base)) {
+  for (const path of staged.paths) {
     const raw = git(root, "hash-object", "--no-filters", "--", path).trim();
-    if (raw !== git(root, "rev-parse", `:${path}`).trim()) {
+    if (raw !== git(root, "rev-parse", `${staged.tree}:${path}`).trim()) {
       throw new Error(`Git did not seal the exact file bytes: ${path}`);
     }
   }
   const patch = gitBytes(root, [
     "diff",
-    "--cached",
     "--binary",
     "--full-index",
     "--no-ext-diff",
     "--no-textconv",
     base,
+    staged.tree,
   ]);
   const diff = gitText(patch);
   if (!diff.trim()) {
     throw new Error("Implementer produced no candidate change");
   }
   return {
-    digest: candidateDigest,
-    tree,
+    ...staged,
     diff,
     patchDigest: createHash("sha256").update(patch).digest("hex"),
   };

@@ -13,6 +13,7 @@ import {
   stagesFor,
 } from "../src/controller/policy/risk.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
+import { canonical, within } from "./worker-contract.js";
 import type { Admission } from "./workflow-state.js";
 
 /** The effective policy and task classification committed before any Pi role is dispatched. */
@@ -63,6 +64,14 @@ export function riskSummary(risk: TaskRisk | RiskEscalation | undefined) {
     throw new Error("Invalid recorded risk labels");
   }
   const handoff = riskHandoff(level);
+  if ("tree" in risk) {
+    const notice = "Verification stopped on an observed change.";
+    return {
+      level,
+      stages,
+      handoff: `${notice} ${handoff ?? "Developer: review scope and risk."}`,
+    };
+  }
   if ("action" in risk && handoff) {
     return {
       level,
@@ -73,8 +82,9 @@ export function riskSummary(risk: TaskRisk | RiskEscalation | undefined) {
   return { level, stages, handoff };
 }
 
-/** An observed escalation binds the denied action to the exact writer and original task evidence. */
+/** Binds the denied request or observed tree to the exact writer and original task evidence. */
 export type RiskEscalation = Pick<TaskRisk, "level" | "stages"> & {
+  tree?: string;
   action: PolicyAction;
   path: string;
   invocationId: string;
@@ -84,16 +94,49 @@ export type RiskEscalation = Pick<TaskRisk, "level" | "stages"> & {
   originalScope: readonly string[];
 };
 
-/** Classifies a normalized writer path before the worker or SDK inspects that file. */
-export function writeRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
+/** Applies the admitted task, path and action rules to one repository-relative path. */
+function pathRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
   const action = scopeContains("contracts", path.toLowerCase())
     ? PolicyAction.ContractChange
     : PolicyAction.Edit;
   const observed = assessRisk(admission.risk.policy, admission.task.id, [path], action);
   const level = higherRisk(admission.risk.level, observed);
-  if (riskHandoff(level)) {
-    return { level, stages: stagesFor(level), action, path };
+  return { level, stages: stagesFor(level), action, path };
+}
+
+/** Stops higher-risk requests before the worker or SDK inspects the target. */
+export function writeRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
+  const risk = pathRisk(admission, path);
+  return riskHandoff(risk.level) ? risk : undefined;
+}
+
+/** Checks every actual path and reports the highest-risk violation, regardless of Git order. */
+export function sealedRisk(
+  admission: Pick<Admission, "task" | "risk" | "protectedPaths">,
+  paths: readonly string[],
+) {
+  let violation: ReturnType<typeof pathRisk> | undefined;
+  for (const path of paths) {
+    const risk = pathRisk(admission, path);
+    const outside = !admission.task.writeScope.some((grant) => within(path, grant));
+    const protectedPath = admission.protectedPaths.some((grant) => within(path, grant));
+    const unsafe =
+      path.includes("\\") ||
+      canonical(path)
+        .split("/")
+        .some(
+          (part) =>
+            [".git", ".gitignore", ".gitattributes"].includes(part) ||
+            part.includes(":") ||
+            /[. ]$/u.test(part),
+        );
+    if (outside || protectedPath || unsafe || riskHandoff(risk.level)) {
+      if (!violation || higherRisk(violation.level, risk.level) !== violation.level) {
+        violation = risk;
+      }
+    }
   }
+  return violation;
 }
 
 /** The current writer has already been fenced in the native store. */

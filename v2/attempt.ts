@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { type AcceptedPlan, type Invocation, requirePlan } from "./bindings.js";
-import { digest, git, seal } from "./candidate.js";
+import { digest, seal, stageTree } from "./candidate.js";
 import type { checkResult } from "./check.js";
 import type { inspectCheck } from "./check-container.js";
 import type { CheckLaunch } from "./durable-check.js";
@@ -11,6 +11,7 @@ import { pilotChecks } from "./pilot-prompt.js";
 import { type RepairCause, RepairCauseKind } from "./repair-cause.js";
 import { repairDiagnostics } from "./repair-diagnostic.js";
 import { type ReviewBinding, ReviewDecision, type ReviewResult } from "./review.js";
+import { RiskStopped, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
 import type { WriterExecution } from "./workflow-state.js";
 
@@ -166,13 +167,16 @@ export async function editCandidate(
   ) {
     throw new Error(`Pi ${role} made no successful edit`);
   }
-  const candidate = { ...seal(root, inputs.base), binding };
-  if (
-    inputs.pilot &&
-    git(root, "diff", "--cached", "--name-only", "-z", inputs.base) !== `${pilotFile}\0`
-  ) {
+  const staged = stageTree(root, inputs.base);
+  const violation = sealedRisk(inputs, staged.paths);
+  if (violation) {
+    await inputs.stopWriter(role, execution, violation.path, staged.tree);
+    throw new RiskStopped();
+  }
+  if (inputs.pilot && (staged.paths.length !== 1 || staged.paths[0] !== pilotFile)) {
     throw new Error("Subscription pilot candidate exceeds the approved file");
   }
+  const candidate = { ...seal(root, inputs.base, staged), binding };
   if (candidate.digest === initial) {
     throw new Error(`Pi ${role} did not change the candidate`);
   }

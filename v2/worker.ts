@@ -8,19 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { Operation } from "./worker-contract.js";
-
-/** Normalizes grant paths for the candidate filesystem's case and separator rules. */
-function canonical(path: string) {
-  const normalized = path.replaceAll("\\", "/");
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-}
-
-/** Tests whether a path is inside a repo-relative grant, including the grant itself. */
-function within(path: string, grant: string) {
-  const normalized = canonical(grant);
-  return normalized === "." || path === normalized || path.startsWith(`${normalized}/`);
-}
+import { canonical, Operation, within } from "./worker-contract.js";
 
 /** Validates the requested path and existing ancestor chain before any file operation. */
 function admitted(
@@ -57,8 +45,7 @@ function admitted(
     (protectedPaths.some((grant) => within(name, grant)) ||
       parts.some((part) => part === ".gitattributes" || part === ".gitignore") ||
       !scopes.some(
-        (scope) =>
-          within(name, scope) || (directory && (name === "" || within(canonical(scope), name))),
+        (scope) => within(name, scope) || (directory && (name === "" || within(scope, name))),
       ))
   ) {
     throw new Error("Path outside approved write scope");

@@ -2,12 +2,13 @@ import { verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
 import { type Attempt, candidatePatchPath } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
-import { patchBytes } from "./candidate.js";
+import { changedPaths, git, patchBytes } from "./candidate.js";
 import { CheckPhase } from "./check.js";
 import { requireCurrentPlan } from "./delivery.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
+import { requireAdmissionRisk, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
 import {
   type RunState,
@@ -90,6 +91,16 @@ export function verifyProducer(
   );
   if (admission.pilot) {
     requirePilotReceipt(attempt.implementation, admission.pilot);
+  }
+  requireAdmissionRisk(admission);
+  const { tree, paths } = attempt.candidate;
+  const actual = changedPaths(attempt.root, admission.base, tree);
+  if (
+    git(attempt.root, "write-tree").trim() !== tree ||
+    artifactDigest(paths) !== artifactDigest(actual) ||
+    sealedRisk(admission, actual)
+  ) {
+    throw new Error("Acceptance candidate scope or risk changed");
   }
   patchBytes(attempt.candidate);
 }

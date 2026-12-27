@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
-/** Pins a policy in the disposable Git fixture, then leaves a different policy in the working tree. */
-function commitRisk(target: { project: string; base: string }, riskPolicy: unknown) {
-  const file = join(target.project, "openspec/harness.json");
+/** Pins the disposable fixture revision, then restores the original working tree file. */
+function commitFixture(target: { project: string; base: string }, path: string, contents: string) {
+  const file = join(target.project, path);
   const original = readFileSync(file, "utf8");
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(original), riskPolicy }));
+  writeFileSync(file, contents);
   const cwd = target.project;
   execFileSync(
     "git",
@@ -27,6 +34,25 @@ function commitRisk(target: { project: string; base: string }, riskPolicy: unkno
   target.base = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
   writeFileSync(file, original);
 }
+
+/** Supplies a committed policy that differs from the operator's working tree. */
+function commitRisk(target: { project: string; base: string }, riskPolicy: unknown) {
+  const path = "openspec/harness.json";
+  const profile = JSON.parse(readFileSync(join(target.project, path), "utf8"));
+  commitFixture(target, path, JSON.stringify({ ...profile, riskPolicy }));
+}
+
+test("the sealed tree recognizes the same grant spelling as the native worker", async (t) => {
+  const run = await recoveryProject(t, "approve");
+  const path = "openspec/changes/fix-quantity/tasks.md";
+  const tasks = readFileSync(join(run.target.project, path), "utf8");
+  const grant = process.platform === "win32" ? "SRC\\QUANTITY.MJS" : "src\\quantity.mjs";
+  commitFixture(run.target, path, tasks.replace('"src/quantity.mjs"', JSON.stringify(grant)));
+  const report = reportOf((await run.startRun().done).stdout);
+  assert.equal(report.status, "accepted");
+  assert.deepEqual(report.attempts[0]?.candidate.paths, ["src/quantity.mjs"]);
+  assert.equal(run.provider.arrivals.length, 6);
+});
 
 for (const level of ["high", "critical"] as const) {
   test(`a committed ${level} path stops before Plan even when the working tree removes the rule`, async (t) => {
@@ -116,5 +142,42 @@ for (const mode of ["contract-request", "contract-repair"] as const) {
     assert.equal((await run.resume(report.runId, token ?? "stale").done).code, 1);
     assert.equal((await run.resume(report.runId).done).stdout, stopped.stdout);
     assert.equal(run.provider.arrivals.length, repair ? 7 : 3);
+  });
+}
+
+for (const mode of ["approve", "repair"] as const) {
+  test(`sealing refuses unrequested changes before verification: ${mode}`, async (t) => {
+    const repair = mode === "repair";
+    const edit = repair ? "repair_edit" : "edit_1";
+    const run = await recoveryProject(t, mode, (body) => {
+      if (!body.includes(`"tool_call_id":"${edit}"`)) {
+        return;
+      }
+      // Add drift after the real Pi edit, outside the tool hook.
+      const owner = readdirSync(run.target.state, { withFileTypes: true }).find((entry) =>
+        entry.isDirectory(),
+      );
+      assert.ok(owner);
+      const root = join(run.target.state, owner.name, repair ? "candidate-repair-1" : "candidate");
+      mkdirSync(join(root, "misc"));
+      writeFileSync(join(root, "misc/extra.txt"), "unexpected");
+      if (repair) {
+        mkdirSync(join(root, "contracts"));
+        renameSync(join(root, ".pi/extensions/forbidden.ts"), join(root, "contracts/extra.txt"));
+      }
+    });
+    const result = await run.startRun().done;
+    assert.equal(result.code, 1);
+    const report = reportOf(result.stdout);
+    assert.equal(report.status, "unverified");
+    assert.ok(report.escalation?.tree);
+    assert.equal(report.escalation.path, repair ? "contracts/extra.txt" : "misc/extra.txt");
+    assert.equal(report.risk?.level, repair ? "high" : "low");
+    assert.match(report.reason ?? "", /Verification stopped on an observed change/u);
+    assert.equal(report.acceptance, undefined);
+    assert.equal(report.attempts.length, repair ? 1 : 0);
+    assert.equal(report.repairs, repair ? 1 : 0);
+    assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
+    assert.equal(run.provider.arrivals.length, repair ? 8 : 4);
   });
 }

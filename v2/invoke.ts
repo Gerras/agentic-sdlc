@@ -37,7 +37,12 @@ export interface DeliveryInputs {
   pi: Awaited<ReturnType<typeof initializePi>>;
   budget: BudgetAccess;
   grantWrite: (root: string, role: Role, execution?: WriterExecution) => Promise<void>;
-  stopWriter: (role: Role, execution: WriterExecution, path: string) => Promise<void>;
+  stopWriter: (
+    role: Role,
+    execution: WriterExecution,
+    path: string,
+    tree?: string,
+  ) => Promise<void>;
   endpoint: string;
   pilot?: PilotAdmission;
   activity?: RoleActivitySink;
@@ -61,9 +66,9 @@ export async function deliveryInputs(
     ...admission,
     ...(activity ? { activity } : {}),
     budget: budgetAccess(runtime, context),
-    stopWriter: (role, execution, path) =>
+    stopWriter: (role, execution, path, tree) =>
       runtime.commit(
-        (tx) => stopWriter(tx, runtime.conversationId, role, execution, path),
+        (tx) => stopWriter(tx, runtime.conversationId, role, execution, path, tree),
         context,
       ),
     grantWrite: async (root, role, execution) => {
