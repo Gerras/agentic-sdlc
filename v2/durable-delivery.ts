@@ -17,7 +17,7 @@ import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { recordRepairFailure } from "./repeated-failure.js";
-import { ReviewGate, ReviewTransition } from "./review.js";
+import { ReviewDecision } from "./review.js";
 import { cancelledState } from "./run-control.js";
 import { chargeRepair } from "./traversals.js";
 import {
@@ -111,16 +111,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       );
       await verifyChecks(state, first, preReview, runtime, context);
       const plan = state.plan.accepted;
-      let review: Awaited<ReturnType<typeof reviewCandidate>>;
       if (checksPass(first, preReview)) {
         const reviewedAttempt = await pilotBudgetedRole(state, runtime, context, (inputs) =>
-          reviewCandidate(inputs, first, plan, new ReviewGate()),
+          reviewCandidate(inputs, first, plan),
         );
         if (reviewedAttempt.kind !== RoleCompletion.Completed) {
           return;
         }
-        review = reviewedAttempt.value;
       }
+      const approved = first.review?.result?.decision === ReviewDecision.Approved;
       const cause = deriveRepairCause(state);
       await runtime.commit(async (tx) => {
         if (cause) {
@@ -141,7 +140,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
             checkpoint: { phase: "review-b" },
           };
         }
-        if (review?.kind === ReviewTransition.Approved) {
+        if (approved) {
           await writeRun(tx, runtime.conversationId, state);
           return { status: TaskStatus.Running, checkpoint: { phase: "accept-a" } };
         }
@@ -155,7 +154,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
-      if (review?.kind === ReviewTransition.Approved) {
+      if (approved) {
         process.stderr.write(`Review approved ${state.admission.runId} PID ${process.pid}\n`);
       }
       if (cause) {
@@ -207,18 +206,17 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       let accepted = false;
       let reason = "Repair checks failed";
       if (checksPass(repaired, state.admission.checks)) {
-        const gate = new ReviewGate(true);
         const reviewedAttempt = await pilotBudgetedRole(state, runtime, context, (inputs) =>
-          reviewCandidate(inputs, repaired, plan, gate),
+          reviewCandidate(inputs, repaired, plan),
         );
         if (reviewedAttempt.kind !== RoleCompletion.Completed) {
           return;
         }
-        const fresh = reviewedAttempt.value;
         requireCandidate(first);
         requireCandidate(repaired);
         accepted =
-          fresh?.kind === ReviewTransition.Approved && checksPass(repaired, state.admission.checks);
+          repaired.review?.result?.decision === ReviewDecision.Approved &&
+          checksPass(repaired, state.admission.checks);
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
       const acceptance = accepted ? acceptanceBinding(state) : null;

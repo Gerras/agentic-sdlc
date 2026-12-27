@@ -3,7 +3,7 @@ import type { Attempt } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
-import { type ReviewDecision, ReviewGate } from "./review.js";
+import { parseReview, type ReviewDecision } from "./review.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -51,11 +51,7 @@ export function verifyReview(
     checkDigest: artifactDigest(snapshot),
   };
   requireBinding(review.binding, expected, "Acceptance Review");
-  const reparsed = new ReviewGate().accept(
-    review.receipt.response,
-    review.binding,
-    plan.scenarios,
-  ).result;
+  const reparsed = parseReview(review.receipt.response, review.binding, plan.scenarios);
   if (
     reparsed.decision !== decision ||
     artifactDigest(reparsed) !== artifactDigest(review.result)

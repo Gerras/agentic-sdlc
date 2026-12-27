@@ -31,29 +31,8 @@ export type ReviewResult =
       digest: string;
     };
 
-export const ReviewTransition = {
-  Approved: "approved",
-  Repair: "repair",
-  Exhausted: "exhausted",
-  Duplicate: "duplicate",
-} as const;
-
-/** A review rejection can charge the repair allowance only for its first accepted result. */
-export type ReviewAdmission =
-  | {
-      kind: typeof ReviewTransition.Repair;
-      result: Extract<ReviewResult, { decision: typeof ReviewDecision.ChangesRequested }>;
-    }
-  | {
-      kind:
-        | typeof ReviewTransition.Approved
-        | typeof ReviewTransition.Exhausted
-        | typeof ReviewTransition.Duplicate;
-      result: ReviewResult;
-    };
-
 /** Validates review output against the active invocation, candidate and required scenario set. */
-function parseReview(
+export function parseReview(
   response: string | undefined,
   expected: ReviewBinding,
   scenarios: readonly string[],
@@ -89,37 +68,4 @@ function parseReview(
   };
   const decision = { binding: expected, decision: ReviewDecision.ChangesRequested, finding };
   return { ...decision, digest: artifactDigest(decision) };
-}
-
-/** Owns the one-run Review transition and exactly one repair allowance, without durable state. */
-export class ReviewGate {
-  private readonly accepted = new Map<string, ReviewResult>();
-
-  /** Starts a fresh Review gate with its caller's committed Repair allowance. */
-  constructor(private repairCharged = false) {}
-
-  /** Accepts a current result once; identical repeats have no successor and conflicting repeats fail. */
-  accept(
-    response: string | undefined,
-    expected: ReviewBinding,
-    scenarios: readonly string[],
-  ): ReviewAdmission {
-    const result = parseReview(response, expected, scenarios);
-    const prior = this.accepted.get(expected.invocationId);
-    if (prior) {
-      if (prior.digest !== result.digest) {
-        throw new Error("Conflicting Review result");
-      }
-      return { kind: ReviewTransition.Duplicate, result: prior };
-    }
-    this.accepted.set(expected.invocationId, result);
-    if (result.decision === ReviewDecision.Approved) {
-      return { kind: ReviewTransition.Approved, result };
-    }
-    if (this.repairCharged) {
-      return { kind: ReviewTransition.Exhausted, result };
-    }
-    this.repairCharged = true;
-    return { kind: ReviewTransition.Repair, result };
-  }
 }
