@@ -8,6 +8,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { digest } from "../v2/candidate.js";
 import { openRunStorage } from "../v2/durable-storage.js";
+import { chargeRepair } from "../v2/traversals.js";
 import { commitRepair, readRun } from "../v2/workflow-state.js";
 import { reproducePatch } from "./fixtures/pi-evidence.js";
 import {
@@ -45,6 +46,9 @@ test("commit of Review charge and scheduled Repair survives a process kill and t
   assert.equal(accepted.runId, marker.runId);
   assert.equal(accepted.repairTask, marker.repairTask);
   assert.equal(accepted.repairs, 1);
+  const spent = { limit: 1, used: 1, remaining: 0 };
+  assert.deepEqual(accepted.traversals, { repair: spent, run: spent });
+  assert.ok(accepted.budget.remaining > 0);
   assert.equal(accepted.executions.length, 1);
   assert.equal(accepted.attempts.length, 2);
   const b = accepted.attempts[1];
@@ -92,6 +96,8 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   const parked = reportOf(first.stdout);
   assert.equal(parked.status, "interrupted");
   assert.equal(parked.repairs, 1);
+  assert.equal(parked.traversals.repair.remaining, 0);
+  assert.equal(parked.traversals.run.remaining, 0);
   assert.equal(parked.repairTask, marker.repairTask);
   assert.equal(parked.attempts.length, 1);
   assert.equal(parked.executions[0]?.status, "interrupted");
@@ -118,6 +124,7 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   assert.equal(accepted.repairTask, marker.repairTask);
   assert.equal(accepted.repairs, 1);
   assert.equal(accepted.decisions.length, 1);
+  assert.deepEqual(accepted.traversals, parked.traversals);
   assert.equal(accepted.budget.held, 1);
   assert.deepEqual(
     accepted.budget.reservations.filter((item) => item.status === "held"),
@@ -166,6 +173,7 @@ test("interrupted SDK edit parks until explicit retry from sealed A under a fres
   try {
     const root = await harness.root(ctx);
     const original = await readRun(harness, root.id, ctx);
+    assert.throws(() => chargeRepair(original), /Repair allowance already charged/u);
     await assert.rejects(
       root.commit((tx) => commitRepair(tx, root.id, oldExecution, b), ctx),
       /Stale Repair ownership/u,

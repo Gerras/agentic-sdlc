@@ -19,7 +19,14 @@ import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair
 import { recordRepairFailure } from "./repeated-failure.js";
 import { ReviewGate, ReviewTransition } from "./review.js";
 import { cancelledState } from "./run-control.js";
-import { type RunState, RunStatus, readRun, writeRun } from "./workflow-state.js";
+import { chargeRepair } from "./traversals.js";
+import {
+  type RunState,
+  RunStatus,
+  readRun,
+  readTransactionalRun,
+  writeRun,
+} from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
 type DeliveryPhase =
@@ -118,11 +125,9 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       await runtime.commit(async (tx) => {
         if (cause) {
           requireCandidate(first);
-          if (state.repairs !== 0 || state.repairTask || state.repairCause) {
-            throw new Error("Repair allowance already charged");
-          }
+          const current = await readTransactionalRun(tx, runtime.conversationId);
+          state.repairs = chargeRepair(current);
           state.repairCause = cause;
-          state.repairs = 1;
           // The cause, charge and native child have a single durable commit.
           const child = await tx.createTask(RepairTask, null, {
             ownership: { kind: TaskOwner.Task, taskId: task.id },

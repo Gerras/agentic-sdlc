@@ -28,6 +28,7 @@ import {
 import { pausedReport, stopOwner } from "./run-control.js";
 import { deliveryTask, observeRun, runObserverKey } from "./run-observer.js";
 import { restrictSubscriptionNetwork } from "./subscription-network.js";
+import { requireTraversalLimits } from "./traversals.js";
 import { RunStatus, readRun } from "./workflow-state.js";
 
 export const databaseFile = "workflow.sqlite";
@@ -131,6 +132,9 @@ export async function ownRun(
       return result;
     }
     const observing = inspectOnly || Boolean(start && !admitted);
+    if (!observing) {
+      requireTraversalLimits(state.admission);
+    }
     if (state.admission.pilot && !observing) {
       requirePilotSupervisor(state.admission.pilot);
     }

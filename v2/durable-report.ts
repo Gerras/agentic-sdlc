@@ -8,6 +8,7 @@ import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { publishFile, publishPatches } from "./publication.js";
 import { reviewHandoff } from "./repeated-failure.js";
+import { traversalBudget } from "./traversals.js";
 import { type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
 /** Provides a stable budget blocker while preserving an interrupted or parked workflow state. */
@@ -110,6 +111,7 @@ export function report(
     activeCheck: state.activeCheck,
     cancelledCheck: state.cancelledCheck,
     repairs: state.repairs,
+    traversals: traversalBudget(state),
     repairCause: state.repairCause,
     repeatedFailure: state.repeatedFailure,
     reviewHandoff: reviewHandoff(state),

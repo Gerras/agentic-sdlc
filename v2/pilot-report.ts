@@ -90,6 +90,7 @@ export function pilotReport(value: ReturnType<typeof report>) {
         : undefined,
     })),
     repairs: value.repairs,
+    traversals: value.traversals,
     repairCause: value.repairCause,
     repeatedFailure: value.repeatedFailure,
     reviewHandoff: value.reviewHandoff,

@@ -6,16 +6,16 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openRunStorage } from "../v2/durable-storage.js";
-import { readTransactionalRun, writeRun } from "../v2/workflow-state.js";
+import { type Admission, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
 import { budgetProject } from "./fixtures/pi-budget.js";
 import { change } from "./fixtures/pi-project.js";
 import { editCount, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
-/** Alters one persisted identity in the test's own closed run, for fail-closed resume verification. */
-async function setIdentity(
+/** Alters one admitted field in the test's own closed run to verify fail-closed resume. */
+async function setAdmission<Field extends "startFingerprint" | "storeIdentity" | "traversalLimits">(
   path: string,
-  field: "startFingerprint" | "storeIdentity",
-  value: string,
+  field: Field,
+  value: Admission[Field],
 ) {
   const storage = await openRunStorage(path);
   const harness = await Harness.open(
@@ -68,11 +68,22 @@ test("retained start observes the original operator gate and report while B adva
   assert.equal(run.provider.requests.length, 7);
   const store = join(run.target.state, first.runId, "workflow.sqlite");
   for (const field of ["startFingerprint", "storeIdentity"] as const) {
-    const originalIdentity = await setIdentity(store, field, "");
+    const originalIdentity = await setAdmission(store, field, "");
     const invalid = await run.resume(first.runId, first.pending.token).done;
     assert.match(invalid.stderr, /Missing reserved run identity/u);
     assert.equal(run.provider.requests.length, 7);
-    await setIdentity(store, field, originalIdentity);
+    await setAdmission(store, field, originalIdentity);
+  }
+  for (const limits of [
+    { repair: 2, run: 1 },
+    { repair: 1, run: 0 },
+  ]) {
+    const originalLimits = await setAdmission(store, "traversalLimits", limits);
+    const invalid = await run.resume(first.runId, first.pending.token).done;
+    assert.match(invalid.stderr, /Invalid admitted traversal limits/u);
+    assert.equal(run.provider.requests.length, 7);
+    assert.deepEqual(readFileSync(first.reportPath), original);
+    await setAdmission(store, "traversalLimits", originalLimits);
   }
   const accepted = reportOf((await run.resume(first.runId, first.pending.token).done).stdout);
   assert.equal(accepted.status, "accepted");

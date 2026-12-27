@@ -241,6 +241,7 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     ...(value.budgetBlocker ? { budgetBlocker: safeLabel(value.budgetBlocker) } : {}),
     candidateDigest: candidate?.digest,
     repairCause: value.repairCause,
+    traversals: value.traversals,
     patchDigest: candidate?.patchDigest,
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,

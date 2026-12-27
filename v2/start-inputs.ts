@@ -8,6 +8,7 @@ import { admitPilot } from "./pilot-admission.js";
 import { resolvePiModel } from "./roles.js";
 import { subscriptionRoute } from "./subscription-policy.js";
 import { subscriptionProfile } from "./subscription-session.js";
+import { traversalLimits } from "./traversals.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
@@ -113,6 +114,7 @@ export async function resolveStart(request: StartRequest) {
       modelDigest,
       pilot: pilot ?? null,
       maximumSubmissions,
+      traversalLimits,
       awaitRepairApproval: request.awaitRepairApproval ?? false,
     }),
   };
@@ -126,5 +128,6 @@ export async function resolveStart(request: StartRequest) {
     modelDigest,
     pilot,
     maximumSubmissions,
+    traversalLimits,
   };
 }
