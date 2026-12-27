@@ -13,6 +13,7 @@ import {
 import { TaskOwner, TaskStatus } from "./durable-contract.js";
 import { databaseFile } from "./durable-host.js";
 import { openRunStorage } from "./durable-storage.js";
+import { durableActivity } from "./durable-wake.js";
 import { Budget, readBudget } from "./inference-budget.js";
 import { publishFile } from "./publication.js";
 
@@ -99,7 +100,7 @@ async function runProbe(
   const storage = await openRunStorage(file);
   const registry = createRegistry();
   registry.install(defineExtension({ name: "sdlc-subscription", tasks: [SubscriptionTask] }));
-  let idle: (() => void) | undefined;
+  const activity = durableActivity();
   let harness: Harness;
   try {
     harness = await Harness.open(
@@ -107,11 +108,7 @@ async function runProbe(
       {
         models: createModels(),
         registry,
-        onWake: (wake) => {
-          if (!wake.active) {
-            idle?.();
-          }
-        },
+        onWake: activity.onWake,
         // Native diagnostics can contain sensitive provider text. Keep reports redacted.
       },
       context,
@@ -186,18 +183,7 @@ async function runProbe(
           throw new Error("Subscription retry refused");
         }
       }
-      const inactive = new Promise<void>((resolve) => {
-        idle = resolve;
-      });
-      harness.resume();
-      if (harness.wake().active) {
-        await Promise.race([
-          inactive,
-          harness.closed.then(() => {
-            throw new Error("Native qualification closed");
-          }),
-        ]);
-      }
+      await activity.resumeUntilParked(harness, "Native qualification closed");
       if (closing) {
         throw new Error("Run close requested");
       }

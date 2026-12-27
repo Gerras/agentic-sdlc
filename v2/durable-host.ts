@@ -15,6 +15,7 @@ import {
   terminalReport,
 } from "./durable-report.js";
 import { openRunStorage, sqliteBusy } from "./durable-storage.js";
+import { durableActivity } from "./durable-wake.js";
 import { readBudget } from "./inference-budget.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
@@ -59,7 +60,7 @@ export async function ownRun(
   const registry = createRegistry();
   registry.install(defineExtension({ name: "sdlc", tasks: [DeliveryTask, RepairTask] }));
   // Durable schedules application tasks. Its model registry contains no providers or role generation.
-  let idle: (() => void) | undefined;
+  const activity = durableActivity();
   let harness: Harness;
   try {
     harness = await Harness.open(
@@ -67,11 +68,7 @@ export async function ownRun(
       {
         models: createModels(),
         registry,
-        onWake: (wake) => {
-          if (!wake.active) {
-            idle?.();
-          }
-        },
+        onWake: activity.onWake,
         onReport: (message) => {
           if (!subscriptionDelivery && !context.value(runObserverKey)?.quietDiagnostics) {
             process.stderr.write(`Durable ${message.kind}: ${String(message.error)}\n`);
@@ -200,18 +197,7 @@ export async function ownRun(
     if (closing) {
       throw new Error("Run close requested");
     }
-    const inactive = new Promise<void>((resolve) => {
-      idle = resolve;
-    });
-    harness.resume();
-    if (harness.wake().active) {
-      await Promise.race([
-        inactive,
-        harness.closed.then((end) => {
-          throw new Error(`Durable closed: ${end.kind}`);
-        }),
-      ]);
-    }
+    await activity.resumeUntilParked(harness);
     if (closing) {
       throw new Error("Run close requested");
     }
