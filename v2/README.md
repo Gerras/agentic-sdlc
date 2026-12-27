@@ -2,6 +2,12 @@
 
 The delivery workflow uses fresh native Pi coding-agent 1.7.0 Plan, Implement, Review and Repair sessions with Pi Durable 1.7.0 owning its workflow tasks and committed evidence. The trusted start command creates an isolated checkout of a Git commit and validates the Plan against the approved task mapping. Each named check runs in a read-only, networkless Linux container over a copy of the exact sealed tree without Git metadata, and the reviewer receives the actual candidate diff, digest and observed check evidence.
 
+## Development checks
+
+Run `bun ci` and `node --run check` from the repository root. The production build compiles `v2/` and the shared modules it imports. The full check also compiles and tests the policy and workflow rules under `src/controller/`. Use a fresh checkout when comparing supervisor builds because TypeScript leaves old files in an existing output directory.
+
+Test OpenSpec decisions directly with fixed inputs or copies of committed evidence. Use the real CLI for effects such as tool access, independent checks, recovery, approval and publication. The [retirement record](../openspec/changes/build-local-sdlc-harness/verification-retirement.md) maps those boundaries to the current tests.
+
 ## Run the delivery workflow
 
 Use Node 24.22.3, Bun 1.4.5, Git and local Linux Docker. From the harness repository, install and build with these commands.
