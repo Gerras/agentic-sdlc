@@ -51,7 +51,7 @@ function action(state: {
   }
   if (state.pending) {
     if (state.pending.kind === DecisionKind.Exhaustion) {
-      return "Review rejected B. Developer: inspect the private report. Stop with --resume and --decision stop:<pending-token>.";
+      return "Review rejected B. Run limit spent. Developer: inspect the private report and stop with --resume and --decision stop:<pending-token>.";
     }
     const requested =
       state.pending.kind === DecisionKind.ApproveRepair
@@ -196,6 +196,6 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     nextAction:
       value.status === RunStatus.Waiting && value.pending?.kind === DecisionKind.Exhaustion
         ? action(value)
-        : (repeat ?? value.reviewHandoff?.reason ?? action(value) ?? resumeHint),
+        : (value.reviewHandoff?.reason ?? repeat ?? action(value) ?? resumeHint),
   };
 }

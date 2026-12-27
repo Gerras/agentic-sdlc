@@ -8,7 +8,7 @@ import { admitPilot } from "./pilot-admission.js";
 import { resolvePiModel } from "./roles.js";
 import { subscriptionRoute } from "./subscription-policy.js";
 import { subscriptionProfile } from "./subscription-session.js";
-import { traversalLimits } from "./traversals.js";
+import { resolveTraversalLimits } from "./traversals.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
@@ -102,6 +102,7 @@ export async function resolveStart(request: StartRequest) {
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");
   }
+  const traversalLimits = resolveTraversalLimits(request.awaitExhaustionDecision ?? false);
   const identity = {
     project,
     specRoot,

@@ -142,7 +142,7 @@ function shellProgress(output: NodeJS.WriteStream) {
     /** Presents the controller's final report only after its native outcome has been validated. */
     finish(value: ReturnType<typeof report>) {
       const result = interactiveReport(value);
-      const { repair, run } = value.traversals;
+      const { repair, run, replan } = value.traversals;
       const repairLimit = `Repair ${repair.used}/${repair.limit} used, ${repair.remaining} left`;
       const runLimit = `Run ${run.used}/${run.limit} used, ${run.remaining} left`;
       const statusText =
@@ -167,6 +167,7 @@ function shellProgress(output: NodeJS.WriteStream) {
           : []),
         budgetProgress(value.budget),
         `Traversals | ${repairLimit} | ${runLimit}`,
+        ...(replan ? [`Replan ${replan.used}/${replan.limit} used, ${replan.remaining} left`] : []),
         ...(result.budgetBlocker ? [result.budgetBlocker] : []),
         ...(result.nextAction ? [result.nextAction] : []),
         `Report: ${result.report}`,
