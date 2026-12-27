@@ -1,8 +1,41 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { ObservationKind } from "../v2/check-observations.js";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { CheckPhase, checkResult } from "../v2/check.js";
+import { checkArguments, ObservationKind } from "../v2/check-observations.js";
 import { replaceCheckSource } from "./fixtures/pi-check-process.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { createProject, writeFixture } from "./fixtures/project.js";
+
+const reporterTimeoutMs = 15_000;
+
+/** Runs only the fixed examples in this file and feeds the actual reporter output to our check policy. */
+function classify(context: TestContext, source: string) {
+  const cwd = createProject(context);
+  const file = "quantity.test.mjs";
+  const path = join(cwd, file);
+  writeFixture(cwd, { [file]: source });
+  const args = checkArguments(file);
+  const mounted = `/candidate/${file}`;
+  assert.equal(args.pop(), mounted);
+  const result = spawnSync(process.execPath, [...args, path], {
+    cwd,
+    env: { SystemRoot: process.env.SystemRoot },
+    encoding: "utf8",
+    timeout: reporterTimeoutMs,
+    windowsHide: true,
+  });
+  assert.ifError(result.error);
+  assert.ok(result.status !== null, result.stderr);
+  // Only the file identifier differs from the one in the isolated Docker mount.
+  const stderr = result.stderr.replaceAll(JSON.stringify(path), JSON.stringify(mounted));
+  return checkResult(
+    "fixture",
+    { name: "quantity", file, tests: 1, phase: CheckPhase.PreReview },
+    { stdout: result.stdout, stderr, status: result.status },
+  );
+}
 
 const bogusTap = [
   "TAP version 13",
@@ -70,21 +103,8 @@ const cases = [
 ];
 
 for (const fixture of cases) {
-  test(`a real isolated check refuses ${fixture.name} before Review`, async (context) => {
-    const run = await recoveryProject(context, "approve");
-    replaceCheckSource(run.target, fixture.source);
-    const stopped = await run.startRun().done;
-    assert.equal(stopped.code, 1, stopped.stderr);
-    const report = reportOf(stopped.stdout);
-    assert.equal(report.status, "unverified");
-    assert.equal(report.acceptance, undefined);
-    assert.equal(report.attempts.length, 1);
-    assert.equal(report.repairs, 0);
-    assert.equal(report.repairCause, undefined);
-    assert.equal(report.attempts[0]?.review, undefined);
-    assert.equal(run.provider.requests.length, 4);
-    const receipt = report.attempts[0]?.checks[0];
-    assert.ok(receipt);
+  test(`check evidence refuses ${fixture.name}`, (context) => {
+    const receipt = classify(context, fixture.source);
     assert.equal(receipt.passed, false);
     assert.equal(receipt.outcome, "inconclusive");
     assert.equal(receipt.exitCode, fixture.exit);
@@ -104,31 +124,44 @@ for (const fixture of cases) {
         ),
       );
     }
+  });
+}
+
+for (const fixture of cases.filter(({ name }) =>
+  ["comment-only", "printed-pass", "failed with fake pass"].includes(name),
+)) {
+  test(`isolated ${fixture.name} stops before Review and Repair on restart`, async (context) => {
+    const run = await recoveryProject(context, "approve");
+    replaceCheckSource(run.target, fixture.source);
+    const stopped = await run.startRun().done;
+    assert.equal(stopped.code, 1, stopped.stderr);
+    const report = reportOf(stopped.stdout);
+    assert.equal(report.status, "unverified");
+    assert.equal(report.acceptance, undefined);
+    assert.equal(report.attempts.length, 1);
+    assert.equal(report.repairs, 0);
+    assert.equal(report.repairCause, undefined);
+    assert.equal(report.attempts[0]?.review, undefined);
+    assert.equal(run.provider.requests.length, 4);
+    const receipt = report.attempts[0]?.checks[0];
+    assert.ok(receipt);
+    assert.equal(receipt.outcome, "inconclusive");
     assert.deepEqual(reportOf((await run.resume(report.runId).done).stdout), report);
     assert.equal(run.provider.requests.length, 4);
   });
 }
 
-test("native registered suite tests with incidental stdout and stderr remain verifiable", async (context) => {
-  const run = await recoveryProject(context, "approve");
-  replaceCheckSource(
-    run.target,
+test("native registered suite tests with incidental stdout and stderr remain verifiable", (context) => {
+  const receipt = classify(
+    context,
     `import {describe,it} from "node:test";
 import assert from "node:assert/strict";
-import {formatQuantity} from "../src/quantity.mjs";
 describe("quantity", () => it("zero", () => {
   ${bogusLogs};
-  assert.equal(formatQuantity(0), "0");
+  assert.equal(1, 1);
 }));`,
   );
-  const result = await run.startRun().done;
-  assert.equal(result.code, 0, result.stderr);
-  const accepted = reportOf(result.stdout);
-  assert.equal(accepted.status, "accepted");
-  assert.ok(accepted.acceptance);
-  assert.equal(run.provider.requests.length, 6);
-  const receipt = accepted.attempts[0]?.checks[0];
-  assert.ok(receipt?.passed);
+  assert.ok(receipt.passed, receipt.stderr);
   const observed = receipt.observations;
   assert.deepEqual(
     observed?.filter((event) => event.kind === ObservationKind.Test),

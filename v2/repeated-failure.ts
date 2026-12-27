@@ -1,7 +1,7 @@
 import { requireIndependentEvidence, verifyProducer } from "./acceptance.js";
 import { verifyReview } from "./acceptance-review.js";
 import { checkOutcomes } from "./assess.js";
-import { type Attempt, requireCandidate } from "./attempt.js";
+import { type Attempt, type CheckEvidence, requireCandidate } from "./attempt.js";
 import type { AcceptedPlan } from "./bindings.js";
 import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
@@ -21,9 +21,12 @@ export type RepeatedFailure =
       partial: boolean;
     };
 
+/** Only these fields participate in matching failures between two verified check sets. */
+type ObservedCheck = Pick<CheckEvidence, "name" | "observations">;
+
 /** Selects native assertion sites from a check set already verified against the admitted profile. */
-function failedSites(attempt: Attempt) {
-  return attempt.checks.flatMap((check) =>
+function failedSites(checks: readonly ObservedCheck[]) {
+  return checks.flatMap((check) =>
     (check.observations ?? [])
       .filter((event) => event.kind === ObservationKind.Test)
       .flatMap((event, index) =>
@@ -70,6 +73,18 @@ export function recordRepairFailure(
   if (state.repairCause?.kind !== RepairCauseKind.Check) {
     return;
   }
+  const failure = repeatedAssertion(first.checks, repaired.checks);
+  if (failure) {
+    state.repeatedFailure = failure;
+    return repeatReason(failure);
+  }
+}
+
+/** Compares already verified assertion sites without loading a run or reading candidate files. */
+export function repeatedAssertion(
+  first: readonly ObservedCheck[],
+  repaired: readonly ObservedCheck[],
+): RepeatedFailure | undefined {
   const original = failedSites(first);
   const current = failedSites(repaired);
   if ([...original, ...current].some((site) => !site.line || !site.column || !site.operator)) {
@@ -88,7 +103,7 @@ export function recordRepairFailure(
   );
   const site = repeated[0];
   if (site?.line && site.column) {
-    state.repeatedFailure = {
+    return {
       kind: RepairCauseKind.Check,
       check: site.check,
       testOrdinal: site.testOrdinal,
@@ -96,7 +111,6 @@ export function recordRepairFailure(
       column: site.column,
       partial: repeated.length < original.length,
     };
-    return repeatReason(state.repeatedFailure);
   }
 }
 
