@@ -5,6 +5,7 @@ export * from "./contracts.js";
 export { readPolicyEvent } from "./events.js";
 export { readRiskPolicy, readSealedRiskPolicy } from "./risk.js";
 
+/** Computes eligible tasks from the same policy rules for stored and proposed observations. */
 export function projectPolicy(
   context: PolicyContext,
   events: readonly PolicyEvent[],
@@ -24,18 +25,19 @@ export function projectPolicy(
     }
   }
 
-  function apply(event: PolicyEvent, replay: boolean) {
+  /** Rejects events for tasks outside the admitted task set. */
+  function apply(event: PolicyEvent) {
     const task = tasks.get(event.taskId);
     if (task === undefined || !task.initiallyEligible) {
       throw new Error(`Policy task ${event.taskId} is not initially eligible for a decision.`);
     }
-    applyEvent(context, task, event, replay);
+    applyEvent(context, task, event);
   }
   for (const event of events) {
-    apply(event, true);
+    apply(event);
   }
   if (proposed !== undefined) {
-    apply(proposed, false);
+    apply(proposed);
   }
 
   const status = [...tasks.values()].map((task) => taskStatus(context, task));

@@ -32,21 +32,21 @@ export function route(decision: "accepted" | "blocked"): string {
 
 const consoleOutput = 'console.log("ready");';
 
-test("routing and worker overrides retain the controller and adapter promise checks", (context) => {
+test("delivery and worker files enforce awaited promises and exhaustive routing", (context) => {
   const promiseErrors = ["lint/nursery/noFloatingPromises", "lint/nursery/noMisusedPromises"];
   checkProfile(context, [
     {
-      path: "src/controller/routing/stages/decision.ts",
+      path: "v2/durable-delivery.ts",
       source: asyncDecisions,
       errors: promiseErrors,
     },
     {
-      path: "src/adapters/worker-protocol/messages/decision.ts",
+      path: "v2/worker.ts",
       source: asyncDecisions,
       errors: promiseErrors,
     },
     {
-      path: "src/controller/routing/stages/outcome.ts",
+      path: "v2/progress-view.ts",
       source: missingOutcome,
       errors: ["lint/nursery/useExhaustiveSwitchCases"],
     },
@@ -56,11 +56,11 @@ test("routing and worker overrides retain the controller and adapter promise che
 test("worker stdout is reserved for protocol messages and the CLI can print", (context) => {
   checkProfile(context, [
     {
-      path: "src/adapters/worker-protocol/messages/output.ts",
+      path: "v2/worker.ts",
       source: consoleOutput,
       errors: ["lint/suspicious/noConsole"],
     },
-    { path: "src/cli/output.ts", source: consoleOutput, errors: [] },
+    { path: "v2/cli.ts", source: consoleOutput, errors: [] },
   ]);
 });
 
@@ -98,11 +98,11 @@ test("the production profile requires constants for harness contract literals", 
   ].join("\n");
   checkProfile(context, [
     ...Object.entries(forbidden).map(([name, source]) => ({
-      path: `src/controller/${name}.ts`,
+      path: `v2/${name}.ts`,
       source,
       errors: ["plugin"],
     })),
-    { path: "src/adapters/permitted.ts", source: permitted, errors: [] },
+    { path: "src/controller/intake/permitted.ts", source: permitted, errors: [] },
     { path: "tests/fixtures/wire.ts", source: wire, errors: [] },
   ]);
 });
@@ -133,11 +133,11 @@ test("the production profile requires named values for numeric resource options"
   ].join("\n");
   checkProfile(context, [
     ...Object.entries(forbidden).map(([name, source]) => ({
-      path: `src/controller/${name}.ts`,
+      path: `v2/${name}.ts`,
       source,
       errors: ["plugin"],
     })),
-    { path: "src/adapters/permitted.ts", source: permitted, errors: [] },
+    { path: "src/controller/intake/permitted.ts", source: permitted, errors: [] },
     { path: "tests/fixtures/resource-options.ts", source: raw, errors: [] },
   ]);
 });
