@@ -3,18 +3,14 @@ import { execFile } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { git } from "../v2/candidate.js";
-import { docker, qualifyCheck, startedContainer } from "./fixtures/pi-check-process.js";
+import { qualifyCheck } from "./fixtures/pi-check-process.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
 const privateMarker = "SYNTHETIC_PRIVATE_DISPLAY_CREDENTIAL";
 const privatePath = "C:/private/synthetic-user/secret.txt";
 const misleading = `${privateMarker} ${privatePath} \x1b[2J CHECK PASSED`;
-const heldCheckMs = 7000;
-const displayWaitMs = 5000;
-const displayPollMs = 25;
 const programmaticTimeoutMs = 120_000;
 const programmaticOutputLimitBytes = 1024 * 1024;
 
@@ -24,22 +20,8 @@ function prepare(target: { project: string; base: string }) {
   git(target.project, "add", "src/quantity.mjs");
   qualifyCheck(
     target,
-    `async () => { console.log(${JSON.stringify(misleading)}); await new Promise(resolve => setTimeout(resolve, ${heldCheckMs})); assert.equal(formatQuantity(0), "0"); }`,
+    `() => { console.log(${JSON.stringify(misleading)}); assert.equal(formatQuantity(0), "0"); }`,
   );
-}
-
-/** Reads the actual in-progress stderr without waiting for the supervised CLI's final result. */
-async function waitForDisplay(current: () => string, pattern: RegExp) {
-  const end = Date.now() + displayWaitMs;
-  while (Date.now() < end) {
-    const text = current();
-    if (pattern.test(text)) {
-      return text;
-    }
-    await delay(displayPollMs);
-  }
-  assert.match(current(), pattern);
-  return current();
 }
 
 /** Rejects all known private fixture values and the injected terminal control in public output. */
@@ -54,7 +36,7 @@ function assertSafe(text: string, token?: string) {
   }
 }
 
-test("terminal and headless native delivery verify the same repaired patch, with live check and safe operator evidence", async (context) => {
+test("terminal and headless native delivery verify the same repaired patch, with safe operator evidence", async (context) => {
   const interactive = await recoveryProject(context, "durable-repair", undefined, {
     preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
     env: { PI_TEST_STDOUT_TTY: "1" },
@@ -63,25 +45,14 @@ test("terminal and headless native delivery verify the same repaired patch, with
   prepare(interactive.target);
   const first = interactive.startRun(true);
   const admitted = await event(first.admitted);
-  const container = await startedContainer(admitted.runId);
-  const running = await waitForDisplay(
-    first.display,
-    /\[pi\] Check quantity on [a-f0-9]{12}: running/u,
-  );
-  assert.equal(docker("inspect", "--format", "{{.State.Running}}", container.id), "true");
-  assert.equal(interactive.provider.requests.length, 4);
-  assert.match(running, /Change fix-quantity \| Task 1.1/u);
-  assert.match(running, /Stage: Verify candidate A/u);
-  assert.match(running, /Role implementer \| qualification\/controlled \| effort off/u);
-  assert.match(running, /Provisional implementer tool edit: completed src\/quantity.mjs/u);
-  assert.match(running, /Provisional implementer tool write: denied or failed/u);
-  assert.doesNotMatch(
-    running,
-    /checks\/quantity\.test\.mjs|Check quantity on A: passed|awaiting developer review/u,
-  );
-  assertSafe(running);
   const parked = await first.done;
   assert.equal(parked.code, 1, parked.stderr + parked.stdout);
+  assert.match(parked.stderr, /Change fix-quantity \| Task 1.1/u);
+  assert.match(parked.stderr, /Stage: Verify candidate A/u);
+  assert.match(parked.stderr, /Role implementer \| qualification\/controlled \| effort off/u);
+  assert.match(parked.stderr, /Provisional implementer tool edit: completed src\/quantity.mjs/u);
+  assert.match(parked.stderr, /Provisional implementer tool write: denied or failed/u);
+  assert.doesNotMatch(parked.stderr, /checks\/quantity\.test\.mjs|awaiting developer review/u);
   const compact = JSON.parse(parked.stdout);
   assert.equal(compact.runId, admitted.runId);
   assert.equal(compact.status, "waiting");

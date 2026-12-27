@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
@@ -13,7 +16,10 @@ import { docker, qualifyCheck, startedContainer } from "./fixtures/pi-check-proc
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
 const tty = new URL("./fixtures/pi-progress-tty.js", import.meta.url);
-const checkDelayMs = 6000;
+const checkDelayMs = 7000;
+const displayTimeoutMs = 15_000;
+const displayWaitMs = 5000;
+const displayPollMs = 25;
 
 test("terminal replay validates native acceptance before rendering persisted check or review claims", async (context) => {
   const run = await recoveryProject(context, "approve", undefined, {
@@ -63,55 +69,74 @@ test("terminal replay validates native acceptance before rendering persisted che
   assert.equal(run.provider.arrivals.length, 6);
 });
 
-for (const sink of ["throw", "backpressure", "disconnect"] as const) {
-  test(`a ${sink} terminal sink cannot prevent native acceptance or stall inference`, async (context) => {
-    const directory = mkdtempSync(join(tmpdir(), "pi-display-sink-"));
-    context.after(() => rmSync(directory, { recursive: true, force: true }));
-    const marker = join(directory, "display");
-    const received = Promise.withResolvers<void>();
-    const released = Promise.withResolvers<void>();
-    context.after(() => released.resolve());
-    let first = true;
-    const run = await recoveryProject(
-      context,
-      "approve",
-      async () => {
-        if (first && sink === "disconnect") {
-          first = false;
-          received.resolve();
-          await released.promise;
-        }
-      },
-      {
-        preload: tty,
-        env: { PI_TEST_DISPLAY_SINK: sink, PI_TEST_DISPLAY_MARKER: marker },
-      },
+for (const sink of ["throw", "backpressure"]) {
+  test(`terminal output stops on ${sink} without replacing the application error`, () => {
+    execFileSync(
+      process.execPath,
+      [fileURLToPath(new URL("./fixtures/pi-display-fault.js", import.meta.url)), sink],
+      { timeout: displayTimeoutMs, windowsHide: true },
     );
-    const initial = run.startRun();
-    if (sink === "disconnect") {
-      await event(initial.admitted);
-      await event(received.promise);
-      assert.match(initial.display(), /\[pi\] Role planner/u);
-      initial.disconnectDisplay();
-      released.resolve();
-    }
-    const result = await event(initial.done);
-    assert.equal(result.code, 0, result.stderr + result.stdout);
-    const report = reportOf(result.stdout);
-    assert.equal(report.status, "accepted");
-    assert.equal(report.budget.settled, 6);
-    assert.equal(run.provider.arrivals.length, 6);
-    assert.equal(report.attempts[0]?.checks[0]?.passed, true);
-    assert.equal(report.attempts[0]?.review?.result?.decision, "approved");
-    assert.ok(existsSync(marker), "The actual display failure must have occurred");
-    const observed = readFileSync(marker, "utf8");
-    if (sink === "disconnect") {
-      assert.match(observed, /EPIPE|ERR_STREAM_DESTROYED/u);
-      context.diagnostic(`Closed stderr emitted ${observed}`);
-    } else {
-      assert.equal(observed, sink);
-    }
   });
+}
+
+test(`a disconnected terminal sink cannot prevent native acceptance or stall inference`, async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "pi-display-sink-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const marker = join(directory, "display");
+  const received = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  context.after(() => released.resolve());
+  let first = true;
+  const run = await recoveryProject(
+    context,
+    "approve",
+    async () => {
+      if (first) {
+        first = false;
+        received.resolve();
+        await released.promise;
+      }
+    },
+    {
+      preload: tty,
+      env: { PI_TEST_DISPLAY_MARKER: marker },
+    },
+  );
+  const initial = run.startRun();
+
+  await event(initial.admitted);
+  await event(received.promise);
+  assert.match(initial.display(), /\[pi\] Role planner/u);
+  initial.disconnectDisplay();
+  released.resolve();
+
+  const result = await event(initial.done);
+  assert.equal(result.code, 0, result.stderr + result.stdout);
+  const report = reportOf(result.stdout);
+  assert.equal(report.status, "accepted");
+  assert.equal(report.budget.settled, 6);
+  assert.equal(run.provider.arrivals.length, 6);
+  assert.equal(report.attempts[0]?.checks[0]?.passed, true);
+  assert.equal(report.attempts[0]?.review?.result?.decision, "approved");
+  assert.ok(existsSync(marker), "The actual display failure must have occurred");
+  const observed = readFileSync(marker, "utf8");
+
+  assert.match(observed, /EPIPE|ERR_STREAM_DESTROYED/u);
+  context.diagnostic(`Closed stderr emitted ${observed}`);
+});
+
+/** Reads the actual in-progress stderr without waiting for the supervised CLI's final result. */
+async function waitForDisplay(current: () => string, pattern: RegExp) {
+  const end = Date.now() + displayWaitMs;
+  while (Date.now() < end) {
+    const text = current();
+    if (pattern.test(text)) {
+      return text;
+    }
+    await delay(displayPollMs);
+  }
+  assert.match(current(), pattern);
+  return current();
 }
 
 test("TTY progress leaves stdin close independent of the check and resumes the committed run", async (context) => {
@@ -126,10 +151,14 @@ test("TTY progress leaves stdin close independent of the check and resumes the c
   const initial = run.startRun();
   const admission = await event(initial.admitted);
   const container = await startedContainer(admission.runId);
-  assert.match(
-    initial.display(),
-    /\[pi\] Provisional implementer tool edit: completed src\/quantity.mjs/u,
+  const running = await waitForDisplay(
+    initial.display,
+    /\[pi\] Check quantity on [a-f0-9]{12}: running/u,
   );
+  assert.equal(docker("inspect", "--format", "{{.State.Running}}", container.id), "true");
+  assert.match(running, /Stage: Verify candidate A/u);
+  assert.doesNotMatch(running, /Check quantity on A: passed|awaiting developer review/u);
+  assert.match(running, /\[pi\] Provisional implementer tool edit: completed src\/quantity.mjs/u);
   initial.close();
   const stopped = await event(initial.done);
   assert.notEqual(stopped.code, 0);
