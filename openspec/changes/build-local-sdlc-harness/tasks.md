@@ -56,8 +56,8 @@ From 8.4 onward, demonstrate each new operator action on the same Pi workflow us
 ## Retire the prototype before continuing 9.1
 
 - [x] R1 Remove framework-only probes and the redundant in-memory Review gate. Keep SDK-unavailable refusal, actual send accounting, independent checks and one durable repair charge on replay. [Review verification](verification-retire-review.md) · [Delivery coverage](../../../tests/pi-durable.test.ts)
-- [ ] R2 Move useful intake, scoped risk, Git and workflow cases off the fixture runtime. Remove its dispatcher, CLI, role adapters, ledger, migrations and build dependencies. Verify from a clean frozen install.
-- [ ] R3 Test input variants at their owning decision boundaries and keep real CLI coverage for external effects. Recheck the full suite and active OpenSpec links.
+- [x] R2 Move useful intake, scoped risk, Git and workflow cases off the fixture runtime. Remove its dispatcher, CLI, role adapters, ledger, migrations and build dependencies. Verify from a clean frozen install. [Build verification](verification-retirement.md#clean-build)
+- [x] R3 Test input variants at their owning decision boundaries and keep real CLI coverage for external effects. Recheck the full suite and active OpenSpec links. [Coverage and results](verification-retirement.md#coverage)
 
 ## 9. Qualify the remaining OpenSpec behavior before routine use
 

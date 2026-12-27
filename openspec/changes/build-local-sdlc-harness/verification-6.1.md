@@ -11,7 +11,7 @@ The test suite exercises the following outcomes.
 | Scenario | Expected evidence |
 | --- | --- |
 | Default production start | Native edit, independent Docker check with one executed passing test, fresh reviewer with a successful candidate read and matching digest approval, accepted status, zero repairs, source checkout unchanged, applicable export patch. |
-| Prototype dispatcher disabled | Same production command and evidence. The [test module hook](../../../tests/fixtures/pi-disable.ts) rejects prototype dispatcher imports. |
+| Prototype dispatcher disabled | Same production command and evidence. The [test module hook](https://github.com/Gerras/agentic-sdlc/blob/aab4ad3d935ccaf92a9241dfc5d6944c45ecb283/tests/fixtures/pi-disable.ts) rejects prototype dispatcher imports. |
 | Pi SDK unavailable | Import failure reported before any role sends a model request. |
 | Configured Pi model unavailable | Real SDK model lookup fails before any role sends a model request. |
 | Wrong approval digest | A passing check and approval of another digest leave the run unverified. |

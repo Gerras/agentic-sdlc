@@ -4,7 +4,7 @@
 
 Build [`v2/`](../../../v2/README.md) on `@earendil-works/pi-coding-agent@1.7.0` on Node 24. In task 6.1, change the repository's public `node --run start -- ...` command to create Pi SDK role sessions by default. The only test double on the delivery path is the model provider. If the SDK cannot initialize, the command reports the failure before dispatching any role. [Pi SDK at the selected version](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/sdk.md)
 
-In the capability specs, *controller* means the trusted code that enforces SDLC decisions. The [prototype design](controller-design.md) and [verification checkpoints](controller-checkpoints.md) document earlier experiments and supply behavioral regressions.
+In the capability specs, *controller* means the trusted code that enforces SDLC decisions. The [prototype design](controller-design.md) and [verification checkpoints](controller-checkpoints.md) record earlier experiments. The [retirement record](verification-retirement.md) maps the remaining checks to current behavior.
 
 | Responsibility | Owner in v2 |
 | --- | --- |
@@ -73,6 +73,6 @@ The prototype has no users or runs to migrate. Start with empty Pi storage. At a
 
 **Proposal for 8.4.** First test a shared Pi Durable document holding only start keys, request fingerprints, run UUIDs and original order. Compare the full request before reusing an identity. Interrupt the process between assigning a UUID and admitting the first task in its per-run store. Race two retries and require one initial dispatch. Keep all execution and evidence in the existing per-run stores. Derive history links from committed order.
 
-Use prototype tests as behavioral contracts. Port checks of private tables or fixture constants to observable receipts, candidate digests, independent check outcomes and fresh-process recovery. The [active tasks](tasks.md) link those tests. Workflow conformance, HITL, Judge, closure and portability remain in the capability specs.
+Pi Durable is the only workflow executor. The delivery and subscription commands both use its native wake notifications to return control when work parks. The [active tasks](tasks.md) link tests of application decisions, observable receipts, candidate digests, independent check outcomes and fresh-process recovery. Workflow conformance, HITL, Judge, closure and portability remain in the capability specs.
 
 For the first live harness edit, use one human-approved task, one qualified subscription route and a disposable checkout at a known commit. Keep the running supervisor, decision authority, protected checks, credentials and evidence outside that checkout. Reproduce the named scenario and `node --run check` against the exported patch. Only an independently rebuilt and verified candidate can supervise a subsequent change. For new starts, rehearse selecting the last independently qualified Pi supervisor.
