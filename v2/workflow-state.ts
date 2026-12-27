@@ -101,12 +101,13 @@ export interface PendingAuthentication {
   phase: string;
   blocker: SubscriptionBlock;
 }
-/** The native Run document owns admission, writer generations, check launches and delivery evidence. */
+/** The native Run owns admission, writer generations, checks and evidence. Replan records a single charge before a proposal exists. */
 export type RunState = {
   admission: Admission;
   workflowTask?: TaskId<Acceptance | null>;
   status: (typeof RunStatus)[keyof typeof RunStatus];
   plan?: Awaited<ReturnType<typeof planTask>>;
+  replan?: { invocationId: string; proposal?: Awaited<ReturnType<typeof planTask>> };
   attempts: Attempt[];
   activeCheck?: CheckLaunch;
   cancelledCheck?: CheckLaunch;

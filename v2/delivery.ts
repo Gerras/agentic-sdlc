@@ -25,18 +25,25 @@ export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, gener
   return root;
 }
 
-/** Requests a read-only Pi Plan and validates its exact approved task mapping before implementation. */
-export async function planTask(inputs: DeliveryInputs) {
-  const binding = { ...invocation(inputs), taskId: inputs.task.id };
+/** Requests a read-only Pi Plan with the exact approved mapping and any committed replan evidence. */
+export async function planTask(
+  inputs: DeliveryInputs,
+  replan?: { invocationId: string; evidence: object },
+) {
+  const binding = { ...invocation(inputs, replan?.invocationId), taskId: inputs.task.id };
   const request = {
     binding,
     task: inputs.task,
     requirements: inputs.requirements,
     artifacts: inputs.artifacts,
     checks: inputs.checks,
+    ...(replan ? { replan: replan.evidence } : {}),
   };
   const guidance = inputs.pilot
     ? " Read v2/cli.ts once. Copy the binding object and all mapped arrays verbatim. Return raw JSON only, without Markdown fences."
+    : "";
+  const revision = replan
+    ? " Propose revised steps to address the bound Review finding. The original task, checks and scope remain fixed."
     : "";
   const receipt = await invokeRole(
     inputs,
@@ -44,7 +51,7 @@ export async function planTask(inputs: DeliveryInputs) {
     Role.Planner,
     [],
     binding.invocationId,
-    `Plan this approved OpenSpec task. Read relevant files. Return JSON with the exact binding, scenarios, writeScope, checks and nonempty steps arrays. Preserve the approved mapping.${guidance}\n${JSON.stringify(request)}`,
+    `Plan this approved OpenSpec task. Read relevant files. Return JSON with the exact binding, scenarios, writeScope, checks and nonempty steps arrays. Preserve the approved mapping.${guidance}${revision}\n${JSON.stringify(request)}`,
   );
   if (inputs.pilot && !receipt.toolEvents.some((event) => event.name === "read" && !event.error)) {
     throw new Error("Subscription Plan made no successful file read");

@@ -16,6 +16,10 @@ export interface ReservedStart {
 
 /** Checks the catalog's immutable identity against the authoritative run admission. */
 export function requireReservation(admission: Admission, reservation: StartReservation) {
+  const granted = admission.awaitExhaustionDecision ? admission.traversalLimits?.run : undefined;
+  if (granted !== reservation.exhaustionTraversalLimit) {
+    throw new Error("Invalid admitted traversal limits");
+  }
   if (
     admission.runId !== reservation.runId ||
     admission.startFingerprint !== reservation.fingerprint ||

@@ -5,8 +5,13 @@ import { type Acceptance, verifyProducer } from "./acceptance.js";
 import { artifactDigest } from "./bindings.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import { Budget, budgetSummary } from "./inference-budget.js";
 import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
-import { exhaustedReplanReason, recordRepairFailure } from "./repeated-failure.js";
+import {
+  exhaustedReplanReason,
+  recordRepairFailure,
+  submissionReplanReason,
+} from "./repeated-failure.js";
 import { ReviewDecision } from "./review.js";
 import { traversalBudget } from "./traversals.js";
 import {
@@ -25,7 +30,13 @@ export type ExhaustionRequest = Extract<PendingDecision, { kind: typeof Decision
 
 /** Binds the gate to the original scope, Plan, both attempts, their producers and the spent Repair. */
 function requestFor(state: RunState, token: string): ExhaustionRequest {
-  const { status: _status, pending: _pending, reason: _reason, ...evidence } = state;
+  const {
+    status: _status,
+    pending: _pending,
+    reason: _reason,
+    replan: _replan,
+    ...evidence
+  } = state;
   const { admission, workflowTask, attempts, executions } = evidence;
   const review = attempts[1]?.review?.result;
   const writer = executions.at(-1);
@@ -77,10 +88,19 @@ export function requireExhaustion(state: RunState, pending: ExhaustionRequest, d
   );
   if (
     state.status !== RunStatus.Waiting ||
+    state.replan ||
     !action ||
-    artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
-    artifactDigest(requestFor(state, pending.token)) !== artifactDigest(pending)
+    artifactDigest(state.pending ?? null) !== artifactDigest(pending)
   ) {
+    throw new Error("Incompatible or stale operator decision");
+  }
+  requireExhaustionEvidence(state, pending);
+  return action;
+}
+
+/** Verifies the same sealed evidence before reusing the Review B finding. */
+export function requireExhaustionEvidence(state: RunState, pending: ExhaustionRequest) {
+  if (artifactDigest(requestFor(state, pending.token)) !== artifactDigest(pending)) {
     throw new Error("Incompatible or stale operator decision");
   }
   const { first, plan } = requireRepairCause(state);
@@ -89,10 +109,10 @@ export function requireExhaustion(state: RunState, pending: ExhaustionRequest, d
   if (!repaired || !recordRepairFailure(state, first, repaired, plan)) {
     throw new Error("Missing verified Review exhaustion");
   }
-  return action;
+  return { plan, repaired };
 }
 
-/** Records a scoped Stop or a refused replan without creating another attempt. */
+/** Records the scoped decision and any replan charge and successor checkpoint together. */
 export async function resolveExhaustion(
   runtime: TaskRuntime<null, DeliveryPhase, Acceptance | null, object>,
   pending: ExhaustionRequest,
@@ -102,23 +122,42 @@ export async function resolveExhaustion(
   if (signal?.kind !== SignalKind.Value || pending.taskId !== runtime.taskId) {
     throw new Error("Incompatible operator decision");
   }
+  let scheduled = false;
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
     const action = requireExhaustion(state, pending, signal.value.token);
+    state.status = RunStatus.Unverified;
     if (action === ExhaustionAction.Replan) {
       const { replan, run } = traversalBudget(state);
-      if (!replan?.remaining || run.remaining !== 0) {
+      if (!replan?.remaining) {
         throw new Error("Invalid replan policy");
       }
-      state.reason = exhaustedReplanReason;
+      if (!run.remaining) {
+        state.reason = exhaustedReplanReason;
+      } else if (!budgetSummary(await tx.doc(Budget, runtime.conversationId)).remaining) {
+        state.reason = submissionReplanReason;
+      } else {
+        state.replan = { invocationId: randomUUID() };
+        state.status = RunStatus.Running;
+        delete state.reason;
+        scheduled = true;
+      }
     }
     state.decisions.push({ ...pending, action });
     delete state.pending;
-    state.status = RunStatus.Unverified;
     await writeRun(tx, runtime.conversationId, state);
+    if (state.replan) {
+      return {
+        status: TaskStatus.Running,
+        checkpoint: { phase: "replan", invocationId: state.replan.invocationId },
+      };
+    }
     return {
       status: TaskStatus.Terminal,
       outcome: { status: TaskOutcomeStatus.Completed, result: null },
     };
   }, context);
+  if (scheduled) {
+    process.stderr.write(`Replan committed PID ${process.pid}\n`);
+  }
 }

@@ -22,6 +22,7 @@ export interface StartRequest {
   model: string;
   awaitRepairApproval?: boolean;
   awaitExhaustionDecision?: boolean;
+  maximumTraversals?: number;
   maximumSubmissions?: number;
   closeSignal?: AbortSignal;
   subscriptionDelivery?: boolean;
@@ -51,9 +52,16 @@ function canonicalProfile(profile: string) {
 
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
-  if (request.subscriptionDelivery && request.awaitExhaustionDecision) {
+  if (
+    request.subscriptionDelivery &&
+    (request.awaitExhaustionDecision || request.maximumTraversals !== undefined)
+  ) {
     throw new Error("Exhaustion decisions require local delivery");
   }
+  const traversalLimits = resolveTraversalLimits(
+    request.awaitExhaustionDecision ?? false,
+    request.maximumTraversals,
+  );
   if (request.requestKey.trim().length === 0) {
     throw new Error("Start requires a nonempty request key");
   }
@@ -102,12 +110,12 @@ export async function resolveStart(request: StartRequest) {
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");
   }
-  const traversalLimits = resolveTraversalLimits(request.awaitExhaustionDecision ?? false);
   const identity = {
     project,
     specRoot,
     change: request.change,
     requestKey: request.requestKey,
+    ...(request.awaitExhaustionDecision ? { exhaustionTraversalLimit: traversalLimits.run } : {}),
     fingerprint: artifactDigest({
       project,
       specRoot,

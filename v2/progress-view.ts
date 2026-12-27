@@ -31,6 +31,8 @@ function candidateReference(digest: string) {
 function action(state: {
   status: RunState["status"];
   pending?: RunState["pending"];
+  traversals?: ReturnType<typeof report>["traversals"];
+  budget?: ReturnType<typeof report>["budget"];
   authPending?: RunState["authPending"];
   budgetBlocker?: string | undefined;
 }) {
@@ -51,7 +53,17 @@ function action(state: {
   }
   if (state.pending) {
     if (state.pending.kind === DecisionKind.Exhaustion) {
-      return "Review rejected B. Run limit spent. Developer: inspect the private report and stop with --resume and --decision stop:<pending-token>.";
+      if (!state.traversals || !state.budget) {
+        return "Review rejected B. Developer: inspect the private report for the pending decision.";
+      }
+      if (
+        state.traversals.run.remaining > 0 &&
+        state.traversals.replan?.remaining &&
+        state.budget.remaining > 0
+      ) {
+        return "Review rejected B. Developer: inspect the private report. Resume with --decision stop:<pending-token> or replan:<pending-token>.";
+      }
+      return "Review rejected B. Developer: inspect the private report and stop with --resume and --decision stop:<pending-token>.";
     }
     const requested =
       state.pending.kind === DecisionKind.ApproveRepair

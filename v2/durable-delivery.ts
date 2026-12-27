@@ -18,6 +18,7 @@ import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { recordRepairFailure } from "./repeated-failure.js";
+import { proposeReplan } from "./replan.js";
 import { ReviewDecision } from "./review.js";
 import { cancelledState } from "./run-control.js";
 import { chargeRepair } from "./traversals.js";
@@ -36,7 +37,8 @@ export type DeliveryPhase =
   | { phase: "review-a" }
   | { phase: "accept-a" }
   | { phase: "review-b" }
-  | { phase: "exhaustion"; pending: ExhaustionRequest };
+  | { phase: "exhaustion"; pending: ExhaustionRequest }
+  | { phase: "replan"; invocationId: string };
 
 /** Commits the terminal policy result alongside the evidence in the same task phase. */
 function finished(state: RunState, acceptance: Acceptance | null, reason?: string) {
@@ -181,9 +183,8 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         context,
       );
       requireCandidate(first);
-      const acceptance = checksPass(first, state.admission.checks)
-        ? acceptanceBinding(state)
-        : null;
+      const passed = checksPass(first, state.admission.checks);
+      const acceptance = passed ? acceptanceBinding(state) : null;
       const terminal = finished(
         state,
         acceptance,
@@ -236,6 +237,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
     },
     exhaustion: (task, runtime, context) =>
       resolveExhaustion(runtime, task.state.checkpoint.pending, context),
+    replan: proposeReplan,
   },
   abort: async (_task, runtime, context) => {
     const state = await readRun(runtime, runtime.conversationId, context);

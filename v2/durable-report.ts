@@ -27,14 +27,14 @@ export function heldCeiling(
   const recoveringWriter =
     state.executions.at(-1)?.status === WriterExecutionStatus.Running ||
     state.implementations.at(-1)?.status === WriterExecutionStatus.Running;
-  const localAcceptance =
+  const localContinuation =
     checkpoint &&
     typeof checkpoint === "object" &&
     "phase" in checkpoint &&
-    checkpoint.phase === "accept-a";
+    (checkpoint.phase === "accept-a" || checkpoint.phase === "replan");
   return (
     state.status === RunStatus.Running &&
-    !localAcceptance &&
+    !localContinuation &&
     !recoveringWriter &&
     !state.activeCheck &&
     budget.remaining === 0 &&
@@ -109,6 +109,7 @@ export function report(
     budgetBlocker: blocked,
     fault: failure,
     plan: state.plan,
+    replan: state.replan,
     attempts: state.attempts,
     activeCheck: state.activeCheck,
     cancelledCheck: state.cancelledCheck,
