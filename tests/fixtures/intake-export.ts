@@ -1,4 +1,4 @@
-import { change, stockSchema, writeFixture } from "./intake-cli.js";
+import { change, stockSchema, writeFixture } from "./project.js";
 
 export const exportBaseline = `# Export
 

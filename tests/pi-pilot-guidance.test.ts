@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createProject, writeFixture } from "./fixtures/intake-cli.js";
 import { syntheticBaseline } from "./fixtures/pi-pilot-script.js";
+import { createProject, writeFixture } from "./fixtures/project.js";
 
 const checkFile = "openspec/changes/add-repair-approval-help/repair-approval-help.test.mjs";
 const checkTimeoutMs = 15_000;

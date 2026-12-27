@@ -15,11 +15,11 @@ import { checkDocker, dockerIdentity, reconcileCheck } from "../v2/check-docker.
 import { openRunStorage } from "../v2/durable-storage.js";
 import { readBudget } from "../v2/inference-budget.js";
 import { readRun } from "../v2/workflow-state.js";
-import { createProject } from "./fixtures/intake-cli.js";
 import { assertCounted } from "./fixtures/pi-budget.js";
 import { cliLauncher } from "./fixtures/pi-cli-launch.js";
 import { controlledProvider } from "./fixtures/pi-provider.js";
 import { reportOf } from "./fixtures/pi-recovery.js";
+import { createProject } from "./fixtures/project.js";
 
 const nextPilot = process.env.PI_PILOT_CHANGE === "add-repair-approval-help";
 const change = nextPilot ? "add-repair-approval-help" : "add-resume-help-example";

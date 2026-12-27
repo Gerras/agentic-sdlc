@@ -2,15 +2,7 @@ import assert from "node:assert/strict";
 import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  change,
-  createProject,
-  report,
-  snapshot,
-  snapshotAfterStart,
-  start,
-  writeFixture,
-} from "./fixtures/intake-cli.js";
+import { startIntake } from "../src/controller/intake/start.js";
 import {
   blank,
   exportDelta,
@@ -21,8 +13,9 @@ import {
   taskTwo,
   validation,
 } from "./fixtures/intake-export.js";
+import { change, createProject, snapshot, writeFixture } from "./fixtures/project.js";
 
-test("a mapped checkbox hidden in a comment cannot enter the initial task list", (context) => {
+test("a mapped checkbox hidden in a comment cannot enter the initial task list", async (context) => {
   const project = createProject(context);
   const root = join(project, "openspec");
   seedExisting(
@@ -36,18 +29,16 @@ test("a mapped checkbox hidden in a comment cannot enter the initial task list",
       "```",
     ].join("\n"),
   );
-  const output = report(start(project));
+  const output = await startIntake({ project, specRoot: "openspec", change });
   assert.partialDeepStrictEqual(output, { status: "planning_required" });
-  assert.ok("tasks" in output && "initialTaskIds" in output);
+
   assert.deepEqual(output.tasks, []);
   assert.deepEqual(output.initialTaskIds, []);
-  assert.ok("planning" in output && Array.isArray(output.planning));
-  assert.ok(
-    output.planning.some((entry: unknown) => typeof entry === "string" && entry.includes("1.1")),
-  );
+
+  assert.ok(output.planning.some((entry) => entry.includes("1.1")));
 });
 
-test("empty proposal and whitespace-only design keep an otherwise ready task in planning", (context) => {
+test("empty proposal and whitespace-only design keep an otherwise ready task in planning", async (context) => {
   const project = createProject(context);
   const root = join(project, "openspec");
   seedExisting(root, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }, false));
@@ -57,50 +48,45 @@ test("empty proposal and whitespace-only design keep an otherwise ready task in 
   });
   const before = snapshot(project);
 
-  const output = report(start(project));
+  const output = await startIntake({ project, specRoot: "openspec", change });
 
   assert.partialDeepStrictEqual(output, { status: "planning_required" });
-  assert.ok("initialTaskIds" in output);
+
   assert.deepEqual(output.initialTaskIds, []);
-  assert.ok("planning" in output && Array.isArray(output.planning));
+
   assert.deepEqual(output.planning.toSorted(), [
     "Complete the OpenSpec design artifact",
     "Complete the OpenSpec proposal artifact",
   ]);
-  assert.deepEqual(snapshotAfterStart(project, output), before);
+  assert.deepEqual(snapshot(project), before);
 });
 
-test("start pauses an existing change whose tasks lack execution mappings", (context) => {
+test("start pauses an existing change whose tasks lack execution mappings", async (context) => {
   const project = createProject(context);
   seedExisting(join(project, "openspec"), tasksDocument(undefined, false));
   const before = snapshot(project);
 
-  const output = report(start(project));
+  const output = await startIntake({ project, specRoot: "openspec", change });
 
   assert.partialDeepStrictEqual(output, { status: "planning_required", change });
-  assert.ok("initialTaskIds" in output);
+
   assert.deepEqual(output.initialTaskIds, []);
-  assert.ok("planning" in output && Array.isArray(output.planning));
+
   const planning = output.planning;
   for (const id of ["1.1", "1.2"]) {
     assert.ok(
-      planning.some(
-        (entry: unknown) =>
-          typeof entry === "string" &&
-          entry.startsWith(`Task ${id} `) &&
-          entry.includes("harness-tasks"),
-      ),
+      planning.some((entry) => entry.startsWith(`Task ${id} `) && entry.includes("harness-tasks")),
       `planning must identify the missing execution mapping for ${id}`,
     );
   }
   assert.deepEqual(
-    snapshotAfterStart(project, output),
+    snapshot(project),
     before,
     "intake must preserve the author’s task descriptions",
   );
 });
 
-test("start pauses a partial change that refers to a scenario awaiting its spec artifact", (context) => {
+test("start pauses a partial change that refers to a scenario awaiting its spec artifact", async (context) => {
   const project = createProject(context);
   const specRoot = join(project, "openspec");
   const plannedTask = { ...taskOne, scenarios: [heading] };
@@ -109,29 +95,27 @@ test("start pauses a partial change that refers to a scenario awaiting its spec 
   unlinkSync(join(specRoot, "changes", change, "specs", "export", "spec.md"));
   const before = snapshot(project);
 
-  const output = report(start(project));
+  const output = await startIntake({ project, specRoot: "openspec", change });
 
   assert.partialDeepStrictEqual(output, { status: "planning_required", change });
-  assert.ok("initialTaskIds" in output);
+
   assert.deepEqual(output.initialTaskIds, []);
-  assert.ok("planning" in output && Array.isArray(output.planning));
-  assert.ok(
-    output.planning.some(
-      (entry: unknown) => typeof entry === "string" && /specs artifact/.test(entry),
-    ),
-  );
-  assert.deepEqual(snapshotAfterStart(project, output), before);
+
+  assert.ok(output.planning.some((entry) => /specs artifact/.test(entry)));
+  assert.deepEqual(snapshot(project), before);
 });
 
-test("intake rejects a misplaced delta before declaring a fully mapped plan ready", (context) => {
+test("intake rejects a misplaced delta before declaring a fully mapped plan ready", async (context) => {
   const project = createProject(context);
   const root = join(project, "openspec");
   seedExisting(root, tasksDocument({ "1.1": taskOne, "1.2": taskTwo }));
   writeFixture(root, { [`changes/${change}/specs/misplaced.md`]: exportDelta });
   const before = snapshot(project);
-  const result = start(project);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /misplaced\.md/);
+  await assert.rejects(startIntake({ project, specRoot: "openspec", change }), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /misplaced\.md/);
+    return true;
+  });
   assert.deepEqual(snapshot(project), before);
 });
 
@@ -161,17 +145,21 @@ for (const { name, first, second, diagnostics } of [
     diagnostics: [/1\.2/, /Export%20footer/],
   },
 ]) {
-  test(`start rejects ${name} and identifies the offending task reference`, (context) => {
+  test(`intake rejects ${name} and identifies the offending task reference`, async (context) => {
     const project = createProject(context);
     seedExisting(join(project, "openspec"), tasksDocument({ "1.1": first, "1.2": second }));
     const before = snapshot(project);
 
-    const result = start(project);
-
-    assert.notEqual(result.status, 0);
-    for (const diagnostic of diagnostics) {
-      assert.match(result.stderr, diagnostic);
-    }
+    await assert.rejects(
+      startIntake({ project, specRoot: "openspec", change }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        for (const diagnostic of diagnostics) {
+          assert.match(error.message, diagnostic);
+        }
+        return true;
+      },
+    );
     assert.deepEqual(snapshot(project), before);
   });
 }
