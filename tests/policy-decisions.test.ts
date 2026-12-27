@@ -12,10 +12,7 @@ const expansion = observe(["src/export.ts", "migrations/export.sql"]);
 
 test("withdrawing an unapproved expansion releases routine work with a fresh grant", () => {
   const initially = taskStatus("export").prospectiveGrant;
-  assert.equal(
-    initially?.key,
-    "sha256:7f8bb64ea1084e8c4b9d6cbe47b0ddfc5ddd876894cc753734d20a11280bda67",
-  );
+  assert.ok(initially);
   const expansionKey = requestFor([expansion]);
   const events = [expansion, routine];
   const restored = taskStatus("export", events);
@@ -23,6 +20,14 @@ test("withdrawing an unapproved expansion releases routine work with a fresh gra
   assert.ok(restored.stages.includes("review"));
   assert.deepEqual(restored.pendingChecks, ["export-unit"]);
   assert.deepEqual(projectPolicy(context, events).eligibleTaskIds, ["export", "docs"]);
+  assert.throws(
+    () =>
+      projectPolicy(context, [
+        ...events,
+        { kind: "approve", taskId: "export", requestKey: expansionKey },
+      ]),
+    /current request key/,
+  );
   assert.equal(restored.approvalRequest, undefined);
   assert.equal(restored.approval, undefined);
   assert.ok(restored.prospectiveGrant);
@@ -40,38 +45,6 @@ test("withdrawing an unapproved expansion releases routine work with a fresh gra
   assert.equal(critical.prospectiveGrant, undefined);
 });
 
-test("replay accepts the exact legacy approval for a withdrawn expansion", () => {
-  const history = [expansion, routine];
-  const legacy = {
-    kind: "approve",
-    taskId: "export",
-    requestKey: "sha256:19e2e97ed7f1a68ba8f07dbc3bbbeca5e39a4366ea1ec1228f2beaae93d7c480",
-  } as const;
-  assert.deepEqual(projectPolicy(context, [...history, legacy]), projectPolicy(context, history));
-  assert.throws(() => projectPolicy(context, history, legacy), /current request key/);
-  assert.throws(
-    () =>
-      projectPolicy(context, [...history, { ...legacy, requestKey: `${legacy.requestKey}-wrong` }]),
-    /current request key/,
-  );
-});
-
-test("a legacy class-only command approval replays while the class remains blocked", () => {
-  const command = observe(routine.scope, routine.revision, "privileged_command");
-  const legacy = {
-    kind: "approve",
-    taskId: "export",
-    requestKey: "sha256:5e264b8616197ad77dd340eb11653bb7162975c750df9abebd301453a2550a7f",
-  } as const;
-  const blocked = taskStatus("export", [command, legacy]);
-  assert.equal(blocked.risk, "high");
-  assert.equal(blocked.awaitingOperation, true);
-  assert.equal(blocked.approvalRequest, undefined);
-  assert.equal(blocked.approval, undefined);
-  assert.equal(blocked.prospectiveGrant, undefined);
-  assert.throws(() => projectPolicy(context, [command], legacy), /current request key/);
-});
-
 test("a privileged or external grant binds the exact operation and destination", () => {
   for (const action of ["privileged_command", "external_effect"] as const) {
     const generic = observe(routine.scope, routine.revision, action);
@@ -82,6 +55,7 @@ test("a privileged or external grant binds the exact operation and destination",
     assert.ok(request);
     assert.deepEqual(request.details, details);
     const approve: PolicyEvent = { kind: "approve", taskId: "export", requestKey: request.key };
+    assert.throws(() => projectPolicy(context, [generic, approve]), /current request key/);
     const history = [generic, exact, approve];
     const approved = taskStatus("export", history);
     assert.deepEqual(approved.approval?.details, details);

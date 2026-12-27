@@ -16,6 +16,7 @@ import {
 import { canonicalScope, scopeContains } from "./policy-paths.js";
 import { assessRisk, higherRisk, stagesFor } from "./risk.js";
 
+/** Mutable inputs for computing a single task’s effective risk and grant. */
 export type TaskState = {
   readonly id: string;
   readonly declaredScope: readonly string[];
@@ -28,12 +29,12 @@ export type TaskState = {
   risk: RiskLevel;
   generation: number;
   needsApproval: boolean;
-  legacyNeedsApproval: boolean;
   approved: boolean;
   readonly informational: string[];
   escalation: string | undefined;
 };
 
+/** Starts a policy evaluation at the task's declared scope and initial risk. */
 export function initialTask(
   context: PolicyContext,
   task: PolicyTask,
@@ -53,13 +54,13 @@ export function initialTask(
     risk,
     generation: 0,
     needsApproval: risk === RiskLevel.Critical,
-    legacyNeedsApproval: risk === RiskLevel.Critical,
     approved: false,
     informational: [],
     escalation: undefined,
   };
 }
 
+/** Applies observed scope changes and expires grants tied to superseded input. */
 function observe(policy: RiskPolicy, task: TaskState, event: PolicyObservation): void {
   const { action, details, revision } = event;
   const scope = canonicalScope(event.scope, "Policy observation path");
@@ -89,20 +90,19 @@ function observe(policy: RiskPolicy, task: TaskState, event: PolicyObservation):
     action !== PolicyAction.Edit ||
     risk === RiskLevel.Critical ||
     task.escalation !== undefined;
-  task.legacyNeedsApproval ||= task.needsApproval;
   task.approved = false;
 }
 
 const decisionPurpose = { Approval: "approval", Grant: "grant" } as const;
 type DecisionPurpose = (typeof decisionPurpose)[keyof typeof decisionPurpose];
 
+/** Binds one approval or grant to the current scope, operation and revision. */
 function decision(
   context: PolicyContext,
   task: TaskState,
   purpose: DecisionPurpose,
 ): PolicyDecision {
   const { id: taskId, generation, action, scope, revision, details } = task;
-  // Keep the original wire order and shape for decisions recorded without exact operation details.
   const inputs = {
     action,
     scope,
@@ -126,12 +126,8 @@ function awaitingOperation(task: TaskState): boolean {
   return requiresOperationDetails(task.action) && task.details === undefined;
 }
 
-export function applyEvent(
-  context: PolicyContext,
-  task: TaskState,
-  event: PolicyEvent,
-  replay: boolean,
-): void {
+/** Revalidates each policy input against the current task, including decisions read from history. */
+export function applyEvent(context: PolicyContext, task: TaskState, event: PolicyEvent): void {
   switch (event.kind) {
     case PolicyEventKind.Observe:
       observe(context.policy, task, event);
@@ -142,23 +138,17 @@ export function applyEvent(
     case PolicyEventKind.Approve: {
       const request = decision(context, task, decisionPurpose.Approval);
       const actionable = task.needsApproval && !awaitingOperation(task);
-      // Old approvals can be replayed with their original key even if the request is now routine
-      // or lacks operation details. A proposal must always satisfy the current decision rules.
-      const legacyRequest = replay && task.legacyNeedsApproval;
-      if ((!actionable && !legacyRequest) || event.requestKey !== request.key) {
+      if (!actionable || event.requestKey !== request.key) {
         throw new Error(`Approval for task ${task.id} does not match its current request key.`);
       }
-      if (task.needsApproval) {
-        task.approved = true;
-        task.escalation = undefined;
-      }
+      task.approved = true;
+      task.escalation = undefined;
       break;
     }
     case PolicyEventKind.Escalate:
       if (task.escalation !== event.reason) {
         task.generation += 1;
         task.needsApproval = true;
-        task.legacyNeedsApproval = true;
         task.approved = false;
         task.escalation = event.reason;
       }

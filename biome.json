@@ -49,7 +49,7 @@
   ],
   "overrides": [
     {
-      "includes": ["src/controller/**", "src/adapters/**", "v2/**"],
+      "includes": ["src/**", "v2/**"],
       "linter": {
         "rules": {
           "nursery": {
@@ -60,7 +60,7 @@
       }
     },
     {
-      "includes": ["src/controller/routing/**"],
+      "includes": ["v2/**"],
       "linter": {
         "rules": {
           "nursery": {
@@ -75,7 +75,7 @@
       }
     },
     {
-      "includes": ["src/adapters/worker-protocol/**"],
+      "includes": ["v2/worker.ts", "v2/worker-contract.ts"],
       "linter": {
         "rules": {
           "suspicious": {
