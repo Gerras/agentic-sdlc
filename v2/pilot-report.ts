@@ -43,6 +43,7 @@ export function pilotReport(value: ReturnType<typeof report>) {
     ...(value.resumeRequired ? { resumeRequired: true } : {}),
     base: value.base,
     requirementsDigest: value.requirementsDigest,
+    risk: value.risk,
     pilot: value.pilot,
     budget: value.budget,
     budgetBlocker: value.budgetBlocker,

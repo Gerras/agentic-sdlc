@@ -155,6 +155,9 @@ export function budgetProgress(budget: ReturnType<typeof budgetSummary>) {
 
 /** Keeps reconciliation and outstanding work visible without exposing the private process identity. */
 function remainingWork(value: ReturnType<typeof report>) {
+  if (value.risk?.handoff) {
+    return value.risk.handoff;
+  }
   if (value.status === RunStatus.Accepted) {
     return "Developer review before integration";
   }
@@ -183,6 +186,7 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     runId: value.runId,
     change: safeLabel(value.change),
     task: safeLabel(value.task),
+    risk: value.risk,
     status: value.status,
     responsible: "developer",
     remainingWork: value.reviewHandoff?.remainingWork ?? remainingWork(value),
@@ -208,6 +212,10 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     nextAction:
       value.status === RunStatus.Waiting && value.pending?.kind === DecisionKind.Exhaustion
         ? action(value)
-        : (value.reviewHandoff?.reason ?? repeat ?? action(value) ?? resumeHint),
+        : (value.risk?.handoff ??
+          value.reviewHandoff?.reason ??
+          repeat ??
+          action(value) ??
+          resumeHint),
   };
 }

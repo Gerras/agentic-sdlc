@@ -20,6 +20,7 @@ import { readBudget } from "./inference-budget.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
 import { deliverDecision } from "./repair-decision.js";
+import { requireAdmissionRisk } from "./risk.js";
 import {
   admitRun,
   bindReservedRun,
@@ -131,6 +132,7 @@ export async function ownRun(
     const observing = inspectOnly || Boolean(start && !admitted);
     if (!observing) {
       requireTraversalLimits(state.admission);
+      requireAdmissionRisk(state.admission);
     }
     if (state.admission.pilot && !observing) {
       requirePilotSupervisor(state.admission.pilot);

@@ -6,7 +6,7 @@ import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
-import { CheckPhase, namedCheck } from "./check.js";
+import { CheckPhase, readTaskProfile } from "./check.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { requirePilotTask } from "./pilot-admission.js";
@@ -96,7 +96,7 @@ async function prepareStart(
   ) {
     throw new Error("Start requires exactly one outstanding approved task with a named check");
   }
-  const checks = task.checks.map((name) => namedCheck(intake.specRoot, name));
+  const { risk, checks } = readTaskProfile(intake.specRoot, task);
   if (
     new Set(task.checks).size !== checks.length ||
     !checks.some((check) => check.phase === CheckPhase.PreReview)
@@ -137,6 +137,7 @@ async function prepareStart(
     }
   }
   const requirementsDigest = requirementsIdentity({
+    risk,
     change: request.change,
     base,
     task,
@@ -159,6 +160,7 @@ async function prepareStart(
     requirements,
     artifacts,
     requirementsDigest,
+    risk,
     checks,
     protectedPaths,
     profile,

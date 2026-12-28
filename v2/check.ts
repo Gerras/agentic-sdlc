@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
+import { readRiskPolicy } from "../src/controller/policy/risk.js";
 import { observedAssertionFailures, observeTestRunner } from "./check-observations.js";
+import { taskRisk } from "./risk.js";
 
 export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
 /** Determines when a required check first executes in the delivery loop. */
@@ -19,13 +22,22 @@ export interface NamedCheck {
   phase: CheckPhase;
 }
 
-/** Resolves the mapped check to a trusted, committed check profile before model dispatch. */
-export function namedCheck(specRoot: string, name: string): NamedCheck {
+/** Reads the selected committed profile once for both named checks and risk classification. */
+export function readTaskProfile(specRoot: string, task: ReadyIntakeTask) {
   const data: unknown = JSON.parse(readFileSync(join(specRoot, "harness.json"), "utf8"));
   if (!data || typeof data !== "object" || !("checkProfiles" in data)) {
     throw new Error("harness.json must declare checkProfiles");
   }
+  const policy = readRiskPolicy("riskPolicy" in data ? data.riskPolicy : undefined);
   const profiles = data.checkProfiles;
+  return {
+    risk: taskRisk(policy, task),
+    checks: task.checks.map((name) => namedCheck(profiles, name)),
+  };
+}
+
+/** Resolves a mapped check from the same profile used for risk admission. */
+function namedCheck(profiles: unknown, name: string): NamedCheck {
   if (!profiles || typeof profiles !== "object" || !Object.hasOwn(profiles, name)) {
     throw new Error(`Missing named check profile: ${name}`);
   }

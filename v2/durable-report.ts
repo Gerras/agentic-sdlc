@@ -8,6 +8,7 @@ import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { publishFile, publishPatches } from "./publication.js";
 import { reviewHandoff } from "./repeated-failure.js";
+import { riskSummary } from "./risk.js";
 import { traversalBudget } from "./traversals.js";
 import { DecisionKind, type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
@@ -78,8 +79,10 @@ export function report(
   acceptance?: Acceptance,
   observing = false,
 ) {
+  const risk = riskSummary(state.admission.risk);
   if (
     !state.plan &&
+    !risk?.handoff &&
     !blocked &&
     !failure &&
     !state.authPending &&
@@ -102,6 +105,7 @@ export function report(
     task: admission.task.id,
     base: admission.base,
     requirementsDigest: admission.requirementsDigest,
+    risk,
     ...(admission.pilot ? { pilot: admission.pilot } : {}),
     status,
     acceptance,

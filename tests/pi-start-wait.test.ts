@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { readRiskPolicy } from "../src/controller/policy/risk.js";
 import { openRunStorage } from "../v2/durable-storage.js";
 import { type Admission, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
 import { budgetProject } from "./fixtures/pi-budget.js";
@@ -12,11 +13,9 @@ import { change } from "./fixtures/pi-project.js";
 import { editCount, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
 /** Alters one admitted field in the test's own closed run to verify fail-closed resume. */
-async function setAdmission<Field extends "startFingerprint" | "storeIdentity" | "traversalLimits">(
-  path: string,
-  field: Field,
-  value: Admission[Field],
-) {
+async function setAdmission<
+  Field extends "startFingerprint" | "storeIdentity" | "traversalLimits" | "risk",
+>(path: string, field: Field, value: Admission[Field]) {
   const storage = await openRunStorage(path);
   const harness = await Harness.open(
     storage,
@@ -87,6 +86,17 @@ test("retained start observes the original operator gate and report while B adva
     assert.deepEqual(readFileSync(first.reportPath), original);
     await setAdmission(store, "traversalLimits", originalLimits);
   }
+  assert.ok(first.risk);
+  const originalRisk = await setAdmission(store, "risk", {
+    level: first.risk.level,
+    stages: first.risk.stages,
+    policy: readRiskPolicy({ paths: { contracts: "low" } }),
+  });
+  const drift = await run.resume(first.runId, first.pending.token).done;
+  assert.match(drift.stderr, /Admitted task risk or requirements changed/u);
+  assert.equal(run.provider.requests.length, 7);
+  assert.deepEqual(readFileSync(first.reportPath), original);
+  await setAdmission(store, "risk", originalRisk);
   const accepted = reportOf((await run.resume(first.runId, first.pending.token).done).stdout);
   assert.equal(accepted.status, "accepted");
   assert.equal(accepted.repairs, 1);
