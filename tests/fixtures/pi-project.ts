@@ -37,6 +37,7 @@ export function fixture(
     [
       "repair",
       "durable-repair",
+      "contract-repair",
       "correct-first",
       "deferred-fails",
       "stale-review",

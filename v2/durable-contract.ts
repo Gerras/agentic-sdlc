@@ -19,6 +19,12 @@ export const TaskOwner = {
 
 export const SignalKind = { Value: "value" } as const;
 
+/** The writer has already committed an unverified handoff. Only the task outcome remains. */
+export const stoppedOutcome = {
+  status: TaskStatus.Terminal,
+  outcome: { status: TaskOutcomeStatus.Completed, result: null },
+} as const;
+
 export const DeliveryDocumentKind = "sdlc.delivery";
 export const DeliveryTaskKind = "sdlc.delivery";
 export const RepairTaskKind = "sdlc.repair";

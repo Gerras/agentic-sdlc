@@ -70,6 +70,9 @@ export function implementScript(metadata: readonly object[]) {
       return writerCompletion();
     }
     const edits = [];
+    if (mode === "contract-request") {
+      edits.push(tool("contract", "write", { path: "./contracts/private.json", content: "{}" }));
+    }
     if (mode === "implement-handoff") {
       originalImplementation ??= binding.invocationId;
       const marker =
@@ -99,6 +102,9 @@ export function repairReply(turn: ScriptTurn, first: FirstReview, metadata: read
     return writerCompletion();
   }
   const edits = [];
+  if (mode === "contract-repair") {
+    edits.push(tool("contract", "write", { path: "./contracts/private.json", content: "{}" }));
+  }
   if (mode === "durable-repair") {
     edits.push(markerEdit("repair_edit", "repair-effect"));
   }

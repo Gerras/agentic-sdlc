@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
@@ -75,3 +75,46 @@ test("invalid committed policy fails before dispatch", async (t) => {
   assert.match(result.stderr, /riskPolicy.tasks.1.1/u);
   assert.equal(run.provider.arrivals.length, 0);
 });
+
+for (const mode of ["contract-request", "contract-repair"] as const) {
+  test(`a contract request fences the current writer and later edits in the same batch: ${mode}`, async (t) => {
+    const run = await recoveryProject(t, mode, undefined, {
+      preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
+      env: { PI_TEST_STDOUT_TTY: "1" },
+    });
+    const repair = mode === "contract-repair";
+    const first = await run.startRun(repair).done;
+    const summary = JSON.parse(first.stdout);
+    const file = join(run.target.state, summary.report);
+    const before = reportOf(readFileSync(file, "utf8"));
+    const token = before.pending?.token;
+    const stopped = repair ? await run.resume(before.runId, token).done : first;
+    const report = reportOf(readFileSync(file, "utf8"));
+    const writer = (repair ? report.executions : report.implementations).at(-1);
+    assert.equal(report.status, "unverified");
+    assert.ok(writer && report.escalation);
+    assert.equal(report.escalation.action, "contract_change");
+    assert.equal(report.escalation.path, "contracts/private.json");
+    assert.equal(report.escalation.originalLevel, "low");
+    assert.equal(report.escalation.invocationId, writer.invocationId);
+    assert.equal(report.escalation.requirementsDigest, report.requirementsDigest);
+    assert.equal(report.risk?.level, "high");
+    assert.equal(writer.status, "failed");
+    assert.equal(report.repairs, repair ? 1 : 0);
+    assert.equal(report.attempts.length, repair ? 1 : 0);
+    assert.deepEqual(report.attempts, repair ? before.attempts : []);
+    assert.equal(report.acceptance, undefined);
+    assert.equal(report.pending, undefined);
+    assert.ok(!existsSync(join(writer.root, "contracts/private.json")));
+    const source = readFileSync(join(writer.root, "src/quantity.mjs"));
+    const original = repair
+      ? readFileSync(join(before.attempts[0]?.root ?? "", "src/quantity.mjs"))
+      : run.target.sourceBytes;
+    assert.deepEqual(source, original);
+    assert.match(stopped.stderr, /Write blocked.*Expanded scope/u);
+    assert.doesNotMatch(stopped.stdout + stopped.stderr, /private\.json|contract_change/u);
+    assert.equal((await run.resume(report.runId, token ?? "stale").done).code, 1);
+    assert.equal((await run.resume(report.runId).done).stdout, stopped.stdout);
+    assert.equal(run.provider.arrivals.length, repair ? 7 : 3);
+  });
+}

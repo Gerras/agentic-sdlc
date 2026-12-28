@@ -199,7 +199,7 @@ test("zero and effective check isolation", async () => {
   assert.deepEqual(readFileSync(join(target.project, ".git", "index")), index);
 });
 
-test("the fixed Pi worker rejects hard links and linked directories before file operations", (context) => {
+test("the fixed Pi worker rejects hard links and linked directories before file operations", async (context) => {
   const target = fixture(context, "approve");
   const outside = join(dirname(target.project), "outside");
   mkdirSync(outside);
@@ -211,7 +211,7 @@ test("the fixed Pi worker rejects hard links and linked directories before file 
   const { preflight } = candidateTools(target.project, ["src"], []);
   for (const path of ["src/hard.txt", "src/linked/secret.txt"]) {
     for (const tool of ["read", "edit", "write"]) {
-      assert.throws(() => preflight(tool, { path }), /aliased path/u);
+      await assert.rejects(preflight(tool, { path }), /aliased path/u);
     }
   }
   assert.throws(() => digest(target.project), /Unsupported candidate entry/u);

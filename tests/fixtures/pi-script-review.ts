@@ -51,7 +51,14 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
   assert.ok(messageText(read).includes(expectedText));
   const needsRepair =
     !repaired &&
-    ["repair", "durable-repair", "repair-reject", "new-finding", "stale-review"].includes(mode);
+    [
+      "repair",
+      "durable-repair",
+      "contract-repair",
+      "repair-reject",
+      "new-finding",
+      "stale-review",
+    ].includes(mode);
   const reviewFinding = {
     scenarioId:
       repaired && mode === "new-finding"

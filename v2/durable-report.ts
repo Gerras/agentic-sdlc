@@ -79,7 +79,7 @@ export function report(
   acceptance?: Acceptance,
   observing = false,
 ) {
-  const risk = riskSummary(state.admission.risk);
+  const risk = riskSummary(state.escalation ?? state.admission.risk);
   if (
     !state.plan &&
     !risk?.handoff &&
@@ -106,6 +106,7 @@ export function report(
     base: admission.base,
     requirementsDigest: admission.requirementsDigest,
     risk,
+    ...(state.escalation ? { escalation: state.escalation } : {}),
     ...(admission.pilot ? { pilot: admission.pilot } : {}),
     status,
     acceptance,

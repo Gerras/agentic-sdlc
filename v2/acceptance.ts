@@ -103,6 +103,7 @@ export function acceptanceBinding(state: RunState): Acceptance {
   if (
     !first ||
     !final ||
+    state.escalation ||
     state.activeCheck ||
     state.authPending ||
     state.pending ||

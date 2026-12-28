@@ -6,7 +6,13 @@ import { editCandidate, requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
 import { digest } from "./candidate.js";
 import { repairWorkspace } from "./delivery.js";
-import { RepairTaskKind, SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import {
+  RepairTaskKind,
+  SignalKind,
+  stoppedOutcome,
+  TaskOutcomeStatus,
+  TaskStatus,
+} from "./durable-contract.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { deliveryInputs } from "./invoke.js";
 import { preparePilotRole } from "./pilot-auth.js";
@@ -19,7 +25,7 @@ import {
   type PendingDecision,
   RunStatus,
   readRun,
-  requireRepairWriter,
+  requireWriter,
   type WriterExecution,
   WriterExecutionStatus,
   writeRun,
@@ -76,9 +82,13 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
     },
     effect: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
+      if (state.escalation) {
+        await runtime.commit(() => stoppedOutcome, context);
+        return;
+      }
       const execution = task.state.checkpoint.execution;
       const { first, plan, cause } = requireRepairCause(state, task.id);
-      requireRepairWriter(state, execution);
+      requireWriter(state.executions.at(-1), execution, "Repair");
       // A generation-specific native memo is committed before any external effect. Its
       // presence makes a replay uncertain even if the private workspace was removed.
       const effectKey = `sdk-effect:${execution.invocationId}`;
@@ -135,7 +145,11 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
         },
         (tx) => failRepair(tx, runtime.conversationId, execution),
       );
-      if (edited.kind === RoleCompletion.Failed) {
+      if (edited.kind === RoleCompletion.Stopped) {
+        await runtime.commit(() => stoppedOutcome, context);
+        return;
+      }
+      if (edited.kind !== RoleCompletion.Completed) {
         return;
       }
       const result = edited.value;

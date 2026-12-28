@@ -5,8 +5,13 @@ import {
   RiskLevel,
   type RiskPolicy,
 } from "../src/controller/policy/contracts.js";
-import { canonicalScope } from "../src/controller/policy/policy-paths.js";
-import { assessRisk, readSealedRiskPolicy, stagesFor } from "../src/controller/policy/risk.js";
+import { canonicalScope, scopeContains } from "../src/controller/policy/policy-paths.js";
+import {
+  assessRisk,
+  higherRisk,
+  readSealedRiskPolicy,
+  stagesFor,
+} from "../src/controller/policy/risk.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import type { Admission } from "./workflow-state.js";
 
@@ -46,7 +51,7 @@ export function riskHandoff(level: RiskLevel) {
 }
 
 /** Projects only captured labels, leaving completed runs predating risk admission unclassified. */
-export function riskSummary(risk: TaskRisk | undefined) {
+export function riskSummary(risk: TaskRisk | RiskEscalation | undefined) {
   if (!risk) {
     return;
   }
@@ -57,5 +62,39 @@ export function riskSummary(risk: TaskRisk | undefined) {
   ) {
     throw new Error("Invalid recorded risk labels");
   }
-  return { level, stages, handoff: riskHandoff(level) };
+  const handoff = riskHandoff(level);
+  if ("action" in risk && handoff) {
+    return {
+      level,
+      stages,
+      handoff: `Write blocked. Expanded scope requires developer review. ${handoff}`,
+    };
+  }
+  return { level, stages, handoff };
 }
+
+/** An observed escalation binds the denied action to the exact writer and original task evidence. */
+export type RiskEscalation = Pick<TaskRisk, "level" | "stages"> & {
+  action: PolicyAction;
+  path: string;
+  invocationId: string;
+  generation: number;
+  requirementsDigest: string;
+  originalLevel: RiskLevel;
+  originalScope: readonly string[];
+};
+
+/** Classifies a normalized writer path before the worker or SDK inspects that file. */
+export function writeRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
+  const action = scopeContains("contracts", path.toLowerCase())
+    ? PolicyAction.ContractChange
+    : PolicyAction.Edit;
+  const observed = assessRisk(admission.risk.policy, admission.task.id, [path], action);
+  const level = higherRisk(admission.risk.level, observed);
+  if (riskHandoff(level)) {
+    return { level, stages: stagesFor(level), action, path };
+  }
+}
+
+/** The current writer has already been fenced in the native store. */
+export class RiskStopped extends Error {}

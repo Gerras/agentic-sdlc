@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createEditToolDefinition,
@@ -21,6 +21,7 @@ export function candidateTools(
   protectedPaths: readonly string[],
   grantWrite?: () => Promise<void>,
   readScope?: readonly string[],
+  observeWrite?: (path: string) => Promise<void>,
 ) {
   /** Runs a file operation under Node's permission model; the worker enforces the narrower file grants. */
   function run(operation: Operation, path: string, input?: string) {
@@ -61,7 +62,7 @@ export function candidateTools(
    * Admits the native tool's exact path in the worker before Pi can probe it.
    * Reject ambiguous argument normalization and preserve the admitted candidate root.
    */
-  function preflight(toolName: string, input: unknown) {
+  async function preflight(toolName: string, input: unknown) {
     if (
       !input ||
       typeof input !== "object" ||
@@ -76,15 +77,26 @@ export function candidateTools(
     }
     const absolute = resolve(root, path);
     const candidatePath = relative(root, absolute);
+    const normalized = candidatePath.replaceAll("\\", "/");
     const unicodeSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/u;
     if (
       path.startsWith("@") ||
       path.startsWith("~") ||
       path.startsWith("file:") ||
+      isAbsolute(candidatePath) ||
+      normalized === ".." ||
+      normalized.startsWith("../") ||
+      (process.platform !== "win32" && candidatePath.includes("\\")) ||
+      normalized
+        .split("/")
+        .some((part) => part.includes(":") || part === ".git" || /[. ]$/u.test(part)) ||
       (process.platform === "win32" && path.startsWith("/")) ||
       unicodeSpaces.test(candidatePath)
     ) {
       throw new Error("Path outside candidate or ambiguous Pi path normalization");
+    }
+    if (observeWrite && (toolName === "edit" || toolName === "write")) {
+      await observeWrite(normalized);
     }
     switch (toolName) {
       case "read":
@@ -102,7 +114,7 @@ export function candidateTools(
     // A fixed relative path preserves the root through Pi's argument normalization.
     // Exact read existence has already been confirmed. The granted file tools cannot delete paths.
     input.path = `.${sep}${candidatePath}`;
-    return candidatePath.replaceAll("\\", "/");
+    return normalized;
   }
 
   /** Reads the actual file from the candidate worker, never from the role's environment. */

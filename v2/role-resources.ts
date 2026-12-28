@@ -38,7 +38,7 @@ export function resources(
             }
             let path: string;
             try {
-              path = preflight(event.toolName, event.input);
+              path = await preflight(event.toolName, event.input);
             } catch (error) {
               if (pilot) {
                 return {

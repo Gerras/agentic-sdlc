@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { TaskOutcome, Tx } from "@earendil-works/pi-durable";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import { RiskStopped } from "./risk.js";
 
 export const InferenceDenial = {
   Exhausted: "exhausted",
@@ -44,12 +45,13 @@ export const RoleCompletion = {
   Completed: "completed",
   Failed: "failed",
   Paused: "paused",
+  Stopped: "stopped",
 } as const;
 
 /** Distinguishes a committed terminal failure from a successfully returned role value. */
 type RoleOutcome<T> =
   | { kind: typeof RoleCompletion.Completed; value: T }
-  | { kind: typeof RoleCompletion.Failed };
+  | { kind: typeof RoleCompletion.Failed | typeof RoleCompletion.Stopped };
 
 /** The native failure carries either a denied reservation or the failing role's unresolved send. */
 type InferenceFailureDetail =
@@ -84,6 +86,9 @@ export async function budgetedRole<T>(
   try {
     return { kind: RoleCompletion.Completed, value: await run() };
   } catch (error) {
+    if (error instanceof RiskStopped) {
+      return { kind: RoleCompletion.Stopped };
+    }
     if (!(error instanceof InferenceDeniedError || error instanceof UnresolvedInferenceError)) {
       if (onFailure && !runtime.signal.aborted) {
         await runtime.commit(async (tx) => {

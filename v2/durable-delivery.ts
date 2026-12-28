@@ -4,7 +4,13 @@ import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
 import { verifyChecks } from "./durable-check.js";
-import { DeliveryTaskKind, TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
+import {
+  DeliveryTaskKind,
+  stoppedOutcome,
+  TaskOutcomeStatus,
+  TaskOwner,
+  TaskStatus,
+} from "./durable-contract.js";
 import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
@@ -65,13 +71,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       }
       const execution = await prepareImplementation(state, runtime, context, task.restarts ?? 0);
       if (!execution) {
-        await runtime.commit(
-          () => ({
-            status: TaskStatus.Terminal,
-            outcome: { status: TaskOutcomeStatus.Completed, result: null },
-          }),
-          context,
-        );
+        await runtime.commit(() => stoppedOutcome, context);
         return;
       }
       const plan = state.plan.accepted;
@@ -85,6 +85,10 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         },
         (tx) => failImplementation(tx, runtime.conversationId, execution),
       );
+      if (implemented.kind === RoleCompletion.Stopped) {
+        await runtime.commit(() => stoppedOutcome, context);
+        return;
+      }
       if (implemented.kind !== RoleCompletion.Completed) {
         return;
       }
@@ -189,6 +193,10 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
     },
     "review-b": async (_task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
+      if (state.escalation) {
+        await runtime.commit(() => stoppedOutcome, context);
+        return;
+      }
       const { first, plan } = requireRepairCause(state);
       const repaired = state.attempts[1];
       if (!state.repairTask || !repaired) {
