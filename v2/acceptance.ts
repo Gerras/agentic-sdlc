@@ -1,7 +1,7 @@
 import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
-import { type Attempt, candidatePatchPath } from "./attempt.js";
+import { type Attempt, candidatePatchPath, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
 import { changedPaths, git, patchBytes } from "./candidate.js";
 import { CheckPhase } from "./check.js";
@@ -130,6 +130,7 @@ export function verifyDelivery(state: RunState) {
   ) {
     throw new Error("Acceptance contains conflicting Repair evidence");
   }
+  requireCandidate(first);
   verifyProducer(state, first, plan, state.implementations.at(-1));
   const preReview = admission.checks.filter((check) => check.phase === CheckPhase.PreReview);
   if (state.repairs === 1) {
@@ -137,6 +138,7 @@ export function verifyDelivery(state: RunState) {
     if (final.candidate.digest === first.candidate.digest || final.root === first.root) {
       throw new Error("Acceptance Repair lineage changed");
     }
+    requireCandidate(final);
     verifyProducer(state, final, plan, state.executions.at(-1), first);
   }
   if (!checksPass(final, admission.checks)) {
@@ -162,25 +164,29 @@ export function acceptanceBinding(state: RunState): Acceptance {
   return committedAcceptanceBinding(state);
 }
 
-/** Rejects reused session or check identities across both candidates, even on a failed repair. */
+/** Rejects reused role sessions or invocation identities across both candidates and all checks. */
 export function requireIndependentEvidence(state: RunState) {
-  const sessions = [
-    ...(state.architecture ? [state.architecture.receipt.sessionId] : []),
-    state.plan?.receipt.sessionId,
+  const roles = [
+    ...(state.architecture ? [state.architecture.receipt] : []),
+    state.plan?.receipt,
     ...state.attempts.flatMap((attempt) => [
-      attempt.implementation.sessionId,
-      ...(attempt.review ? [attempt.review.receipt.sessionId] : []),
+      attempt.implementation,
+      ...(attempt.review ? [attempt.review.receipt] : []),
     ]),
   ];
-  const invocations = state.attempts.flatMap((attempt) =>
-    attempt.checks.map((check) => check.binding.invocationId),
-  );
+  const sessions = roles.map((role) => role?.sessionId);
+  const invocations = [
+    ...roles.map((role) => role?.invocationId),
+    ...state.attempts.flatMap((attempt) =>
+      attempt.checks.map((check) => check.binding.invocationId),
+    ),
+  ];
   if (
     sessions.some((id) => !id) ||
     new Set(sessions).size !== sessions.length ||
     new Set(invocations).size !== invocations.length
   ) {
-    throw new Error("Acceptance reused a role session or check invocation");
+    throw new Error("Acceptance reused a role session or invocation");
   }
 }
 

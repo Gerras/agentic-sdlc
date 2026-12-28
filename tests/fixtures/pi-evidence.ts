@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
-import { acceptanceBinding } from "../../v2/acceptance.js";
+import { acceptanceBinding, requireIndependentEvidence } from "../../v2/acceptance.js";
 import type { Attempt } from "../../v2/attempt.js";
 import { acceptPlan } from "../../v2/bindings.js";
 import { digest } from "../../v2/candidate.js";
@@ -73,6 +73,12 @@ export function challengeReceipts(original: RunState) {
   const { task } = state.admission;
   const accepted = acceptanceBinding(state);
   assert.equal(accepted.candidateDigest, attempt.candidate.digest);
+
+  const reused = structuredClone(state);
+  const reviewer = reused.attempts[0]?.review?.receipt;
+  assert.ok(reviewer);
+  reviewer.invocationId = plan.binding.invocationId;
+  assert.throws(() => requireIndependentEvidence(reused), /reused a role session or invocation/u);
 
   const originalPaths = attempt.candidate.paths;
   attempt.candidate.paths = [];
