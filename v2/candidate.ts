@@ -124,6 +124,13 @@ export function digest(root: string) {
   return hash.digest("hex");
 }
 
+/** Refuses stale read-only role inputs before dispatch and checks for drift on return. */
+export function requireWorkspaceDigest(root: string, expected: string, message: string) {
+  if (digest(root) !== expected) {
+    throw new Error(message);
+  }
+}
+
 /** Reads all paths between two trees, including both sides of a move and forced additions. */
 export function changedPaths(root: string, base: string, tree: string) {
   return git(root, "diff", "--name-only", "--no-renames", "-z", base, tree)

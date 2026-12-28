@@ -170,3 +170,15 @@ same report. A token from another UUID, changed task bytes and a cancelled
 request released no work. Protected and contract writes stopped at five
 submissions each, with no sealed attempt. Eleven focused critical and replan
 cases passed on Node 24.22.3 with frozen Bun 1.4.5.
+
+## Read-only inputs on restart
+
+On `b9b2c2e`, the CLI stopped after critical Architecture approval at two
+submissions. Changing the isolated source before resume still allowed two
+Plan requests before the post-call check failed. Architecture and Plan
+now compare the workspace with the pinned digest before opening a session
+and again on return. A replan uses its sealed B digest.
+
+Both fresh reopens refused the changed input with the original two POSTs.
+Nine focused cases passed with frozen Bun 1.4.5 and Node 24.22.3, including
+the intact checkpoint, sealed B replan and workspace-free terminal replay.

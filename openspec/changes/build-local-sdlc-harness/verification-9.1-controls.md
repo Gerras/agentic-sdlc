@@ -33,3 +33,14 @@ The terminal showed a provisional request and the confirmed disposition, outstan
 On the merged 8.4 baseline `1a29c80`, the frozen Bun 1.4.5 install and the focused control and presentation checks passed. An initial run caught a compact output field named `attempts` and a README formatting error. The compact view now uses `candidateHistory` and the README passes Biome.
 
 The final `node --run check` on Node 24.22.3 with four logical processors passed lint, typecheck and all 372 tests with zero failures, cancellations or skips. The coordinator independently ran both protected help scenarios successfully. OpenSpec strict validation passed all three changes. Both the working and staged Git diff checks passed.
+
+## Terminal and headless retry parity
+
+The coordinator independently ran four controlled CLI cases on `aa36ff5`.
+The full-TTY fixture sent `p`, and the headless `--controls` case sent the
+pause line while the eighth Repair POST was held. Both used real Pi sessions,
+native storage and Docker checks. At a ceiling of 14, an explicit scoped
+retry accepted with 12 arrivals, 11 settled and one held. Both had one
+Repair charge, two fenced generations and matching patch digests, checks
+and usage. At a ceiling of eight both refused the retry with seven settled,
+one held, one generation and no additional effects.
