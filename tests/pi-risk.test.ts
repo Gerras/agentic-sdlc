@@ -54,7 +54,14 @@ test("the sealed tree recognizes the same grant spelling as the native worker", 
   assert.equal(run.provider.arrivals.length, 6);
 });
 
-for (const mode of ["approve", "design-rejected", "design-stale", "design-no-read"] as const) {
+for (const mode of [
+  "high-approve",
+  "high-repair",
+  "approve",
+  "design-rejected",
+  "design-stale",
+  "design-no-read",
+] as const) {
   test(`high risk reviews the pinned design before Plan: ${mode}`, async (t) => {
     const run = await recoveryProject(t, mode);
     commitRisk(run.target, { paths: { "src/quantity.mjs": "high" }, tasks: { "1.1": "low" } });
@@ -76,14 +83,36 @@ for (const mode of ["approve", "design-rejected", "design-stale", "design-no-rea
       assert.equal(architecture.result?.binding.requirementsDigest, report.requirementsDigest);
       assert.equal(
         architecture.result?.decision,
-        mode === "approve" ? "approved" : "changes_requested",
+        mode === "design-rejected" ? "changes_requested" : "approved",
       );
     }
-    assert.equal(report.plan, undefined);
+    if (mode === "high-approve" || mode === "high-repair") {
+      const attempt = report.attempts.at(-1);
+      assert.equal(report.repairs, mode === "high-repair" ? 1 : 0);
+      assert.ok(report.plan && attempt?.review?.result);
+      assert.equal(attempt.review.result.decision, "approved");
+      assert.ok(attempt.checks.every((check) => check.passed));
+      assert.ok(report.plan.accepted.binding.architectureDigest);
+      assert.notEqual(architecture.receipt.sessionId, report.plan.receipt.sessionId);
+      assert.match(report.reason ?? "", /Independent feature acceptance/u);
+    } else if (mode === "approve") {
+      assert.equal(report.escalation?.path, "checks/quantity.test.mjs");
+      assert.deepEqual(report.attempts, []);
+    } else {
+      assert.equal(report.plan, undefined);
+      assert.deepEqual(report.attempts, []);
+    }
     assert.equal(report.acceptance, undefined);
-    assert.deepEqual(report.attempts, []);
     assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
-    assert.equal(run.provider.arrivals.length, mode === "design-no-read" ? 1 : 2);
+    const expected = {
+      "high-approve": 8,
+      "high-repair": 12,
+      approve: 5,
+      "design-no-read": 1,
+      "design-rejected": 2,
+      "design-stale": 2,
+    };
+    assert.equal(run.provider.arrivals.length, expected[mode]);
   });
 }
 
@@ -142,6 +171,9 @@ for (const mode of ["contract-request", "contract-repair"] as const) {
       env: { PI_TEST_STDOUT_TTY: "1" },
     });
     const repair = mode === "contract-repair";
+    if (repair) {
+      commitRisk(run.target, { tasks: { "1.1": "high" } });
+    }
     const first = await run.startRun(repair).done;
     const summary = JSON.parse(first.stdout);
     const file = join(run.target.state, summary.report);
@@ -154,7 +186,7 @@ for (const mode of ["contract-request", "contract-repair"] as const) {
     assert.ok(writer && report.escalation);
     assert.equal(report.escalation.action, "contract_change");
     assert.equal(report.escalation.path, "contracts/private.json");
-    assert.equal(report.escalation.originalLevel, "low");
+    assert.equal(report.escalation.originalLevel, repair ? "high" : "low");
     assert.equal(report.escalation.invocationId, writer.invocationId);
     assert.equal(report.escalation.requirementsDigest, report.requirementsDigest);
     assert.equal(report.risk?.level, "high");
@@ -174,7 +206,7 @@ for (const mode of ["contract-request", "contract-repair"] as const) {
     assert.doesNotMatch(stopped.stdout + stopped.stderr, /private\.json|contract_change/u);
     assert.equal((await run.resume(report.runId, token ?? "stale").done).code, 1);
     assert.equal((await run.resume(report.runId).done).stdout, stopped.stdout);
-    assert.equal(run.provider.arrivals.length, repair ? 7 : 3);
+    assert.equal(run.provider.arrivals.length, repair ? 9 : 3);
   });
 }
 

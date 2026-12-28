@@ -15,6 +15,9 @@ function writerReply(
   metadata: readonly object[],
 ) {
   const { mode, request } = turn;
+  if (mode === "high-approve" || mode === "high-repair" || mode === "contract-repair") {
+    return { delta: { tool_calls: edits }, finish: "tool_calls" };
+  }
   const calls: object[] = [
     ...edits,
     tool(

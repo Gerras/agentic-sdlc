@@ -1,5 +1,6 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
+import { requireArchitecture } from "./architecture.js";
 import { planTask } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
@@ -78,6 +79,7 @@ export const proposeReplan: PhaseHandler<
               })),
             },
           },
+          requireArchitecture(state),
         ),
       );
   if (result && result.kind !== RoleCompletion.Completed) {
@@ -100,6 +102,7 @@ export const proposeReplan: PhaseHandler<
         receipt.worker.root !== repaired.root ||
         receipt.worker.writeScope.length > 0 ||
         receipt.sessionId === state.plan?.receipt.sessionId ||
+        receipt.sessionId === state.architecture?.receipt.sessionId ||
         state.attempts.some(
           (attempt) =>
             receipt.sessionId === attempt.implementation.sessionId ||

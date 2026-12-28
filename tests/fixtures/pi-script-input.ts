@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 export type ProviderMode =
   | "pilot-plan"
   | "approve"
+  | "high-approve"
+  | "high-repair"
   | "design-rejected"
   | "design-stale"
   | "design-no-read"
@@ -74,6 +76,7 @@ export function tool(id: string, name: string, args: object, index = 0) {
 export function implementationText(mode: ProviderMode) {
   switch (mode) {
     case "durable-repair":
+    case "high-repair":
     case "contract-repair":
     case "repair":
     case "stale-review":

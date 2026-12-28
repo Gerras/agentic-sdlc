@@ -1,5 +1,5 @@
 import { defineTask } from "@earendil-works/pi-durable";
-import { type Acceptance, acceptanceBinding } from "./acceptance.js";
+import type { Acceptance } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
@@ -13,6 +13,7 @@ import {
 } from "./durable-contract.js";
 import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
+import { finished, reviewedDelivery } from "./durable-result.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
 import {
   commitImplementation,
@@ -28,35 +29,17 @@ import { proposeReplan } from "./replan.js";
 import { ReviewDecision } from "./review.js";
 import { cancelledState } from "./run-control.js";
 import { chargeRepair } from "./traversals.js";
-import {
-  type RunState,
-  RunStatus,
-  readRun,
-  readTransactionalRun,
-  writeRun,
-} from "./workflow-state.js";
+import { RunStatus, readRun, readTransactionalRun, writeRun } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
 export type DeliveryPhase =
-  | { phase: "plan" }
+  | { phase: "plan"; architectureInvocationId?: string }
   | { phase: "implement" }
   | { phase: "review-a" }
   | { phase: "accept-a" }
   | { phase: "review-b" }
   | { phase: "exhaustion"; pending: ExhaustionRequest }
   | { phase: "replan"; invocationId: string };
-
-/** Commits the terminal policy result alongside the evidence in the same task phase. */
-function finished(state: RunState, acceptance: Acceptance | null, reason?: string) {
-  state.status = acceptance ? RunStatus.Accepted : RunStatus.Unverified;
-  if (reason) {
-    state.reason = reason;
-  }
-  return {
-    status: TaskStatus.Terminal,
-    outcome: { status: TaskOutcomeStatus.Completed, result: acceptance },
-  } as const;
-}
 
 export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   name: DeliveryTaskKind,
@@ -177,17 +160,14 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       );
       requireCandidate(first);
       const passed = checksPass(first, state.admission.checks);
-      const acceptance = passed ? acceptanceBinding(state) : null;
-      const terminal = finished(
-        state,
-        acceptance,
-        acceptance ? undefined : "Required acceptance checks failed",
-      );
+      const terminal = passed
+        ? reviewedDelivery(state)
+        : finished(state, null, "Required acceptance checks failed");
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
-      if (acceptance) {
+      if (terminal.outcome.result) {
         process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
       }
     },
@@ -219,16 +199,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
           checksPass(repaired, state.admission.checks);
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
-      const acceptance = accepted ? acceptanceBinding(state) : null;
-      const failure = acceptance ? undefined : recordRepairFailure(state, first, repaired, plan);
-      const next =
-        parkExhaustion(state, failure) ??
-        finished(state, acceptance, acceptance ? undefined : (failure ?? reason));
+      const failure = accepted ? undefined : recordRepairFailure(state, first, repaired, plan);
+      const next = accepted
+        ? reviewedDelivery(state)
+        : (parkExhaustion(state, failure) ?? finished(state, null, failure ?? reason));
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return next;
       }, context);
-      if (acceptance) {
+      if (state.status === RunStatus.Accepted) {
         process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
       }
     },

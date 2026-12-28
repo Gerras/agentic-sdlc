@@ -1,3 +1,4 @@
+import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
 import { type Attempt, candidatePatchPath } from "./attempt.js";
@@ -105,8 +106,8 @@ export function verifyProducer(
   patchBytes(attempt.candidate);
 }
 
-/** Derives the terminal binding only from current, mutually consistent observations and original approvals. */
-export function acceptanceBinding(state: RunState): Acceptance {
+/** Checks current producer, Plan, checks and Review before any final acceptance decision. */
+export function verifyDelivery(state: RunState) {
   const { admission } = state;
   const plan = requireCurrentPlan(state);
   const first = state.attempts[0];
@@ -149,12 +150,22 @@ export function acceptanceBinding(state: RunState): Acceptance {
     ReviewDecision.Approved,
   );
   requireIndependentEvidence(state);
+  return final;
+}
+
+/** Requires the complete applicable evidence before constructing a terminal approval. */
+export function acceptanceBinding(state: RunState): Acceptance {
+  verifyDelivery(state);
+  if (state.admission.risk.level === RiskLevel.High) {
+    throw new Error("Independent feature acceptance is required");
+  }
   return committedAcceptanceBinding(state);
 }
 
 /** Rejects reused session or check identities across both candidates, even on a failed repair. */
 export function requireIndependentEvidence(state: RunState) {
   const sessions = [
+    ...(state.architecture ? [state.architecture.receipt.sessionId] : []),
     state.plan?.receipt.sessionId,
     ...state.attempts.flatMap((attempt) => [
       attempt.implementation.sessionId,

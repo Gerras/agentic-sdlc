@@ -34,7 +34,7 @@ History lists the selected change in its original start order and identifies the
 
 Starting the approved change authorizes its single outstanding task. The selected commit must contain its stock OpenSpec planning artifacts, `harness-tasks` mapping, satisfied dependencies, write scope and distinct named checks in `openspec/harness.json`. Each mapped check needs a committed test file and expected test count. The supported check phases are `pre-review` (the default) and `acceptance`. At least one check must be pre-review.
 
-The selected root's optional `riskPolicy` in `harness.json` can classify the project, task IDs and repository paths. The run pins the effective rules and required stages with its task evidence. Low and medium work retain the existing independent Review. High and critical work stop unverified before Plan until the workflow supports architecture review and independent feature acceptance. Critical work also requires a developer decision.
+The selected root's optional `riskPolicy` in `harness.json` can classify the project, task IDs and repository paths. The run pins the effective rules and required stages with its task evidence. Low and medium work retain the existing independent Review. Local high-risk work requires a fresh read-only Architecture approval of the pinned design before planning or editing. The reviewer must read existing source within the scope, so a new-file-only scope stops unverified. A reviewed candidate still stops before acceptance pending the independent feature assessment. Critical work stops before dispatch and requires a developer decision.
 
 ```json
 {

@@ -54,6 +54,7 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
     [
       "repair",
       "durable-repair",
+      "high-repair",
       "contract-repair",
       "repair-reject",
       "new-finding",
