@@ -52,7 +52,10 @@ export function riskHandoff(level: RiskLevel) {
 }
 
 /** Projects only captured labels, leaving completed runs predating risk admission unclassified. */
-export function riskSummary(risk: TaskRisk | RiskEscalation | undefined) {
+export function riskSummary(
+  risk: TaskRisk | RiskEscalation | undefined,
+  architectureApproved?: boolean,
+) {
   if (!risk) {
     return;
   }
@@ -77,6 +80,15 @@ export function riskSummary(risk: TaskRisk | RiskEscalation | undefined) {
       level,
       stages,
       handoff: `Write blocked. Expanded scope requires developer review. ${handoff}`,
+    };
+  }
+  if (architectureApproved !== undefined && level === RiskLevel.High) {
+    return {
+      level,
+      stages,
+      handoff: architectureApproved
+        ? "Architecture approved. Developer: independent feature acceptance is required before delivery."
+        : "Architecture unverified. Developer: inspect the design decision in the private report.",
     };
   }
   return { level, stages, handoff };

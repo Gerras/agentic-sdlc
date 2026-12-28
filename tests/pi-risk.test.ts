@@ -54,34 +54,67 @@ test("the sealed tree recognizes the same grant spelling as the native worker", 
   assert.equal(run.provider.arrivals.length, 6);
 });
 
-for (const level of ["high", "critical"] as const) {
-  test(`a committed ${level} path stops before Plan even when the working tree removes the rule`, async (t) => {
-    const run = await recoveryProject(t, "approve");
-    commitRisk(run.target, { paths: { "src/quantity.mjs": level }, tasks: { "1.1": "low" } });
+for (const mode of ["approve", "design-rejected", "design-stale", "design-no-read"] as const) {
+  test(`high risk reviews the pinned design before Plan: ${mode}`, async (t) => {
+    const run = await recoveryProject(t, mode);
+    commitRisk(run.target, { paths: { "src/quantity.mjs": "high" }, tasks: { "1.1": "low" } });
     const result = await run.startRun().done;
-    assert.equal(result.code, 1);
     const report = reportOf(result.stdout);
     assert.equal(report.status, "unverified");
-    assert.ok(report.risk);
-    assert.equal(report.risk.level, level);
-    assert.deepEqual(report.risk.stages, [
-      "architecture",
-      "plan",
-      "implement",
-      "verify",
-      "review",
-      "accept",
-    ]);
-    assert.match(report.reason ?? "", /architecture.*independent feature acceptance/u);
-    assert.equal(report.reason?.includes("explicit developer approval"), level === "critical");
+    const { architecture } = report;
+    assert.ok(architecture);
+    assert.equal(architecture.receipt.role, "architect");
+    assert.equal(architecture.receipt.initialMessages, 0);
+    assert.deepEqual(architecture.receipt.tools, ["read"]);
+    if (mode === "design-no-read") {
+      assert.match(architecture.error ?? "", /Missing independent Architecture read/u);
+      assert.equal(architecture.result, undefined);
+    } else if (mode === "design-stale") {
+      assert.match(architecture.error ?? "", /Incompatible Architecture binding/u);
+      assert.equal(architecture.result, undefined);
+    } else {
+      assert.equal(architecture.result?.binding.requirementsDigest, report.requirementsDigest);
+      assert.equal(
+        architecture.result?.decision,
+        mode === "approve" ? "approved" : "changes_requested",
+      );
+    }
     assert.equal(report.plan, undefined);
     assert.equal(report.acceptance, undefined);
     assert.deepEqual(report.attempts, []);
-    assert.deepEqual(report.budget.reservations, []);
     assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
-    assert.equal(run.provider.arrivals.length, 0);
+    assert.equal(run.provider.arrivals.length, mode === "design-no-read" ? 1 : 2);
   });
 }
+
+test("critical risk stops before dispatch even when the working tree removes the rule", async (t) => {
+  const level = "critical";
+  const run = await recoveryProject(t, "approve");
+  commitRisk(run.target, { paths: { "src/quantity.mjs": level }, tasks: { "1.1": "low" } });
+  const result = await run.startRun().done;
+  assert.equal(result.code, 1);
+  const report = reportOf(result.stdout);
+  assert.equal(report.status, "unverified");
+  assert.ok(report.risk);
+  assert.equal(report.risk.level, level);
+  assert.deepEqual(report.risk.stages, [
+    "architecture",
+    "plan",
+    "implement",
+    "verify",
+    "review",
+    "accept",
+  ]);
+  assert.match(report.reason ?? "", /architecture.*independent feature acceptance/u);
+  assert.match(report.reason ?? "", /explicit developer approval/u);
+  assert.equal(report.architecture, undefined);
+  assert.equal(report.plan, undefined);
+  assert.equal(report.acceptance, undefined);
+  assert.deepEqual(report.attempts, []);
+  assert.deepEqual(report.budget.reservations, []);
+  assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
+  assert.equal(run.provider.arrivals.length, 0);
+});
 
 test("task and default policy cannot lower each other and medium retains independent Review", async (t) => {
   const run = await recoveryProject(t, "approve");

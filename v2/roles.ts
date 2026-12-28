@@ -18,6 +18,7 @@ export const MessageRole = { Assistant: "assistant" } as const;
 
 /** Explicit role names used in receipts and system prompts. */
 export const Role = {
+  Architect: "architect",
   Planner: "planner",
   Implementer: "implementer",
   Reviewer: "reviewer",

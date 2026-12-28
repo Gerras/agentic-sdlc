@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, TaskOutcome } from "@earendil-works/pi-durable";
 import { type Acceptance, committedAcceptanceBinding } from "./acceptance.js";
+import { architectureApproved } from "./architecture.js";
 import { artifactDigest } from "./bindings.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus, type readBudget } from "./inference-budget.js";
@@ -79,7 +80,8 @@ export function report(
   acceptance?: Acceptance,
   observing = false,
 ) {
-  const risk = riskSummary(state.escalation ?? state.admission.risk);
+  const approved = state.architecture ? architectureApproved(state) : undefined;
+  const risk = riskSummary(state.escalation ?? state.admission.risk, approved);
   if (
     !state.plan &&
     !risk?.handoff &&
@@ -113,6 +115,7 @@ export function report(
     budget,
     budgetBlocker: blocked,
     fault: failure,
+    ...(state.architecture ? { architecture: state.architecture } : {}),
     plan: state.plan,
     replan: state.replan,
     attempts: state.attempts,
