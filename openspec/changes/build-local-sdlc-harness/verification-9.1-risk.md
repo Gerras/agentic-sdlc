@@ -57,3 +57,18 @@ Independent Windows probes confirmed mixed low/high drift reports high and
 both alternate grant spellings still accept at six submissions. A fixture
 covers separator normalization and Windows case folding. Higher-risk
 delivery remains blocked pending the independent gates.
+
+## Independent architecture review
+
+On `9921221` high-risk work stopped before any role. The existing Pi 1.7
+read-only session and Durable root commit now capture an architecture
+decision against the original base, task, proposal, design and requirements.
+A successful source read and exact binding are required. The owner reparses
+claimed approvals when reopening. This increment stops before Plan.
+
+With frozen Bun 1.4.5 and Node 24.22.3, the controlled CLI recorded approval,
+rejection and stale evidence at two submissions each. A reply without a read
+stopped at one, and critical work stopped at zero. All five focused cases
+replayed byte-identically without more requests. Independent probes also
+refused an unrelated read and a blank design. The later independent feature
+gate and explicit critical approval remain outstanding.

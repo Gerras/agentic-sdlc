@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 export type ProviderMode =
   | "pilot-plan"
   | "approve"
+  | "design-rejected"
+  | "design-stale"
+  | "design-no-read"
   | "contract-request"
   | "contract-repair"
   | "isolation"
@@ -96,6 +99,9 @@ export function repairText(mode: ProviderMode) {
 
 /** Identifies the fresh role from the production prompt's declared purpose. */
 export function promptRole(text: string) {
+  if (text.startsWith("Assess this task's architecture")) {
+    return "architecture";
+  }
   if (text.startsWith("Plan")) {
     return "plan";
   }

@@ -7,7 +7,7 @@ import {
   type ProviderMode,
   promptRole,
 } from "./pi-script-input.js";
-import { planReply } from "./pi-script-plan.js";
+import { architectureReply, planReply } from "./pi-script-plan.js";
 import { reviewReply } from "./pi-script-review.js";
 import { implementScript, repairReply } from "./pi-script-writer.js";
 
@@ -34,14 +34,14 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
     if (mode === "pilot-plan") {
       assert.equal(role, "plan", "The pilot qualification must stop before Implement");
     }
-    const readOnly = role === "plan" || role === "review";
+    const readOnly = role === "architecture" || role === "plan" || role === "review";
     assert.deepEqual(
       data.tools.map((value: unknown) => object(object(value).function).name).sort(),
       readOnly ? ["read"] : ["edit", "read", "write"],
     );
     const followup = messages.some((message) => message.role === "tool");
     const toolResult = (id: string) => messages.find((message) => message.tool_call_id === id);
-    if (role !== "plan") {
+    if (role !== "plan" && role !== "architecture") {
       assert.ok(request.plan);
       if (plan) {
         assert.deepEqual(request.plan, plan);
@@ -52,6 +52,8 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
 
     const turn = { mode, request, binding, text, messages, followup, toolResult };
     switch (role) {
+      case "architecture":
+        return architectureReply(turn);
       case "plan":
         return planReply(turn);
       case "implement":

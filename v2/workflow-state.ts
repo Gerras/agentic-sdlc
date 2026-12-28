@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Acceptance } from "./acceptance.js";
+import type { reviewArchitecture } from "./architecture.js";
 import type { Attempt } from "./attempt.js";
 import type { PauseRecord } from "./control.js";
 import type { planTask } from "./delivery.js";
@@ -110,6 +111,7 @@ export type RunState = {
   admission: Admission;
   workflowTask?: TaskId<Acceptance | null>;
   status: (typeof RunStatus)[keyof typeof RunStatus];
+  architecture?: Awaited<ReturnType<typeof reviewArchitecture>>;
   plan?: Awaited<ReturnType<typeof planTask>>;
   replan?: { invocationId: string; proposal?: Awaited<ReturnType<typeof planTask>> };
   attempts: Attempt[];
@@ -183,11 +185,7 @@ async function currentRepair(
 ) {
   const state = await readTransactionalRun(tx, id);
   const current = state.executions.at(-1);
-  requireWriter(current, execution, "Repair", result);
-  if (!current) {
-    throw new Error("Missing Repair execution");
-  }
-  return { state, current };
+  return { state, current: requireWriter(current, execution, "Repair", result) };
 }
 
 /** Admits a mutation only while the native transaction still owns the exact Repair generation. */
@@ -228,7 +226,7 @@ export async function failRepair(tx: Tx, id: ConversationId, execution: WriterEx
   current.status = WriterExecutionStatus.Failed;
   await writeRun(tx, id, state);
 }
-/** Uses the current generation and producer identity to fence new grants and late results. */
+/** Returns the current writer only when its generation and producer fence grants and late results. */
 export function requireWriter(
   current: WriterExecution | undefined,
   execution: WriterExecution,
@@ -247,4 +245,5 @@ export function requireWriter(
   ) {
     throw new Error(`Stale ${role} ownership generation or result`);
   }
+  return current;
 }
