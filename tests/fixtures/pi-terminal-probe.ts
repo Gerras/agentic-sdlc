@@ -54,7 +54,8 @@ Harness.open = new Proxy(Harness.open, {
           context,
           options,
         );
-        if (boundary === "Replan committed" && decision && result === "delivered") {
+        const stopAfterSignal = boundary === "Replan committed" || boundary === "Critical decision";
+        if (stopAfterSignal && decision && result === "delivered") {
           writeSync(process.stderr.fd, "Decision signal committed\n");
           process.kill(process.pid, "SIGKILL");
         }
