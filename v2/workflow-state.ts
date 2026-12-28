@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Acceptance } from "./acceptance.js";
-import type { reviewArchitecture } from "./architecture.js";
+import { requireArchitecture, type reviewArchitecture } from "./architecture.js";
 import type { Attempt } from "./attempt.js";
 import type { PauseRecord } from "./control.js";
 import type { planTask } from "./delivery.js";
@@ -184,6 +184,7 @@ async function currentRepair(
   result?: Attempt,
 ) {
   const state = await readTransactionalRun(tx, id);
+  requireArchitecture(state);
   const current = state.executions.at(-1);
   return { state, current: requireWriter(current, execution, "Repair", result) };
 }

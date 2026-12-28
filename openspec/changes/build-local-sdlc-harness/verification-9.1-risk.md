@@ -72,3 +72,18 @@ stopped at one, and critical work stopped at zero. All five focused cases
 replayed byte-identically without more requests. Independent probes also
 refused an unrelated read and a blank design. The later independent feature
 gate and explicit critical approval remain outstanding.
+
+## High-risk delivery through independent Review
+
+The native Plan checkpoint now carries the Architecture invocation. Plan and
+replan include the accepted decision digest. Current writer grants and
+receipts require that same approval. Only admitted edits may proceed.
+The scoped read requires existing source, so new-file-only scopes still stop.
+
+The first focused probe exposed the fixture's deliberate protected writes.
+With those requests present, the high-risk writer stopped at five POSTs.
+Clean turns reached passing checks and Review of A at eight POSTs and
+repaired B at twelve. Both stopped unverified before feature acceptance.
+An equally high contract request during Repair stopped at nine, preserving
+A and the charge. All nine focused risk cases passed on Node 24.22.3 with
+frozen Bun 1.4.5. Replays made no additional submissions.

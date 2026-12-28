@@ -116,9 +116,21 @@ function pathRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
   return { level, stages: stagesFor(level), action, path };
 }
 
-/** Stops higher-risk requests before the worker or SDK inspects the target. */
-export function writeRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
+/** A high-risk design covers only edits inside the admitted grant, never new privileges. */
+export function writeRisk(
+  admission: Pick<Admission, "risk" | "task" | "protectedPaths">,
+  path: string,
+) {
   const risk = pathRisk(admission, path);
+  const approvedEdit =
+    admission.risk.level === RiskLevel.High &&
+    risk.level === RiskLevel.High &&
+    risk.action === PolicyAction.Edit &&
+    admission.task.writeScope.some((grant) => within(path, grant)) &&
+    !admission.protectedPaths.some((grant) => within(path, grant));
+  if (approvedEdit) {
+    return;
+  }
   return riskHandoff(risk.level) ? risk : undefined;
 }
 
@@ -142,7 +154,7 @@ export function sealedRisk(
             part.includes(":") ||
             /[. ]$/u.test(part),
         );
-    if (outside || protectedPath || unsafe || riskHandoff(risk.level)) {
+    if (outside || protectedPath || unsafe || writeRisk(admission, path)) {
       if (!violation || higherRisk(violation.level, risk.level) !== violation.level) {
         violation = risk;
       }

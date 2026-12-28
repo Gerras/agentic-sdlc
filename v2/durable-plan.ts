@@ -1,7 +1,7 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import { RiskLevel } from "../src/controller/policy/contracts.js";
 import type { Acceptance } from "./acceptance.js";
-import { architectureApproved, reviewArchitecture } from "./architecture.js";
+import { architectureApproved, requireArchitecture, reviewArchitecture } from "./architecture.js";
 import { planTask } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
@@ -10,24 +10,42 @@ import { pilotBudgetedRole } from "./pilot-auth.js";
 import { riskSummary } from "./risk.js";
 import { RunStatus, readRun, writeRun } from "./workflow-state.js";
 
-/** Reviews local high-risk designs and stops before Plan until every later gate is available. */
+/** Commits Architecture with its Plan checkpoint before dispatching a separate session. */
 export const planDelivery: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "plan" }>,
   DeliveryPhase,
   Acceptance | null,
   object
-> = async (_task, runtime, context) => {
+> = async (task, runtime, context) => {
   const state = await readRun(runtime, runtime.conversationId, context);
   const { risk, pilot } = state.admission;
-  if (risk.level === RiskLevel.High && !pilot) {
+  const { architectureInvocationId } = task.state.checkpoint;
+  if (risk.level === RiskLevel.High && !pilot && !architectureInvocationId && !state.architecture) {
     const reviewed = await pilotBudgetedRole(state, runtime, context, reviewArchitecture);
     if (reviewed.kind !== RoleCompletion.Completed) {
       return;
     }
     state.architecture = reviewed.value;
+    if (architectureApproved(state)) {
+      await runtime.commit(async (tx) => {
+        await writeRun(tx, runtime.conversationId, state);
+        return {
+          status: TaskStatus.Running,
+          checkpoint: {
+            phase: "plan",
+            architectureInvocationId: reviewed.value.receipt.invocationId,
+          },
+        };
+      }, context);
+      process.stderr.write(`Architecture approved ${state.admission.runId} PID ${process.pid}\n`);
+      return;
+    }
   }
-  if (risk.level === RiskLevel.High || risk.level === RiskLevel.Critical) {
+  if (
+    risk.level === RiskLevel.Critical ||
+    (risk.level === RiskLevel.High && !architectureInvocationId)
+  ) {
     state.status = RunStatus.Unverified;
     const approved = state.architecture ? architectureApproved(state) : undefined;
     const reason = riskSummary(risk, approved)?.handoff;
@@ -43,7 +61,13 @@ export const planDelivery: PhaseHandler<
     }, context);
     return;
   }
-  const planned = await pilotBudgetedRole(state, runtime, context, planTask);
+  const design = requireArchitecture(state);
+  if (architectureInvocationId !== design?.binding.invocationId) {
+    throw new Error("Stale Architecture checkpoint");
+  }
+  const planned = await pilotBudgetedRole(state, runtime, context, (inputs) =>
+    planTask(inputs, undefined, design),
+  );
   if (planned.kind !== RoleCompletion.Completed) {
     return;
   }

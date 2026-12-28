@@ -33,6 +33,7 @@ export interface Invocation {
 /** Pins the exact task and governing inputs expected from Plan. */
 export interface PlanBinding extends Invocation {
   taskId: string;
+  architectureDigest?: string;
 }
 
 /** The validated plan retains the producer and its authorized task mapping. */
@@ -122,7 +123,13 @@ export function requirePlan(plan: AcceptedPlan, expected: Omit<PlanBinding, "inv
   const { digest, ...body } = plan;
   requireBinding(
     plan.binding,
-    { ...expected, invocationId: plan.binding.invocationId },
+    {
+      ...expected,
+      invocationId: plan.binding.invocationId,
+      ...(plan.binding.architectureDigest
+        ? { architectureDigest: plan.binding.architectureDigest }
+        : {}),
+    },
     "Accepted Plan",
   );
   if (digest !== artifactDigest(body)) {

@@ -1,4 +1,5 @@
 import { relative, resolve } from "node:path";
+import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { artifactDigest, requireBinding, roleObject } from "./bindings.js";
 import { digest } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
@@ -106,4 +107,23 @@ export function architectureApproved(state: RunState) {
     throw new Error("Architecture approval changed");
   }
   return true;
+}
+
+/** Requires the admitted design for every high-risk Plan, writer grant and receipt. */
+export function requireArchitecture(state: RunState) {
+  const { risk, pilot } = state.admission;
+  if (
+    risk.level === RiskLevel.Critical ||
+    (risk.level === RiskLevel.High && (pilot || !architectureApproved(state)))
+  ) {
+    throw new Error("Missing current Architecture approval");
+  }
+  const design = state.architecture?.result;
+  if (
+    state.plan &&
+    state.plan.accepted.binding.architectureDigest !== (design ? artifactDigest(design) : undefined)
+  ) {
+    throw new Error("Plan belongs to a different Architecture decision");
+  }
+  return design;
 }

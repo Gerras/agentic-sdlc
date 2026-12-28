@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import { requireArchitecture } from "./architecture.js";
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { acceptPlan, artifactDigest, requirementsIdentity, requirePlan } from "./bindings.js";
 import { applyPatch, checkout, digest, git, patchBytes } from "./candidate.js";
@@ -29,14 +30,20 @@ export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, gener
 export async function planTask(
   inputs: DeliveryInputs,
   replan?: { invocationId: string; evidence: object },
+  architecture?: ReturnType<typeof requireArchitecture>,
 ) {
-  const binding = { ...invocation(inputs, replan?.invocationId), taskId: inputs.task.id };
+  const binding = {
+    ...invocation(inputs, replan?.invocationId),
+    taskId: inputs.task.id,
+    ...(architecture ? { architectureDigest: artifactDigest(architecture) } : {}),
+  };
   const request = {
     binding,
     task: inputs.task,
     requirements: inputs.requirements,
     artifacts: inputs.artifacts,
     checks: inputs.checks,
+    ...(architecture ? { architecture } : {}),
     ...(replan ? { replan: replan.evidence } : {}),
   };
   const guidance = inputs.pilot
@@ -64,6 +71,7 @@ export async function planTask(
 
 /** Revalidates the Plan receipt and approved governing inputs before downstream authorization. */
 export function requireCurrentPlan(state: RunState) {
+  requireArchitecture(state);
   const { admission, plan } = state;
   if (!plan || admission.requirementsDigest !== requirementsIdentity(admission)) {
     throw new Error("Acceptance governing inputs changed");
