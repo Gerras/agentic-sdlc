@@ -121,3 +121,13 @@ and Review approved, the missing-quantity scenario still failed on A at
 ten. Its observation remained bound to that candidate, with no acceptance
 or extra repair. Replays issued no requests. Critical work remains blocked
 pending explicit developer approval.
+
+The final controlled tests refused an omitted scenario, duplicate scenario,
+stale Review digest and unrelated read on repaired B. Each retained the
+single charge, two passing checks and approved Review, with fourteen total
+submissions after replay. A graceful close at the ninth POST held the
+feature send with three submissions left. The initial assertion expected
+unverified, but the native denial was `unresolved` and the report correctly
+said `budget_blocked`. The corrected regression verified the original send
+ID and identical fresh reopens with no additional requests. All five
+focused cases passed with frozen Bun 1.4.5 and Node 24.22.3.
