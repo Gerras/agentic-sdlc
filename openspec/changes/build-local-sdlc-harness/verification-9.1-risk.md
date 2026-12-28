@@ -93,3 +93,12 @@ An intact restart continued through Review at eight total POSTs, including
 the original two Architecture requests. Replacing only the stored assistant
 response before reopening prevented Plan and kept the count at two.
 Both cases and both existing acceptance evidence regressions passed.
+
+## Independent evidence
+
+Architecture and Review now share the read-only receipt checks. Active
+verification rehashes both candidate workspaces and checks role and check
+invocations together. A copied receipt with the Plan invocation in place
+of Review's was refused. Six focused recovery, acceptance and publication
+cases passed with frozen Bun 1.4.5 and Node 24.22.3. Terminal replay still
+uses the committed binding without reopening a candidate workspace.

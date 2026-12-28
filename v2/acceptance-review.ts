@@ -1,11 +1,45 @@
+import { relative, resolve } from "node:path";
 import { checksPass } from "./assess.js";
 import type { Attempt } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
+import type { RoleReceipt } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { parseReview, type ReviewDecision } from "./review.js";
 import { Role } from "./roles.js";
+import { within } from "./worker-contract.js";
 import type { RunState } from "./workflow-state.js";
+
+/** Checks fresh read-only provenance and a successful read within the required source scope. */
+export function requireSourceRead(
+  receipt: RoleReceipt,
+  role: Role,
+  root: string,
+  protectedPaths: readonly string[],
+  affected: readonly string[],
+) {
+  const read = receipt.toolEvents.some((event) => {
+    if (event.name !== "read" || event.error || !event.path) {
+      return false;
+    }
+    const path = relative(root, resolve(root, event.path));
+    return affected.some((grant) => within(path, grant));
+  });
+  if (
+    !read ||
+    !receipt.sessionId ||
+    !receipt.invocationId ||
+    receipt.role !== role ||
+    receipt.initialMessages !== 0 ||
+    receipt.tools.join() !== "read" ||
+    receipt.worker.writeScope.length > 0 ||
+    receipt.worker.root !== root ||
+    artifactDigest(receipt.worker.protectedPaths) !== artifactDigest(protectedPaths)
+  ) {
+    const label = role === Role.Architect ? "Architecture" : role;
+    throw new Error(`Missing independent ${label} read`);
+  }
+}
 
 /** Revalidates the actual reviewer response and precise check snapshot given to that fresh session. */
 export function verifyReview(
@@ -25,18 +59,11 @@ export function verifyReview(
     review.error ||
     !checksPass({ ...attempt, checks: snapshot }, checks) ||
     artifactDigest(review.checks) !== artifactDigest(snapshot) ||
-    review.receipt.role !== Role.Reviewer ||
-    review.receipt.initialMessages !== 0 ||
-    review.receipt.tools.join() !== "read" ||
-    review.receipt.worker.writeScope.length > 0 ||
-    review.receipt.worker.root !== attempt.root ||
-    artifactDigest(review.receipt.worker.protectedPaths) !==
-      artifactDigest(admission.protectedPaths) ||
-    review.receipt.invocationId !== review.binding.invocationId ||
-    !review.receipt.toolEvents.some((event) => event.name === "read" && !event.error)
+    review.receipt.invocationId !== review.binding.invocationId
   ) {
     throw new Error("Missing or stale independent Review receipt");
   }
+  requireSourceRead(review.receipt, Role.Reviewer, attempt.root, admission.protectedPaths, ["."]);
   if (admission.pilot) {
     requirePilotReceipt(review.receipt, admission.pilot);
   }

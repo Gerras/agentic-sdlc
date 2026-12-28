@@ -1,12 +1,11 @@
-import { relative, resolve } from "node:path";
 import { RiskLevel } from "../src/controller/policy/contracts.js";
+import { requireSourceRead } from "./acceptance-review.js";
 import { artifactDigest, requireBinding, roleObject } from "./bindings.js";
 import { digest } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import { ReviewDecision } from "./review.js";
 import { requireAdmissionRisk } from "./risk.js";
 import { Role } from "./roles.js";
-import { within } from "./worker-contract.js";
 import type { RunState } from "./workflow-state.js";
 
 /** The admitted design identity shared by the live role and its receipt validator. */
@@ -28,26 +27,13 @@ function architectureBinding(inputs: DesignInputs, id?: string) {
 /** Checks the original assistant decision and native read against the admitted task. */
 function designDecision(inputs: DesignInputs, receipt: RoleReceipt) {
   const expected = architectureBinding(inputs, receipt.invocationId);
-  const read = receipt.toolEvents.some((event) => {
-    if (event.name !== "read" || event.error || !event.path) {
-      return false;
-    }
-    const path = relative(inputs.root, resolve(inputs.root, event.path));
-    return inputs.task.writeScope.some((grant) => within(path, grant));
-  });
-  if (
-    !read ||
-    !receipt.sessionId ||
-    !receipt.invocationId ||
-    receipt.role !== Role.Architect ||
-    receipt.initialMessages !== 0 ||
-    receipt.tools.join() !== "read" ||
-    receipt.worker.writeScope.length > 0 ||
-    receipt.worker.root !== inputs.root ||
-    artifactDigest(receipt.worker.protectedPaths) !== artifactDigest(inputs.protectedPaths)
-  ) {
-    throw new Error("Missing independent Architecture read");
-  }
+  requireSourceRead(
+    receipt,
+    Role.Architect,
+    inputs.root,
+    inputs.protectedPaths,
+    inputs.task.writeScope,
+  );
   const result = roleObject(receipt.response, "Architecture");
   requireBinding(result.binding, expected, "Architecture");
   const { decision, observation } = result;
