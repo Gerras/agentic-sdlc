@@ -8,6 +8,7 @@ import { cliLauncher } from "./pi-cli-launch.js";
 import { change, fixture } from "./pi-project.js";
 import { controlledProvider } from "./pi-provider.js";
 import type { ProviderMode } from "./pi-script-input.js";
+import type { FeatureFault } from "./pi-script-review.js";
 
 const cliTimeoutMs = 120_000;
 const eventTimeoutMs = 90_000;
@@ -33,10 +34,17 @@ export async function recoveryProject(
     closeOnInput?: boolean;
     maximumSubmissions?: number;
     findingObservation?: string;
+    featureFault?: FeatureFault;
   },
 ) {
   const target = fixture(context, mode);
-  const provider = await controlledProvider(mode, undefined, hook, options?.findingObservation);
+  const provider = await controlledProvider(
+    mode,
+    undefined,
+    hook,
+    options?.findingObservation,
+    options?.featureFault,
+  );
   context.after(provider.close);
   writeFileSync(
     join(target.profile, "models.json"),

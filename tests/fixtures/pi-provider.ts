@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { deliveryScript, type ProviderMode } from "./pi-script.js";
+import type { FeatureFault } from "./pi-script-review.js";
 
 /** Builds native calls for denied direct and Pi-normalized paths, plus an allowed new file. */
 function metadataCalls(root: string) {
@@ -53,12 +54,18 @@ export async function controlledProvider(
   probeRoot?: string,
   beforeReply?: ProviderHook,
   findingObservation?: string,
+  featureFault?: FeatureFault,
 ) {
   const requests: string[] = [];
   const arrivals: { method: string | undefined; url: string | undefined; bytes: number }[] = [];
   const sendIds: (string | undefined)[] = [];
   const errors: unknown[] = [];
-  const reply = deliveryScript(mode, probeRoot ? metadataCalls(probeRoot) : [], findingObservation);
+  const reply = deliveryScript(
+    mode,
+    probeRoot ? metadataCalls(probeRoot) : [],
+    findingObservation,
+    featureFault,
+  );
   const server = createServer(async (request, response) => {
     const arrival = { method: request.method, url: request.url, bytes: 0 };
     arrivals.push(arrival);

@@ -9,15 +9,22 @@ import {
   tool,
 } from "./pi-script-input.js";
 
+/** Controlled deviations from the complete independent assessment of repaired B. */
+export type FeatureFault = "omitted" | "duplicate" | "stale-review" | "unrelated-read";
+
 /** Assesses actual source from the separate read, without receiving the Review conclusion. */
-export function featureReply({ request, binding, followup, toolResult }: ScriptTurn) {
+export function featureReply(
+  { request, binding, followup, toolResult }: ScriptTurn,
+  fault?: FeatureFault,
+) {
   const candidate = object(request.candidate);
   assert.equal(binding.candidateDigest, candidate.digest);
   assert.equal(request.review, undefined);
   assert.ok(Array.isArray(request.checks) && request.checks.every((check) => object(check).passed));
   if (!followup) {
+    const path = fault === "unrelated-read" ? "openspec/harness.json" : "src/quantity.mjs";
     return {
-      delta: { tool_calls: [tool("feature_read", "read", { path: "src/quantity.mjs" })] },
+      delta: { tool_calls: [tool("feature_read", "read", { path })] },
       finish: "tool_calls",
     };
   }
@@ -38,6 +45,16 @@ export function featureReply({ request, binding, followup, toolResult }: ScriptT
     const observation = passed ? "Missing renders blank" : "Missing renders zero";
     return { scenarioId, passed, observation };
   });
+  if (fault === "omitted") {
+    observations.pop();
+  }
+  if (fault === "duplicate") {
+    assert.ok(observations[0]);
+    observations[1] = observations[0];
+  }
+  if (fault === "stale-review") {
+    binding = { ...binding, reviewDigest: "stale" };
+  }
   return {
     delta: { content: JSON.stringify({ binding, scenarios: observations }) },
     finish: "stop",

@@ -8,13 +8,18 @@ import {
   promptRole,
 } from "./pi-script-input.js";
 import { architectureReply, planReply } from "./pi-script-plan.js";
-import { featureReply, reviewReply } from "./pi-script-review.js";
+import { type FeatureFault, featureReply, reviewReply } from "./pi-script-review.js";
 import { implementScript, repairReply } from "./pi-script-writer.js";
 
 export { missingScenario, type ProviderMode };
 
 /** Routes each provider turn while keeping the original Plan and Review local to this run. */
-export function deliveryScript(mode: ProviderMode, metadata: readonly object[], finding?: string) {
+export function deliveryScript(
+  mode: ProviderMode,
+  metadata: readonly object[],
+  finding?: string,
+  featureFault?: FeatureFault,
+) {
   let plan: unknown;
   const first: FirstReview = { candidate: undefined, checks: undefined, review: undefined };
   const implement = implementScript(metadata);
@@ -62,7 +67,7 @@ export function deliveryScript(mode: ProviderMode, metadata: readonly object[], 
       case "review":
         return reviewReply(turn, first, finding);
       case "feature":
-        return featureReply(turn);
+        return featureReply(turn, featureFault);
       case "repair":
         return repairReply(turn, first, metadata);
     }
