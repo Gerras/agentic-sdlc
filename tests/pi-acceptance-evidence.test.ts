@@ -2,33 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
-import { openRunStorage } from "../v2/durable-storage.js";
-import { type RunState, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
+import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
-
-/** Delivers intentionally incompatible evidence in the actual native document after the CLI owner stops. */
-async function alterEvidence(directory: string, alter: (state: RunState) => void) {
-  const storage = await openRunStorage(join(directory, "workflow.sqlite"));
-  const harness = await Harness.open(
-    storage,
-    { models: createModels(), registry: createRegistry() },
-    ctx,
-  );
-  try {
-    const root = await harness.root(ctx);
-    await root.commit(async (tx) => {
-      const state = await readTransactionalRun(tx, root.id);
-      assert.equal(state.status, "running");
-      alter(state);
-      await writeRun(tx, root.id, state);
-    }, ctx);
-  } finally {
-    await harness.close(ctx);
-  }
-}
 
 test("Accept A refuses changed candidate bytes after a passing check and approval", async (context) => {
   const run = await recoveryProject(context, "correct-first", undefined, {

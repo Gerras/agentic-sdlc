@@ -2,12 +2,38 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { acceptanceBinding } from "../../v2/acceptance.js";
 import type { Attempt } from "../../v2/attempt.js";
 import { acceptPlan } from "../../v2/bindings.js";
 import { digest } from "../../v2/candidate.js";
+import { openRunStorage } from "../../v2/durable-storage.js";
 import { parseReview } from "../../v2/review.js";
-import type { RunState } from "../../v2/workflow-state.js";
+import { type RunState, readTransactionalRun, writeRun } from "../../v2/workflow-state.js";
+
+/** Delivers intentionally incompatible evidence in the actual native document after the CLI owner stops. */
+export async function alterEvidence(directory: string, alter: (state: RunState) => void) {
+  const storage = await openRunStorage(join(directory, "workflow.sqlite"));
+  const harness = await Harness.open(
+    storage,
+    { models: createModels(), registry: createRegistry() },
+    ctx,
+  );
+  try {
+    const root = await harness.root(ctx);
+    await root.commit(async (tx) => {
+      const state = await readTransactionalRun(tx, root.id);
+      assert.equal(state.status, "running");
+      alter(state);
+      await writeRun(tx, root.id, state);
+    }, ctx);
+  } finally {
+    await harness.close(ctx);
+  }
+}
 
 const gitTimeoutMs = 30_000;
 

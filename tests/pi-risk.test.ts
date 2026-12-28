@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,36 +10,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
-
-/** Pins the disposable fixture revision, then restores the original working tree file. */
-function commitFixture(target: { project: string; base: string }, path: string, contents: string) {
-  const file = join(target.project, path);
-  const original = readFileSync(file, "utf8");
-  writeFileSync(file, contents);
-  const cwd = target.project;
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=Fixture",
-      "-c",
-      "user.email=fixture@example.invalid",
-      "commit",
-      "-qam",
-      "risk profile",
-    ],
-    { cwd },
-  );
-  target.base = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
-  writeFileSync(file, original);
-}
-
-/** Supplies a committed policy that differs from the operator's working tree. */
-function commitRisk(target: { project: string; base: string }, riskPolicy: unknown) {
-  const path = "openspec/harness.json";
-  const profile = JSON.parse(readFileSync(join(target.project, path), "utf8"));
-  commitFixture(target, path, JSON.stringify({ ...profile, riskPolicy }));
-}
+import { commitFixture, commitRisk } from "./fixtures/pi-risk.js";
 
 test("the sealed tree recognizes the same grant spelling as the native worker", async (t) => {
   const run = await recoveryProject(t, "approve");

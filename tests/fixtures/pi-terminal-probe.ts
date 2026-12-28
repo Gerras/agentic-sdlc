@@ -154,7 +154,7 @@ process.stderr.write = new Proxy(process.stderr.write, {
     const chunk: unknown = args[0];
     const marker =
       typeof chunk === "string" &&
-      /^(Acceptance committed|Review approved|Replan committed)(?: [0-9a-f-]+)? PID (\d+)\n$/u.exec(
+      /^(Acceptance committed|Architecture approved|Review approved|Replan committed)(?: [0-9a-f-]+)? PID (\d+)\n$/u.exec(
         chunk,
       );
     if (
