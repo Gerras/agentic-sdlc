@@ -87,3 +87,9 @@ repaired B at twelve. Both stopped unverified before feature acceptance.
 An equally high contract request during Repair stopped at nine, preserving
 A and the charge. All nine focused risk cases passed on Node 24.22.3 with
 frozen Bun 1.4.5. Replays made no additional submissions.
+
+The recovery fixture killed the owning CLI after the native design commit.
+An intact restart continued through Review at eight total POSTs, including
+the original two Architecture requests. Replacing only the stored assistant
+response before reopening prevented Plan and kept the count at two.
+Both cases and both existing acceptance evidence regressions passed.
