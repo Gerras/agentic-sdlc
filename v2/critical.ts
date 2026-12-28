@@ -62,6 +62,25 @@ function requestFor(state: RunState, token: string) {
 /** Private scoped request recorded in the native document and sleeping checkpoint. */
 export type CriticalRequest = ReturnType<typeof requestFor>;
 
+/** Shows edit guidance only while actionable and preserves an explicit refusal. */
+export function editHandoff(state: RunState, fallback: string | undefined) {
+  if (
+    state.status === RunStatus.Paused ||
+    state.status === RunStatus.Cancelling ||
+    state.status === RunStatus.Cancelled
+  ) {
+    return undefined;
+  }
+  if (state.pending?.kind === DecisionKind.Critical) {
+    return "Developer: inspect the critical edit scope and revision in the private report.";
+  }
+  const decision = state.decisions[0];
+  if (decision?.kind === DecisionKind.Critical && decision.action === CriticalAction.Stop) {
+    return "Developer declined the critical edit.";
+  }
+  return fallback;
+}
+
 /** Parks before opening any model session or creating a writer. */
 export function parkCritical(state: RunState) {
   const pending = requestFor(state, randomUUID());

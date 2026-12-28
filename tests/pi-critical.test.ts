@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { cliLauncher } from "./fixtures/pi-cli-launch.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { commitRisk } from "./fixtures/pi-risk.js";
 
@@ -39,6 +40,7 @@ test("critical risk stops before dispatch even when the working tree removes the
   assert.equal(run.provider.arrivals.length, 0);
   const stopped = await run.resume(report.runId, `stop:${token}`).done;
   assert.equal(reportOf(stopped.stdout).decisions[0]?.action, "stop");
+  assert.equal(reportOf(stopped.stdout).risk?.handoff, "Developer declined the critical edit.");
   assert.equal((await run.resume(report.runId).done).stdout, stopped.stdout);
   assert.equal(run.provider.arrivals.length, 0);
 });
@@ -126,12 +128,44 @@ test("critical approval cannot cross runs, release changed inputs or revive canc
   const approval = `approve:${a.pending.token}`;
   assert.equal((await run.resume(b.runId, approval).done).code, 1);
   assert.deepEqual(reportOf((await run.resume(b.runId).done).stdout).pending, b.pending);
+  const terminal = cliLauncher(
+    t,
+    {
+      ...process.env,
+      AGENTIC_SDLC_PI_PROFILE: run.target.profile,
+      AGENTIC_SDLC_PI_MODEL: "qualification/controlled",
+      NODE_OPTIONS: `--import=${new URL("./fixtures/pi-progress-tty.js", import.meta.url).href}`,
+      PI_TEST_STDOUT_TTY: "1",
+    },
+    run.target.state,
+  );
+  const path = join(run.target.state, b.runId, "report.json");
+  const pause = terminal(["--resume", b.runId, "--controls"]);
+  pause.input("pause\n");
+  const paused = await pause.done;
+  assert.match(paused.stdout, /"status": "paused"/u);
+  assert.match(paused.stdout, /"nextAction": "Pause confirmed/u);
+  assert.equal(reportOf(readFileSync(path, "utf8")).risk?.handoff, undefined);
+  const waiting = await terminal(["--resume", b.runId]).done;
+  assert.match(waiting.stdout, /"nextAction": ".*approve:.* or stop:/u);
+  assert.ok(!waiting.stdout.includes(b.pending.token));
+  assert.deepEqual(reportOf(readFileSync(path, "utf8")).pending, b.pending);
   const task = join(run.target.state, a.runId, "candidate/openspec/changes/fix-quantity/tasks.md");
   writeFileSync(task, "changed after admission");
   assert.match((await run.resume(a.runId, approval).done).stderr, /stale critical edit decision/u);
-  const cancelled = reportOf((await run.launch(["--cancel", b.runId]).done).stdout);
+  const result = await terminal(["--cancel", b.runId]).done;
+  assert.match(result.stdout, /"status": "cancelled"/u);
+  assert.match(result.stdout, /"responsible": "developer"/u);
+  assert.match(result.stdout, /"nextAction": ".*unfinished work/u);
+  assert.match(result.stdout, /"remainingWork": "Developer review/u);
+  const bytes = readFileSync(path, "utf8");
+  const cancelled = reportOf(bytes);
   assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.risk?.level, "critical");
+  assert.equal(cancelled.risk?.handoff, undefined);
   assert.equal(cancelled.pending, undefined);
+  assert.equal((await terminal(["--resume", b.runId]).done).stdout, result.stdout);
+  assert.equal(readFileSync(path, "utf8"), bytes);
   assert.equal((await run.resume(b.runId, `approve:${b.pending.token}`).done).code, 1);
   assert.equal(run.provider.arrivals.length, 0);
 });

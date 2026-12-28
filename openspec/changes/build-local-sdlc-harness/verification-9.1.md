@@ -46,3 +46,14 @@ committed Review and Repair scheduling interruption exited 1 instead of 0.
 The native fault was `Docker could not create the isolated check`. The
 underlying cause remains unknown. The unchanged case passed in isolation
 and again in the full rerun.
+
+## Critical edit guidance follow-up
+
+On `d7585e7`, the terminal still suggested approval after cancelling a
+parked critical edit and hid the pause instructions while paused. The
+focused Node 24.22.3 rerun passed three CLI cases. Pausing preserves the
+request and plain resume restores its choices. Cancellation clears the
+request and leaves unfinished work for developer review. The interactive
+summary and private report matched their respective replays byte for byte.
+Declining the edit retained the explicit refusal. The critical cases
+made zero model requests.
