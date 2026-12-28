@@ -1,4 +1,3 @@
-import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
 import { type Attempt, candidatePatchPath, requireCandidate } from "./attempt.js";
@@ -10,7 +9,7 @@ import { requireFeature } from "./feature.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
-import { requireAdmissionRisk, sealedRisk } from "./risk.js";
+import { requireAdmissionRisk, requiresArchitecture, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
 import {
   type RunState,
@@ -159,7 +158,7 @@ export function verifyDelivery(state: RunState) {
 /** Requires the complete applicable evidence before constructing a terminal approval. */
 export function acceptanceBinding(state: RunState): Acceptance {
   const final = verifyDelivery(state);
-  if (state.admission.risk.level === RiskLevel.High) {
+  if (requiresArchitecture(state.admission.risk.level)) {
     requireFeature(state.admission, final);
   }
   return committedAcceptanceBinding(state);

@@ -42,8 +42,7 @@ function requestFor(state: RunState, token: string) {
     !workflowTask ||
     admission.pilot ||
     policy?.risk !== RiskLevel.Critical ||
-    edit?.action !== PolicyAction.Edit ||
-    state.escalation
+    edit?.action !== PolicyAction.Edit
   ) {
     throw new Error("Invalid critical edit request");
   }
@@ -88,6 +87,7 @@ export function requireCriticalDecision(
   if (
     !action ||
     state.status !== RunStatus.Waiting ||
+    state.escalation ||
     state.decisions.length > 0 ||
     state.architecture ||
     state.plan ||
@@ -107,6 +107,7 @@ export function requireCriticalApproval(state: RunState) {
   const approval = state.decisions[0];
   if (
     approval?.kind !== DecisionKind.Critical ||
+    state.decisions.slice(1).some((item) => item.kind === DecisionKind.Critical) ||
     approval.action !== CriticalAction.Approve ||
     artifactDigest(approval) !==
       artifactDigest({ ...requestFor(state, approval.token), action: CriticalAction.Approve })

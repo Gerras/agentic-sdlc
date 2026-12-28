@@ -36,7 +36,7 @@ Starting the approved change authorizes its single outstanding task. The selecte
 
 The selected root's optional `riskPolicy` in `harness.json` can classify the project, task IDs and repository paths. The run pins the effective rules and required stages with its task evidence. Low and medium work retain the existing independent Review. Local high-risk work requires a fresh read-only Architecture approval of the pinned design before planning or editing. The reviewer must read existing source within the scope, so a new-file-only scope stops unverified. After all checks and independent Review pass, a separate read-only Pi session must read the changed source and assess every mapped scenario on that exact candidate. A missing, stale or negative assessment leaves the result unverified.
 
-A local critical edit waits before dispatch. Inspect the task, base, requirements and edit scope under `pending` in the private report. Use `--resume <run-id> --decision approve:<pending-token>` or `--decision stop:<pending-token>` on that same run. Approval currently releases only read-only Architecture. The run stops unverified before Plan.
+A local critical edit waits before dispatch. Inspect the task, base, requirements and edit scope under `pending` in the private report. Use `--resume <run-id> --decision approve:<pending-token>` or `--decision stop:<pending-token>` on that same run. Approval permits only the named edit under the same Architecture, Review, check and feature gates as high-risk work. It cannot authorize expanded scope or substitute for a requested Repair decision.
 
 ```json
 {

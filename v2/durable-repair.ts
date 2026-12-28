@@ -46,7 +46,10 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
       const state = await readRun(runtime, runtime.conversationId, context);
       const { first, cause } = requireRepairCause(state, task.id);
       const generation = (state.executions.at(-1)?.generation ?? 0) + 1;
-      if (state.admission.awaitRepairApproval && state.decisions.length === 0) {
+      if (
+        state.admission.awaitRepairApproval &&
+        !state.decisions.some((item) => item.kind === DecisionKind.ApproveRepair)
+      ) {
         const pending: CandidateDecision = {
           token: randomUUID(),
           taskId: task.id,

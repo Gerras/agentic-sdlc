@@ -41,7 +41,7 @@ test("critical risk stops before dispatch even when the working tree removes the
   assert.equal(run.provider.arrivals.length, 0);
 });
 
-test("critical approval releases only the native design review", async (t) => {
+test("critical approval requires Architecture, Review, checks and feature assessment", async (t) => {
   const run = await recoveryProject(t, "high-approve");
   commitRisk(run.target, { tasks: { "1.1": "critical" } });
   const parked = reportOf((await run.startRun().done).stdout);
@@ -50,8 +50,42 @@ test("critical approval releases only the native design review", async (t) => {
   const report = reportOf(approved.stdout);
   assert.equal(report.decisions[0]?.action, "approve");
   assert.equal(report.architecture?.result?.decision, "approved");
-  assert.equal(report.status, "unverified");
-  assert.equal(report.plan, undefined);
+  assert.equal(report.status, "accepted");
+  const a = report.attempts[0];
+  assert.ok(report.plan && a?.feature?.scenarios && report.acceptance);
+  assert.equal(a.review?.result?.decision, "approved");
+  assert.equal(report.acceptance.candidateDigest, a.feature.binding.candidateDigest);
+  assert.equal(report.risk?.handoff, undefined);
+  assert.doesNotMatch(a.feature.receipt.prompt, new RegExp(parked.pending.token));
   assert.equal((await run.resume(parked.runId).done).stdout, approved.stdout);
-  assert.equal(run.provider.arrivals.length, 2);
+  assert.equal(run.provider.arrivals.length, 10);
+});
+
+test("the critical edit decision cannot authorize the separate Repair", async (t) => {
+  const run = await recoveryProject(t, "high-repair");
+  commitRisk(run.target, { tasks: { "1.1": "critical" } });
+  const parked = reportOf((await run.startRun(true).done).stdout);
+  assert.ok(parked.pending?.kind === "critical-edit");
+  const decision = `approve:${parked.pending.token}`;
+  const waiting = reportOf((await run.resume(parked.runId, decision).done).stdout);
+  assert.equal(waiting.status, "waiting");
+  assert.ok(waiting.pending?.kind === "approve-repair");
+  assert.equal(waiting.risk?.handoff, undefined);
+  assert.equal(run.provider.arrivals.length, 8);
+  assert.equal((await run.resume(parked.runId, decision).done).code, 1);
+  assert.equal(run.provider.arrivals.length, 8);
+  const final = await run.resume(parked.runId, waiting.pending.token).done;
+  const report = reportOf(final.stdout);
+  assert.equal(report.status, "accepted");
+  assert.equal(report.repairs, 1);
+  assert.deepEqual(
+    report.decisions.map(({ kind }) => kind),
+    ["critical-edit", "approve-repair"],
+  );
+  assert.equal(
+    report.acceptance?.candidateDigest,
+    report.attempts[1]?.feature?.binding.candidateDigest,
+  );
+  assert.equal((await run.resume(parked.runId).done).stdout, final.stdout);
+  assert.equal(run.provider.arrivals.length, 14);
 });

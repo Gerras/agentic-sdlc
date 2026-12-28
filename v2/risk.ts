@@ -42,9 +42,14 @@ export function requireAdmissionRisk(admission: Admission) {
   }
 }
 
+/** Both higher-risk classes require independent design and feature assessment. */
+export function requiresArchitecture(level: RiskLevel) {
+  return level === RiskLevel.High || level === RiskLevel.Critical;
+}
+
 /** Identifies unsupported gates using only fixed policy labels, safe for the terminal. */
 export function riskHandoff(level: RiskLevel) {
-  if (level !== RiskLevel.High && level !== RiskLevel.Critical) {
+  if (!requiresArchitecture(level)) {
     return;
   }
   const approval = level === RiskLevel.Critical ? " and explicit developer approval" : "";
@@ -82,7 +87,7 @@ export function riskSummary(
       handoff: `Write blocked. Expanded scope requires developer review. ${handoff}`,
     };
   }
-  if (architectureApproved !== undefined && level === RiskLevel.High) {
+  if (architectureApproved !== undefined && requiresArchitecture(level)) {
     return {
       level,
       stages,
@@ -116,22 +121,22 @@ function pathRisk(admission: Pick<Admission, "risk" | "task">, path: string) {
   return { level, stages: stagesFor(level), action, path };
 }
 
-/** A high-risk design covers only edits inside the admitted grant, never new privileges. */
+/** Higher-risk approval covers only edits inside the admitted grant, never new privileges. */
 export function writeRisk(
   admission: Pick<Admission, "risk" | "task" | "protectedPaths">,
   path: string,
 ) {
   const risk = pathRisk(admission, path);
   const approvedEdit =
-    admission.risk.level === RiskLevel.High &&
-    risk.level === RiskLevel.High &&
+    requiresArchitecture(admission.risk.level) &&
+    risk.level === admission.risk.level &&
     risk.action === PolicyAction.Edit &&
     admission.task.writeScope.some((grant) => within(path, grant)) &&
     !admission.protectedPaths.some((grant) => within(path, grant));
   if (approvedEdit) {
     return;
   }
-  return riskHandoff(risk.level) ? risk : undefined;
+  return requiresArchitecture(risk.level) ? risk : undefined;
 }
 
 /** Checks every actual path and reports the highest-risk violation, regardless of Git order. */

@@ -86,11 +86,12 @@ export function report(
   if (risk && state.pending?.kind === DecisionKind.Critical) {
     risk.handoff = "Developer: inspect the critical edit scope and revision in the private report.";
   }
-  if (risk && state.decisions[0]?.kind === DecisionKind.Critical && !state.escalation) {
-    risk.handoff =
-      state.decisions[0].action === CriticalAction.Stop
-        ? "Developer declined the critical edit."
-        : "Developer: inspect the critical design review in the private report.";
+  if (
+    risk &&
+    state.decisions[0]?.kind === DecisionKind.Critical &&
+    state.decisions[0].action === CriticalAction.Stop
+  ) {
+    risk.handoff = "Developer declined the critical edit.";
   }
   if (risk && !state.escalation && state.attempts.at(-1)?.feature && !acceptance) {
     risk.handoff = "Developer: inspect the independent feature assessment in the private report.";

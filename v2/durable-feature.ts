@@ -1,5 +1,4 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
-import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { type Acceptance, acceptanceBinding, verifyDelivery } from "./acceptance.js";
 import { requireBinding } from "./bindings.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
@@ -7,12 +6,13 @@ import { finished } from "./durable-result.js";
 import { assessFeature, featureBinding } from "./feature.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
+import { requiresArchitecture } from "./risk.js";
 import { type RunState, readRun, readTransactionalRun, writeRun } from "./workflow-state.js";
 
 /** Rechecks the committed candidate and the original assessment before dispatch and publication. */
 function currentFeature(state: RunState, binding: ReturnType<typeof featureBinding>) {
   if (
-    state.admission.risk.level !== RiskLevel.High ||
+    !requiresArchitecture(state.admission.risk.level) ||
     state.admission.pilot ||
     !binding.invocationId
   ) {
