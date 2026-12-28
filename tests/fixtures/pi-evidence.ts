@@ -48,6 +48,11 @@ export function challengeReceipts(original: RunState) {
   const accepted = acceptanceBinding(state);
   assert.equal(accepted.candidateDigest, attempt.candidate.digest);
 
+  const originalPaths = attempt.candidate.paths;
+  attempt.candidate.paths = [];
+  assert.throws(() => acceptanceBinding(state), /Acceptance candidate scope or risk changed/u);
+  attempt.candidate.paths = originalPaths;
+
   for (const badBinding of [undefined, { ...plan.binding, requirementsDigest: "different" }]) {
     const response = JSON.stringify({ ...plan, binding: badBinding });
     assert.throws(

@@ -1,5 +1,6 @@
 import type { ConversationId, Tx } from "@earendil-works/pi-durable";
-import { requireAdmissionRisk, riskSummary, writeRisk } from "./risk.js";
+import { changedPaths } from "./candidate.js";
+import { requireAdmissionRisk, riskSummary, sealedRisk, writeRisk } from "./risk.js";
 import { Role } from "./roles.js";
 import {
   RunStatus,
@@ -10,25 +11,29 @@ import {
   writeRun,
 } from "./workflow-state.js";
 
-/** Retires the current writer and records the exact escalation before the tool can mutate anything. */
+/** Retires the current writer before mutation or publication, rechecking the original grant. */
 export async function stopWriter(
   tx: Tx,
   id: ConversationId,
   role: Role,
   execution: WriterExecution,
   path: string,
+  tree?: string,
 ) {
   const state = await readTransactionalRun(tx, id);
   requireAdmissionRisk(state.admission);
   const writer = (role === Role.Repair ? state.executions : state.implementations).at(-1);
   requireWriter(writer, execution, role);
-  const risk = writeRisk(state.admission, path);
-  if (!writer || !risk || state.escalation || state.status !== RunStatus.Running) {
+  const risk = tree
+    ? sealedRisk(state.admission, changedPaths(execution.root, state.admission.base, tree))
+    : writeRisk(state.admission, path);
+  if (!writer || risk?.path !== path || state.escalation || state.status !== RunStatus.Running) {
     throw new Error("Stale writer risk decision");
   }
   writer.status = WriterExecutionStatus.Failed;
   state.escalation = {
     ...risk,
+    ...(tree ? { tree } : {}),
     invocationId: writer.invocationId,
     generation: writer.generation,
     requirementsDigest: state.admission.requirementsDigest,

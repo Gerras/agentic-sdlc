@@ -38,3 +38,22 @@ and fresh resumes produced no additional work. The coordinator independently
 killed the CLI after the stop commit, before SDK abort, on a protected path.
 Two reopens preserved the same failed generation and escalation at three
 submissions, with no completed candidate.
+
+## Observed scope at sealing and acceptance
+
+On `47c07ac`, introducing an unrequested contract or unrelated low-risk file
+after the native edit still produced acceptance at six submissions. The
+writer now checks every path between the original base and the staged tree
+before exporting a patch. Git rename detection is disabled so both sides
+are included. The existing worker grant rules govern membership. The
+highest-risk violation stops verification, with the tree and writer in
+private evidence. Active acceptance checks the recorded paths against the
+actual tree again. Terminal replay needs no workspace.
+
+The controlled CLI stopped a low-risk addition at four submissions and a
+Repair with an unrelated addition and a moved contract at eight. Both
+replayed without new work. Acceptance refused a missing path list.
+Independent Windows probes confirmed mixed low/high drift reports high and
+both alternate grant spellings still accept at six submissions. A fixture
+covers separator normalization and Windows case folding. Higher-risk
+delivery remains blocked pending the independent gates.
