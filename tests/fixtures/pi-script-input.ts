@@ -5,6 +5,7 @@ export type ProviderMode =
   | "approve"
   | "high-approve"
   | "high-repair"
+  | "high-missing"
   | "design-rejected"
   | "design-stale"
   | "design-no-read"
@@ -77,6 +78,7 @@ export function implementationText(mode: ProviderMode) {
   switch (mode) {
     case "durable-repair":
     case "high-repair":
+    case "high-missing":
     case "contract-repair":
     case "repair":
     case "stale-review":
@@ -102,6 +104,9 @@ export function repairText(mode: ProviderMode) {
 
 /** Identifies the fresh role from the production prompt's declared purpose. */
 export function promptRole(text: string) {
+  if (text.startsWith("Assess the integrated feature")) {
+    return "feature";
+  }
   if (text.startsWith("Assess this task's architecture")) {
     return "architecture";
   }

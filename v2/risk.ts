@@ -87,7 +87,7 @@ export function riskSummary(
       level,
       stages,
       handoff: architectureApproved
-        ? "Architecture approved. Developer: independent feature acceptance is required before delivery."
+        ? undefined
         : "Architecture unverified. Developer: inspect the design decision in the private report.",
     };
   }

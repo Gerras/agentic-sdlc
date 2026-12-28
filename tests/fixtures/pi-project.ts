@@ -38,6 +38,7 @@ export function fixture(
       "repair",
       "durable-repair",
       "high-repair",
+      "high-missing",
       "contract-repair",
       "correct-first",
       "deferred-fails",
@@ -56,7 +57,10 @@ export function fixture(
           '["quantity#Preserve%20zero/Stored%20zero"]',
           JSON.stringify(["quantity#Preserve%20zero/Stored%20zero", missingScenario]),
         )
-        .replace('"checks":["quantity"]', '"checks":["quantity","blank"]'),
+        .replace(
+          '"checks":["quantity"]',
+          mode === "high-missing" ? '"checks":["quantity"]' : '"checks":["quantity","blank"]',
+        ),
     );
     writeFileSync(
       specPath,

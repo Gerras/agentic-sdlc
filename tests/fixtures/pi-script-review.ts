@@ -9,6 +9,41 @@ import {
   tool,
 } from "./pi-script-input.js";
 
+/** Assesses actual source from the separate read, without receiving the Review conclusion. */
+export function featureReply({ request, binding, followup, toolResult }: ScriptTurn) {
+  const candidate = object(request.candidate);
+  assert.equal(binding.candidateDigest, candidate.digest);
+  assert.equal(request.review, undefined);
+  assert.ok(Array.isArray(request.checks) && request.checks.every((check) => object(check).passed));
+  if (!followup) {
+    return {
+      delta: { tool_calls: [tool("feature_read", "read", { path: "src/quantity.mjs" })] },
+      finish: "tool_calls",
+    };
+  }
+  const read = toolResult("feature_read");
+  assert.ok(read);
+  const source = messageText(read);
+  const scenarios = object(request.task).scenarios;
+  assert.ok(Array.isArray(scenarios));
+  const observations = scenarios.map((scenarioId) => {
+    if (scenarioId !== missingScenario) {
+      return {
+        scenarioId,
+        passed: source.includes("String(quantity"),
+        observation: "Stored zero renders as 0",
+      };
+    }
+    const passed = source.includes('quantity === undefined ? ""');
+    const observation = passed ? "Missing renders blank" : "Missing renders zero";
+    return { scenarioId, passed, observation };
+  });
+  return {
+    delta: { content: JSON.stringify({ binding, scenarios: observations }) },
+    finish: "stop",
+  };
+}
+
 /** Checks both turns against the candidate and serves a read-only Review with optional denial probes. */
 export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: string) {
   const { mode, request, binding, text, messages, followup, toolResult } = turn;

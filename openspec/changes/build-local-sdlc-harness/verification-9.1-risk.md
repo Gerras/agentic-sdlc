@@ -102,3 +102,22 @@ invocations together. A copied receipt with the Plan invocation in place
 of Review's was refused. Six focused recovery, acceptance and publication
 cases passed with frozen Bun 1.4.5 and Node 24.22.3. Terminal replay still
 uses the committed binding without reopening a candidate workspace.
+
+## Independent feature acceptance
+
+For local high-risk delivery the native checkpoint binds the reviewed
+candidate, Plan, complete checks and Review receipt to a new invocation.
+The assessor reads changed source in a fresh Pi session. It gets the diff,
+authoritative scenarios and actual checks, with prior conclusions withheld.
+The owner validates the binding and exactly one concrete observation per
+scenario, rechecks the source and receipts, and commits the disposition
+with the native outcome. A failed observation leaves the feature open.
+
+The first focused run exposed an outdated fixture assumption that every
+read-only role receives Plan. That was corrected for the independent role.
+Eleven cases then passed on Node 24.22.3 with frozen Bun 1.4.5. A passed at
+ten submissions and repaired B at fourteen. With the zero unit check green
+and Review approved, the missing-quantity scenario still failed on A at
+ten. Its observation remained bound to that candidate, with no acceptance
+or extra repair. Replays issued no requests. Critical work remains blocked
+pending explicit developer approval.

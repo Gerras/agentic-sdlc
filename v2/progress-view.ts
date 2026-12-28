@@ -111,6 +111,12 @@ export function runProgress(state: RunState) {
     if (review) {
       lines.push(`Review ${label}: ${safeLabel(review.decision)}`);
     }
+    for (const item of attempt.feature?.scenarios ?? []) {
+      const scenario = state.admission.requirements.find((entry) => entry.id === item.scenarioId);
+      lines.push(
+        `Feature ${label}: ${safeLabel(scenario?.scenario ?? item.scenarioId)} ${item.passed ? "passed" : "failed"}`,
+      );
+    }
     if (review && "finding" in review) {
       const { finding } = review;
       const scenario = state.admission.requirements.find((item) => item.id === finding.scenarioId);

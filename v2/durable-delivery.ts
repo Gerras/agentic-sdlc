@@ -11,10 +11,12 @@ import {
   TaskOwner,
   TaskStatus,
 } from "./durable-contract.js";
+import { featureDelivery } from "./durable-feature.js";
 import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
 import { finished, reviewedDelivery } from "./durable-result.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
+import type { FeatureBinding } from "./feature.js";
 import {
   commitImplementation,
   failImplementation,
@@ -38,6 +40,7 @@ export type DeliveryPhase =
   | { phase: "review-a" }
   | { phase: "accept-a" }
   | { phase: "review-b" }
+  | { phase: "feature"; binding: FeatureBinding }
   | { phase: "exhaustion"; pending: ExhaustionRequest }
   | { phase: "replan"; invocationId: string };
 
@@ -167,7 +170,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         await writeRun(tx, runtime.conversationId, state);
         return terminal;
       }, context);
-      if (terminal.outcome.result) {
+      if (state.status === RunStatus.Accepted) {
         process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
       }
     },
@@ -211,6 +214,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         process.stderr.write(`Acceptance committed ${state.admission.runId} PID ${process.pid}\n`);
       }
     },
+    feature: featureDelivery,
     exhaustion: (task, runtime, context) =>
       resolveExhaustion(runtime, task.state.checkpoint.pending, context),
     replan: proposeReplan,

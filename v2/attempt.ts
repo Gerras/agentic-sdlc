@@ -5,6 +5,7 @@ import { digest, seal, stageTree } from "./candidate.js";
 import type { checkResult } from "./check.js";
 import type { inspectCheck } from "./check-container.js";
 import type { CheckLaunch } from "./durable-check.js";
+import type { assessFeature } from "./feature.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import { pilotFile } from "./pilot-admission.js";
 import { pilotChecks } from "./pilot-prompt.js";
@@ -61,6 +62,7 @@ export interface Attempt {
   implementation: RoleReceipt;
   checks: CheckEvidence[];
   review?: ReviewReceipt;
+  feature?: Awaited<ReturnType<typeof assessFeature>>;
 }
 
 /** Rejects stale workspace bytes before dispatching or accepting evidence for a sealed candidate. */
