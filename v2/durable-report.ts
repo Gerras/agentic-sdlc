@@ -82,8 +82,12 @@ export function report(
 ) {
   const approved = state.architecture ? architectureApproved(state) : undefined;
   const risk = riskSummary(state.escalation ?? state.admission.risk, approved);
+  if (risk && !state.escalation && state.attempts.at(-1)?.feature && !acceptance) {
+    risk.handoff = "Developer: inspect the independent feature assessment in the private report.";
+  }
   if (
     !state.plan &&
+    !approved &&
     !risk?.handoff &&
     !blocked &&
     !failure &&

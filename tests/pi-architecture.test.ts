@@ -34,7 +34,7 @@ for (const stale of [false, true]) {
       assert.equal(report.plan?.receipt.role, "planner");
       assert.equal(report.attempts[0]?.review?.result?.decision, "approved");
       assert.equal((await run.resume(runId).done).stdout, resumed.stdout);
-      assert.equal(run.provider.arrivals.length, 8);
+      assert.equal(run.provider.arrivals.length, 10);
     }
   });
 }

@@ -6,6 +6,7 @@ import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js
 import { changedPaths, git, patchBytes } from "./candidate.js";
 import { CheckPhase } from "./check.js";
 import { requireCurrentPlan } from "./delivery.js";
+import { requireFeature } from "./feature.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
@@ -157,9 +158,9 @@ export function verifyDelivery(state: RunState) {
 
 /** Requires the complete applicable evidence before constructing a terminal approval. */
 export function acceptanceBinding(state: RunState): Acceptance {
-  verifyDelivery(state);
+  const final = verifyDelivery(state);
   if (state.admission.risk.level === RiskLevel.High) {
-    throw new Error("Independent feature acceptance is required");
+    requireFeature(state.admission, final);
   }
   return committedAcceptanceBinding(state);
 }
@@ -172,6 +173,7 @@ export function requireIndependentEvidence(state: RunState) {
     ...state.attempts.flatMap((attempt) => [
       attempt.implementation,
       ...(attempt.review ? [attempt.review.receipt] : []),
+      ...(attempt.feature ? [attempt.feature.receipt] : []),
     ]),
   ];
   const sessions = roles.map((role) => role?.sessionId);
@@ -226,6 +228,8 @@ export function committedAcceptanceBinding(state: RunState): Acceptance {
     reviewDigest: review.digest,
     reviewReceiptDigest: artifactDigest(final.review),
     evidenceDigest: artifactDigest({ ...state, status: RunStatus.Accepted }),
-    verifiedScenarios: [...plan.scenarios],
+    verifiedScenarios: final.feature?.scenarios?.map((item) => item.scenarioId) ?? [
+      ...plan.scenarios,
+    ],
   };
 }

@@ -27,6 +27,7 @@ test("the sealed tree recognizes the same grant spelling as the native worker", 
 for (const mode of [
   "high-approve",
   "high-repair",
+  "high-missing",
   "approve",
   "design-rejected",
   "design-stale",
@@ -37,7 +38,8 @@ for (const mode of [
     commitRisk(run.target, { paths: { "src/quantity.mjs": "high" }, tasks: { "1.1": "low" } });
     const result = await run.startRun().done;
     const report = reportOf(result.stdout);
-    assert.equal(report.status, "unverified");
+    const accepted = mode === "high-approve" || mode === "high-repair";
+    assert.equal(report.status, accepted ? "accepted" : "unverified");
     const { architecture } = report;
     assert.ok(architecture);
     assert.equal(architecture.receipt.role, "architect");
@@ -56,7 +58,7 @@ for (const mode of [
         mode === "design-rejected" ? "changes_requested" : "approved",
       );
     }
-    if (mode === "high-approve" || mode === "high-repair") {
+    if (accepted || mode === "high-missing") {
       const attempt = report.attempts.at(-1);
       assert.equal(report.repairs, mode === "high-repair" ? 1 : 0);
       assert.ok(report.plan && attempt?.review?.result);
@@ -64,7 +66,22 @@ for (const mode of [
       assert.ok(attempt.checks.every((check) => check.passed));
       assert.ok(report.plan.accepted.binding.architectureDigest);
       assert.notEqual(architecture.receipt.sessionId, report.plan.receipt.sessionId);
-      assert.match(report.reason ?? "", /Independent feature acceptance/u);
+      const feature = attempt.feature;
+      assert.ok(feature?.scenarios);
+      assert.equal(feature.binding.candidateDigest, attempt.candidate.digest);
+      assert.equal(feature.receipt.initialMessages, 0);
+      assert.deepEqual(feature.receipt.tools, ["read"]);
+      assert.equal(
+        feature.scenarios.every((item) => item.passed),
+        accepted,
+      );
+      if (accepted) {
+        assert.deepEqual(report.acceptance?.verifiedScenarios, report.plan.accepted.scenarios);
+        assert.equal(report.risk?.handoff, undefined);
+      } else {
+        assert.match(feature.scenarios[1]?.observation ?? "", /Missing renders zero/u);
+        assert.equal(report.repairs, 0);
+      }
     } else if (mode === "approve") {
       assert.equal(report.escalation?.path, "checks/quantity.test.mjs");
       assert.deepEqual(report.attempts, []);
@@ -72,11 +89,12 @@ for (const mode of [
       assert.equal(report.plan, undefined);
       assert.deepEqual(report.attempts, []);
     }
-    assert.equal(report.acceptance, undefined);
+    assert.equal(Boolean(report.acceptance), accepted);
     assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
     const expected = {
-      "high-approve": 8,
-      "high-repair": 12,
+      "high-approve": 10,
+      "high-repair": 14,
+      "high-missing": 10,
       approve: 5,
       "design-no-read": 1,
       "design-rejected": 2,

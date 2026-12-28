@@ -22,6 +22,7 @@ export const Role = {
   Planner: "planner",
   Implementer: "implementer",
   Reviewer: "reviewer",
+  Feature: "feature-assessor",
   Repair: "repair",
   SubscriptionProbe: "subscription-probe",
 } as const;

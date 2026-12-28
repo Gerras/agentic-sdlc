@@ -14,6 +14,7 @@ export function stageProgress(task: TaskGraphNode) {
       "review-a": "Verify candidate A",
       "accept-a": "Complete candidate A verification",
       "review-b": "Verify candidate B",
+      feature: "Independent feature assessment",
       exhaustion: "Developer decision on Review B",
       replan: "Propose revised Plan",
     };
