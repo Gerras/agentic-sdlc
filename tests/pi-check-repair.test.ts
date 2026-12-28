@@ -95,7 +95,7 @@ test("check-triggered approval cannot dispatch past the existing submission ceil
   replaceCheckSource(run.target, checkSource);
   const parked = reportOf((await run.startRun(true).done).stdout);
   assert.equal(parked.repairs, 1);
-  assert.ok(parked.pending);
+  assert.ok(parked.pending?.kind === "approve-repair");
   assert.deepEqual(parked.pending.cause, parked.repairCause);
   const refused = await run.resume(parked.runId, parked.pending.token).done;
   assert.equal(refused.code, 1);

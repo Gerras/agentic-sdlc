@@ -18,11 +18,11 @@ import { deliveryInputs } from "./invoke.js";
 import { preparePilotRole } from "./pilot-auth.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
+  type CandidateDecision,
   commitRepair,
   DecisionKind,
   failRepair,
   OperatorDecision,
-  type PendingDecision,
   RunStatus,
   readRun,
   requireWriter,
@@ -35,7 +35,7 @@ import {
 type RepairPhase =
   | { phase: "prepare" }
   | { phase: "effect"; execution: WriterExecution }
-  | { phase: "decision"; pending: PendingDecision };
+  | { phase: "decision"; pending: CandidateDecision };
 
 export const RepairTask = defineTask<null, RepairPhase, null>({
   name: RepairTaskKind,
@@ -47,7 +47,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
       const { first, cause } = requireRepairCause(state, task.id);
       const generation = (state.executions.at(-1)?.generation ?? 0) + 1;
       if (state.admission.awaitRepairApproval && state.decisions.length === 0) {
-        const pending: PendingDecision = {
+        const pending: CandidateDecision = {
           token: randomUUID(),
           taskId: task.id,
           candidateDigest: first.candidate.digest,
@@ -94,7 +94,7 @@ export const RepairTask = defineTask<null, RepairPhase, null>({
       const effectKey = `sdk-effect:${execution.invocationId}`;
       const started = await runtime.memo<boolean>(effectKey, context);
       if (started !== undefined || existsSync(execution.root)) {
-        const pending: PendingDecision = {
+        const pending: CandidateDecision = {
           token: randomUUID(),
           taskId: task.id,
           candidateDigest: first.candidate.digest,

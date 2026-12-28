@@ -4,6 +4,7 @@ import type { Harness, TaskOutcome } from "@earendil-works/pi-durable";
 import { type Acceptance, committedAcceptanceBinding } from "./acceptance.js";
 import { architectureApproved } from "./architecture.js";
 import { artifactDigest } from "./bindings.js";
+import { CriticalAction } from "./critical.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
@@ -82,6 +83,15 @@ export function report(
 ) {
   const approved = state.architecture ? architectureApproved(state) : undefined;
   const risk = riskSummary(state.escalation ?? state.admission.risk, approved);
+  if (risk && state.pending?.kind === DecisionKind.Critical) {
+    risk.handoff = "Developer: inspect the critical edit scope and revision in the private report.";
+  }
+  if (risk && state.decisions[0]?.kind === DecisionKind.Critical && !state.escalation) {
+    risk.handoff =
+      state.decisions[0].action === CriticalAction.Stop
+        ? "Developer declined the critical edit."
+        : "Developer: inspect the critical design review in the private report.";
+  }
   if (risk && !state.escalation && state.attempts.at(-1)?.feature && !acceptance) {
     risk.handoff = "Developer: inspect the independent feature assessment in the private report.";
   }

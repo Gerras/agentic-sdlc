@@ -131,3 +131,18 @@ unverified, but the native denial was `unresolved` and the report correctly
 said `budget_blocked`. The corrected regression verified the original send
 ID and identical fresh reopens with no additional requests. All five
 focused cases passed with frozen Bun 1.4.5 and Node 24.22.3.
+
+## Critical edit decision
+
+On `82bbcde`, a critical task ended unverified with zero POSTs and no
+pending decision. The CLI refused an attempted approval. The native root
+now sleeps on the private token. The owner checks the existing policy's
+edit request, the pinned base and requirements, original bytes and the
+exact checkpoint before signaling and again when consuming the signal.
+
+On Node 24.22.3 with frozen Bun 1.4.5, three focused cases passed. A bare
+token failed. Stop and replay made no requests. Approval released only
+read-only Architecture at two POSTs, then stopped before Plan. A separate
+Repair approval remained blocked at its submission ceiling. Independent
+probes refused a different run's token and preserved the second request
+until cancellation.

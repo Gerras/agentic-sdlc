@@ -2,6 +2,7 @@ import type { PhaseHandler } from "@earendil-works/pi-durable";
 import { RiskLevel } from "../src/controller/policy/contracts.js";
 import type { Acceptance } from "./acceptance.js";
 import { architectureApproved, requireArchitecture, reviewArchitecture } from "./architecture.js";
+import { parkCritical, requireCriticalApproval } from "./critical.js";
 import { planTask } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
@@ -20,14 +21,31 @@ export const planDelivery: PhaseHandler<
 > = async (task, runtime, context) => {
   const state = await readRun(runtime, runtime.conversationId, context);
   const { risk, pilot } = state.admission;
-  const { architectureInvocationId } = task.state.checkpoint;
-  if (risk.level === RiskLevel.High && !pilot && !architectureInvocationId && !state.architecture) {
+  const { architectureInvocationId, criticalKey } = task.state.checkpoint;
+  const critical = risk.level === RiskLevel.Critical && !pilot;
+  if (critical && !criticalKey && state.decisions.length === 0) {
+    const next = parkCritical(state);
+    await runtime.commit(async (tx) => {
+      await writeRun(tx, runtime.conversationId, state);
+      return next;
+    }, context);
+    return;
+  }
+  if (critical && criticalKey !== requireCriticalApproval(state)) {
+    throw new Error("Stale critical edit checkpoint");
+  }
+  if (
+    (critical || risk.level === RiskLevel.High) &&
+    !pilot &&
+    !architectureInvocationId &&
+    !state.architecture
+  ) {
     const reviewed = await pilotBudgetedRole(state, runtime, context, reviewArchitecture);
     if (reviewed.kind !== RoleCompletion.Completed) {
       return;
     }
     state.architecture = reviewed.value;
-    if (architectureApproved(state)) {
+    if (!critical && architectureApproved(state)) {
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return {
@@ -48,7 +66,10 @@ export const planDelivery: PhaseHandler<
   ) {
     state.status = RunStatus.Unverified;
     const approved = state.architecture ? architectureApproved(state) : undefined;
-    const reason = riskSummary(risk, approved)?.handoff;
+    const reason =
+      critical && approved
+        ? "Critical edit and Architecture approved. Delivery remains disabled pending independent feature acceptance."
+        : riskSummary(risk, approved)?.handoff;
     if (reason) {
       state.reason = reason;
     }

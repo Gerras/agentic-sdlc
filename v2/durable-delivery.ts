@@ -3,6 +3,7 @@ import type { Acceptance } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
 import { editCandidate, requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
+import { type CriticalRequest, resolveCritical } from "./critical.js";
 import { verifyChecks } from "./durable-check.js";
 import {
   DeliveryTaskKind,
@@ -35,7 +36,8 @@ import { RunStatus, readRun, readTransactionalRun, writeRun } from "./workflow-s
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
 export type DeliveryPhase =
-  | { phase: "plan"; architectureInvocationId?: string }
+  | { phase: "critical"; pending: CriticalRequest }
+  | { phase: "plan"; architectureInvocationId?: string; criticalKey?: string }
   | { phase: "implement" }
   | { phase: "review-a" }
   | { phase: "accept-a" }
@@ -50,6 +52,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   initial: () => ({ phase: "plan" }),
   phases: {
     plan: planDelivery,
+    critical: resolveCritical,
     implement: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
       if (!state.plan) {

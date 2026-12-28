@@ -2,11 +2,13 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
+import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
 import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
+  type CandidateDecision,
   DecisionKind,
   OperatorDecision,
   type RunState,
@@ -20,13 +22,16 @@ export async function deliverDecision(
   state: RunState,
   decision: string,
   initialBudget: Awaited<ReturnType<typeof readBudget>>,
+  checkpoint: unknown,
   context: Context,
 ) {
   const pending = state.pending;
   if (!pending) {
     throw new Error("Incompatible or stale operator decision");
   }
-  if (pending.kind === DecisionKind.Exhaustion) {
+  if (pending.kind === DecisionKind.Critical) {
+    requireCriticalDecision(state, pending, decision, checkpoint);
+  } else if (pending.kind === DecisionKind.Exhaustion) {
     requireExhaustion(state, pending, decision);
   } else {
     requireRepairDecision(state, pending, decision);
@@ -41,18 +46,16 @@ export async function deliverDecision(
   // A duplicate key does not prove the operator sent the same value. Resume the original signal.
   if (
     delivered !== "delivered" &&
-    (pending.kind === DecisionKind.Exhaustion || delivered !== "duplicate")
+    (pending.kind === DecisionKind.Critical ||
+      pending.kind === DecisionKind.Exhaustion ||
+      delivered !== "duplicate")
   ) {
     throw new Error(`Operator decision refused: ${delivered}`);
   }
 }
 
 /** Checks an already charged Repair against its original cause and current writer generation. */
-function requireRepairDecision(
-  state: RunState,
-  pending: NonNullable<RunState["pending"]>,
-  decision: string,
-) {
+function requireRepairDecision(state: RunState, pending: CandidateDecision, decision: string) {
   const execution = state.executions.at(-1);
   const matchedGeneration =
     pending.kind === DecisionKind.ApproveRepair

@@ -191,7 +191,14 @@ export async function ownRun(
       await wakePilotAuthentication(harness, state, decision, context);
     }
     if (decision !== undefined) {
-      const blocked = await deliverDecision(root, state, decision, initialBudget, context);
+      const blocked = await deliverDecision(
+        root,
+        state,
+        decision,
+        initialBudget,
+        originalTask.state.checkpoint,
+        context,
+      );
       if (blocked) {
         return blocked;
       }

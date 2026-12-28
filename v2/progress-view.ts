@@ -52,6 +52,10 @@ function action(state: {
     return "Restore subscription, then explicitly resume the original run.";
   }
   if (state.pending) {
+    if (state.pending.kind === DecisionKind.Critical) {
+      const { edit, base } = state.pending;
+      return `Critical edit of ${safeLabel(edit.scope.join(", "))} at ${safeLabel(base)}. Developer: inspect the private report and resume with --decision approve:<pending-token> or stop:<pending-token>.`;
+    }
     if (state.pending.kind === DecisionKind.Exhaustion) {
       if (!state.traversals || !state.budget) {
         return "Review rejected B. Developer: inspect the private report for the pending decision.";
@@ -216,7 +220,9 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     report: `${value.runId}/report.json`,
     patch: value.patchPath ? `${value.runId}/${safeLabel(basename(value.patchPath))}` : undefined,
     nextAction:
-      value.status === RunStatus.Waiting && value.pending?.kind === DecisionKind.Exhaustion
+      value.status === RunStatus.Waiting &&
+      (value.pending?.kind === DecisionKind.Exhaustion ||
+        value.pending?.kind === DecisionKind.Critical)
         ? action(value)
         : (value.risk?.handoff ??
           value.reviewHandoff?.reason ??

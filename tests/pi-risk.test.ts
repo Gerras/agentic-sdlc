@@ -104,35 +104,6 @@ for (const mode of [
   });
 }
 
-test("critical risk stops before dispatch even when the working tree removes the rule", async (t) => {
-  const level = "critical";
-  const run = await recoveryProject(t, "approve");
-  commitRisk(run.target, { paths: { "src/quantity.mjs": level }, tasks: { "1.1": "low" } });
-  const result = await run.startRun().done;
-  assert.equal(result.code, 1);
-  const report = reportOf(result.stdout);
-  assert.equal(report.status, "unverified");
-  assert.ok(report.risk);
-  assert.equal(report.risk.level, level);
-  assert.deepEqual(report.risk.stages, [
-    "architecture",
-    "plan",
-    "implement",
-    "verify",
-    "review",
-    "accept",
-  ]);
-  assert.match(report.reason ?? "", /architecture.*independent feature acceptance/u);
-  assert.match(report.reason ?? "", /explicit developer approval/u);
-  assert.equal(report.architecture, undefined);
-  assert.equal(report.plan, undefined);
-  assert.equal(report.acceptance, undefined);
-  assert.deepEqual(report.attempts, []);
-  assert.deepEqual(report.budget.reservations, []);
-  assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
-  assert.equal(run.provider.arrivals.length, 0);
-});
-
 test("task and default policy cannot lower each other and medium retains independent Review", async (t) => {
   const run = await recoveryProject(t, "approve");
   commitRisk(run.target, { defaultRisk: "medium", tasks: { "1.1": "low" } });
