@@ -157,7 +157,8 @@ test("critical approval cannot cross runs, release changed inputs or revive canc
   assert.match(result.stdout, /"status": "cancelled"/u);
   assert.match(result.stdout, /"responsible": "developer"/u);
   assert.match(result.stdout, /"nextAction": ".*unfinished work/u);
-  assert.match(result.stdout, /"remainingWork": "Developer review/u);
+  assert.match(result.stdout, /"remainingWork": "Plan, implementation, checks and review"/u);
+  assert.doesNotMatch(result.stdout, /arrange architecture review|--decision approve:/u);
   const bytes = readFileSync(path, "utf8");
   const cancelled = reportOf(bytes);
   assert.equal(cancelled.status, "cancelled");

@@ -175,9 +175,6 @@ function remainingWork(value: ReturnType<typeof report>) {
   if (check) {
     return `Check ${safeLabel(check.check.name)} needs a fresh result`;
   }
-  if (value.status === RunStatus.Cancelled || value.status === RunStatus.Cancelling) {
-    return "Developer review of unfinished work";
-  }
   if (value.pending?.kind === DecisionKind.Critical) {
     return "Critical edit decision after resume";
   }

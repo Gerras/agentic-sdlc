@@ -57,3 +57,11 @@ request and leaves unfinished work for developer review. The interactive
 summary and private report matched their respective replays byte for byte.
 Declining the edit retained the explicit refusal. The critical cases
 made zero model requests.
+
+The first draft (`20a2f7b`) replaced the specific remaining steps with
+generic review guidance. Linux CI passed 230 of 231 cases. The terminal
+key cancellation test expected the unfinished Plan, and the Windows run
+also failed that assertion. The correction preserves the existing list
+of unfinished steps and keeps developer review in the next action.
+All four focused CLI cases passed on the corrected code, including the
+original terminal key cancellation test with its assertion unchanged.
