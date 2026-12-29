@@ -15,7 +15,11 @@ import { parseReview } from "../../v2/review.js";
 import { type RunState, readTransactionalRun, writeRun } from "../../v2/workflow-state.js";
 
 /** Delivers intentionally incompatible evidence in the actual native document after the CLI owner stops. */
-export async function alterEvidence(directory: string, alter: (state: RunState) => void) {
+export async function alterEvidence(
+  directory: string,
+  alter: (state: RunState) => void,
+  expectedStatus: RunState["status"] = "running",
+) {
   const storage = await openRunStorage(join(directory, "workflow.sqlite"));
   const harness = await Harness.open(
     storage,
@@ -26,7 +30,7 @@ export async function alterEvidence(directory: string, alter: (state: RunState) 
     const root = await harness.root(ctx);
     await root.commit(async (tx) => {
       const state = await readTransactionalRun(tx, root.id);
-      assert.equal(state.status, "running");
+      assert.equal(state.status, expectedStatus);
       alter(state);
       await writeRun(tx, root.id, state);
     }, ctx);

@@ -40,6 +40,9 @@ export function planProgress(state: RunState) {
   if (decision?.action === PlanAction.Stop) {
     return "Plan declined by developer";
   }
+  if (state.plan.accepted.revision) {
+    return "Split proposal ready for inspection. Stop only.";
+  }
   if (decision?.action === PlanAction.Revise) {
     return "Plan revision requested";
   }

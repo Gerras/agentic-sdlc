@@ -2,6 +2,7 @@ import { Input, ProcessTerminal, SelectList, Text, TuiMainScreen } from "@earend
 import { operatorInput } from "./cli-controls.js";
 import { runPrompt } from "./cli-prompt.js";
 import type { OperatorInput } from "./operator-response.js";
+import type { PlanRevision } from "./plan-revision.js";
 import { safeLabel } from "./progress-activity.js";
 import { attemptProgress } from "./progress-view.js";
 import { inspectLocalRun } from "./start.js";
@@ -15,6 +16,22 @@ function detail(value: string) {
 
 /** The trusted inspection snapshot stays local to this prompt. */
 type LocalReport = Awaited<ReturnType<typeof inspectLocalRun>>;
+
+/** Separates the prerequisite and child evidence without presenting a runnable split. */
+function splitDetails({ prerequisite, child }: PlanRevision, steps: readonly string[]) {
+  return [
+    "Split proposal for inspection only. Stop is the only available decision.",
+    `Prerequisite: ${detail(prerequisite.id)}`,
+    ...prerequisite.checks.map((check) => `Check: ${detail(check)}`),
+    ...prerequisite.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
+    ...steps.map((step, index) => `${index + 1}. ${detail(step)}`),
+    `Child: ${detail(child.id)} | Source: ${detail(child.sourceTaskId)}`,
+    ...child.dependsOn.map((id) => `Depends on: ${detail(id)}`),
+    ...child.checks.map((check) => `Check: ${detail(check)}`),
+    ...child.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
+    ...child.steps.map((step, index) => `${index + 1}. ${detail(step)}`),
+  ];
+}
 
 /** Shows the original Plan and any earlier revision without exposing its signal token. */
 function planDetails(report: LocalReport) {
@@ -36,9 +53,13 @@ function planDetails(report: LocalReport) {
         ]
       : []),
     ...accepted.writeScope.map((path) => `Write scope: ${detail(path)}`),
-    ...accepted.checks.map((check) => `Check: ${detail(check)}`),
-    ...accepted.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
-    ...accepted.steps.map((step, index) => `${index + 1}. ${detail(step)}`),
+    ...(accepted.revision
+      ? splitDetails(accepted.revision, accepted.steps)
+      : [
+          ...accepted.checks.map((check) => `Check: ${detail(check)}`),
+          ...accepted.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
+          ...accepted.steps.map((step, index) => `${index + 1}. ${detail(step)}`),
+        ]),
     "Inspect the private report for the full Plan if details are hidden or off screen.",
   ];
 }

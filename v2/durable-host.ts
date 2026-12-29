@@ -4,6 +4,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { ControlAction, controlAction } from "./control.js";
+import { requirePlanReceipt } from "./delivery.js";
 import { TaskStatus } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { RepairTask } from "./durable-repair.js";
@@ -32,7 +33,7 @@ import { pausedReport, stopOwner } from "./run-control.js";
 import { deliveryTask, observeRun, runObserverKey } from "./run-observer.js";
 import { restrictSubscriptionNetwork } from "./subscription-network.js";
 import { requireTraversalLimits } from "./traversals.js";
-import { RunStatus, readRun } from "./workflow-state.js";
+import { DecisionKind, RunStatus, readRun } from "./workflow-state.js";
 
 export const databaseFile = "workflow.sqlite";
 
@@ -130,6 +131,9 @@ export async function ownRun(
         await observeRun(harness, root.id, context);
       }
       return result;
+    }
+    if (inspectOnly && state.pending?.kind === DecisionKind.Plan) {
+      requirePlanReceipt(state);
     }
     const observing =
       inspectOnly ||

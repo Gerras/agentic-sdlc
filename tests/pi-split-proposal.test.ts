@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { artifactDigest } from "../v2/bindings.js";
+import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
-import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
 test("a local split binds both tasks to the reviewed source and stays inspection-only", async (t) => {
   const run = await recoveryProject(t, "split-proposal");
@@ -34,5 +37,80 @@ test("a local split binds both tasks to the reviewed source and stays inspection
   assert.equal(stopped.status, "unverified");
   assert.deepEqual(stopped.plan, report.plan);
   assert.deepEqual(stopped.implementations, []);
+  assert.equal(run.provider.arrivals.length, 4);
+});
+
+test("the terminal checks the parent before showing a split or accepting Stop", async (t) => {
+  const run = await recoveryProject(t, "split-proposal", undefined, {
+    preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
+    env: { PI_TEST_STDIN_TTY: "1", PI_TEST_STDOUT_TTY: "1" },
+  });
+  const start = run.launch([
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--await-plan-approval",
+  ]);
+  const { runId } = await event(start.admitted);
+  await start.done;
+  const dir = join(run.target.state, runId);
+  const path = join(dir, "report.json");
+  const first = reportOf(readFileSync(path, "utf8"));
+  assert.ok(first.pending?.kind === "approve-plan" && first.plan);
+  const revised = await run.resume(runId, `revise:${first.pending.token}`).done;
+  assert.match(revised.stdout, /Inspect split only/u);
+  const bytes = readFileSync(path, "utf8");
+  const { pending } = reportOf(bytes);
+  assert.ok(pending?.kind === "approve-plan");
+  const args = ["--resume", runId, "--review-plan"];
+  const prompt = run.launch(args);
+  await event(prompt.picker);
+  prompt.input("\x1b");
+  const { stdout } = await prompt.done;
+  assert.match(stdout, /Prerequisite: 1.1/u);
+  assert.match(stdout, /Child: 1.2 \| Source: 1.1/u);
+  assert.match(stdout, /Depends on: 1.1/u);
+  assert.match(stdout, /Check: quantity/u);
+  assert.match(stdout, /Check: blank/u);
+  assert.match(stdout, /Render a missing quantity as a blank cell/u);
+  assert.match(stdout, /Stop is the only available decision/u);
+  assert.ok(!stdout.includes(pending.token));
+
+  for (const field of ["steps", "producer"] as const) {
+    await alterEvidence(
+      dir,
+      (state) => {
+        const previous = state.replan?.previousPlan;
+        assert.ok(previous);
+        if (field === "steps") {
+          previous.accepted.steps = ["Changed after review."];
+        } else {
+          previous.receipt.invocationId = "changed";
+        }
+      },
+      "waiting",
+    );
+    const refused = await run.launch(args).done;
+    assert.equal(refused.code, 1);
+    assert.doesNotMatch(refused.stdout, /Up\/down to select/u);
+    assert.equal((await run.resume(runId, `stop:${pending.token}`).done).code, 1);
+    assert.equal(readFileSync(path, "utf8"), bytes);
+    await alterEvidence(
+      dir,
+      (state) => {
+        assert.ok(state.replan && first.plan);
+        state.replan.previousPlan = first.plan;
+      },
+      "waiting",
+    );
+  }
+  const confirm = run.launch(args);
+  await event(confirm.picker);
+  confirm.input("\r\r");
+  await confirm.done;
+  const final = reportOf(readFileSync(path, "utf8"));
+  assert.equal(final.status, "unverified");
+  assert.equal(final.decisions.at(-1)?.action, "stop");
   assert.equal(run.provider.arrivals.length, 4);
 });

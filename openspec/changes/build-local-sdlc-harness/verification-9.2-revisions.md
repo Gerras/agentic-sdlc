@@ -17,3 +17,7 @@ All five Plan revision cases passed with the controlled endpoint. An unbound gra
 The original Plan and revision decision bind the proposed split to one admitted source. The prerequisite retains the stored-zero scenario and its quantity check. Its dependent child carries the missing-value scenario and blank check. Intake validates the graph, and the controller requires exact coverage, a fresh task ID, the original write scope and no increase in authority.
 
 The ten split, revision and replan cases passed. At four submissions the ordinary CLI retained both Plans and the exact scope, parent, decision and dependency. The only offered choice was Stop. An attempted approval was refused, reopening preserved the request and Stop closed it without a writer. Dispatch of an approved split and prerequisite recovery remain open.
+
+## Parent receipt and terminal inspection
+
+The original receipt now passes the same producer, mapping and digest checks as the current Plan before the local prompt opens or a response is applied. Changing just the retained parent steps or just its receipt invocation previously passed validation. Both changes now block the prompt and Stop, preserving the waiting report. After restoring the original receipt the terminal recorded Stop with no additional submissions. Both controlled split tests passed.
