@@ -18,7 +18,8 @@ export type StartIdentity = {
   fingerprint: string;
   /** Present only for local starts that explicitly selected the Review exhaustion gate. */
   exhaustionTraversalLimit?: number;
-  awaitPlanApproval?: true;
+  /** Present only for a start with a Plan decision and its pinned run limit. */
+  planTraversalLimit?: number;
   project: string;
   specRoot: string;
   change: string;

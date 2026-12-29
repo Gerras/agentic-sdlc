@@ -138,7 +138,7 @@ test("local Plan approval releases exactly the reviewed Plan to Implement", asyn
   assert.equal(pending.requirementsDigest, parked.requirementsDigest);
   assert.equal(pending.base, run.target.base);
   assert.deepEqual(pending.scope, ["src/quantity.mjs"]);
-  assert.deepEqual(pending.choices, ["approve", "stop"]);
+  assert.deepEqual(pending.choices, ["approve", "stop", "revise"]);
   assert.deepEqual(parked.implementations, []);
   assert.equal((await run.resume(runId).done).stdout, waiting.stdout);
   assert.match((await run.launch(args).done).stderr, /Conflicting start request key/u);

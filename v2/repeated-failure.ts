@@ -129,7 +129,7 @@ function reviewStopReason(state: RunState) {
   if (state.replan?.proposal) {
     return replanProposedReason;
   }
-  if (state.replan) {
+  if (state.replan && !state.replan.previousPlan) {
     return replanInterruptedReason;
   }
   if (state.decisions.at(-1)?.action === ExhaustionAction.Replan) {

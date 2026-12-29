@@ -6,13 +6,13 @@ const replanRunLimit = defaultLimits.run + exhaustionLimits.replan;
 
 /** Pins the local run-wide choice and the finite Repair and replan loop allowances. */
 export function resolveTraversalLimits(
-  awaitExhaustionDecision: boolean,
+  allowReplan: boolean,
   maximumTraversals: number = defaultLimits.run,
 ): Admission["traversalLimits"] {
   if (maximumTraversals === defaultLimits.run) {
-    return awaitExhaustionDecision ? exhaustionLimits : defaultLimits;
+    return allowReplan ? exhaustionLimits : defaultLimits;
   }
-  if (awaitExhaustionDecision && maximumTraversals === replanRunLimit) {
+  if (allowReplan && maximumTraversals === replanRunLimit) {
     return { ...exhaustionLimits, run: replanRunLimit };
   }
   throw new Error("Invalid admitted traversal limits");
@@ -21,12 +21,15 @@ export function resolveTraversalLimits(
 /** Refuses an unsupported or missing policy before the owner dispatches any work. */
 export function requireTraversalLimits(admission: Admission) {
   const limits = admission.traversalLimits;
-  const expected = resolveTraversalLimits(admission.awaitExhaustionDecision, limits?.run);
+  const expected = resolveTraversalLimits(
+    Boolean(admission.awaitExhaustionDecision || admission.awaitPlanApproval),
+    limits?.run,
+  );
   if (
     limits?.repair !== expected.repair ||
     limits.run !== expected.run ||
     limits.replan !== expected.replan ||
-    (admission.pilot && admission.awaitExhaustionDecision)
+    (admission.pilot && (admission.awaitExhaustionDecision || admission.awaitPlanApproval))
   ) {
     throw new Error("Invalid admitted traversal limits");
   }

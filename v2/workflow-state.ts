@@ -22,6 +22,7 @@ import type { PendingAuthentication } from "./pilot-auth.js";
 import type { PlanAction, PlanRequest } from "./plan-decision.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import type { RepeatedFailure } from "./repeated-failure.js";
+import type { Replan } from "./replan.js";
 import type { RiskEscalation } from "./risk.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
@@ -110,7 +111,7 @@ export type RunState = {
   status: (typeof RunStatus)[keyof typeof RunStatus];
   architecture?: Awaited<ReturnType<typeof reviewArchitecture>>;
   plan?: Awaited<ReturnType<typeof planTask>>;
-  replan?: { invocationId: string; proposal?: Awaited<ReturnType<typeof planTask>> };
+  replan?: Replan;
   attempts: Attempt[];
   activeCheck?: CheckLaunch;
   cancelledCheck?: CheckLaunch;

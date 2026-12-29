@@ -13,7 +13,7 @@ import {
 } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
-import { requirePlanApproval } from "./plan-decision.js";
+import { PlanAction, requirePlanChoice } from "./plan-decision.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -58,9 +58,11 @@ export async function planTask(
   const guidance = inputs.pilot
     ? " Read v2/cli.ts once. Copy the binding object and all mapped arrays verbatim. Return raw JSON only, without Markdown fences."
     : "";
-  const revision = replan
-    ? " Propose revised steps to address the bound Review finding. The original task, checks and scope remain fixed."
-    : "";
+  let revision = "";
+  if (replan) {
+    revision =
+      " Propose revised steps using the supplied evidence. The original task, checks and scope remain fixed.";
+  }
   const receipt = await invokeRole(
     inputs,
     inputs.root,
@@ -111,7 +113,7 @@ export function requirePlanReceipt(state: RunState) {
 export function requireCurrentPlan(state: RunState) {
   const plan = requirePlanReceipt(state);
   if (state.admission.awaitPlanApproval) {
-    requirePlanApproval(state, plan);
+    requirePlanChoice(state, plan, PlanAction.Approve);
   }
   return plan;
 }

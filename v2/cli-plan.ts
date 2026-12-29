@@ -28,11 +28,19 @@ export async function reviewPlan(stateDir: string, runId: string) {
     throw new Error("No pending Plan to review. Inspect the local report");
   }
   const { accepted } = plan;
+  const previous = report.replan?.previousPlan?.accepted;
   const details = [
     `Plan for ${safeLabel(report.change)} | Task ${safeLabel(report.task)}`,
     `Run ${runId} | Base ${safeLabel(report.base)}`,
     `Plan ${safeLabel(accepted.digest)} | Invocation ${safeLabel(accepted.binding.invocationId)}`,
     `Requirements ${safeLabel(report.requirementsDigest)}`,
+    ...(previous
+      ? [
+          `Previous Plan ${safeLabel(previous.digest)}`,
+          ...previous.steps.map((step, index) => `Previous step ${index + 1}. ${detail(step)}`),
+          "Revised Plan",
+        ]
+      : []),
     ...accepted.writeScope.map((path) => `Write scope: ${detail(path)}`),
     ...accepted.checks.map((check) => `Check: ${detail(check)}`),
     ...accepted.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),

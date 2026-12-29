@@ -65,6 +65,7 @@ function requestFor(state: RunState, token: string): ExhaustionRequest {
 export function parkExhaustion(state: RunState, reason: string | undefined) {
   if (
     !state.admission.awaitExhaustionDecision ||
+    state.replan ||
     !reason ||
     state.attempts[1]?.review?.result?.decision !== ReviewDecision.ChangesRequested
   ) {

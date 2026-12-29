@@ -180,6 +180,14 @@ function remainingWork(value: ReturnType<typeof report>) {
   if (value.pending?.kind === DecisionKind.Plan) {
     return "Plan decision before Implement";
   }
+  if (
+    value.status === RunStatus.Unverified &&
+    value.traversals.run.remaining === 0 &&
+    value.attempts.length === 1 &&
+    value.repairTask === undefined
+  ) {
+    return "Run traversal limit reached. Developer review before further work.";
+  }
   if (value.pending?.kind === DecisionKind.Critical) {
     return "Critical edit decision after resume";
   }
