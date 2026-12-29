@@ -28,3 +28,14 @@ export const stoppedOutcome = {
 export const DeliveryDocumentKind = "sdlc.delivery";
 export const DeliveryTaskKind = "sdlc.delivery";
 export const RepairTaskKind = "sdlc.repair";
+
+export const DecisionKind = {
+  Plan: "approve-plan",
+  Critical: "critical-edit",
+  ApproveRepair: "approve-repair",
+  RetryRepair: "retry-repair",
+  Exhaustion: "review-exhausted",
+} as const;
+
+export const ExhaustionAction = { Stop: "stop", Replan: "replan" } as const;
+export const decisionVersion = 1;

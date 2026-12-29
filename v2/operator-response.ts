@@ -1,9 +1,9 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { artifactDigest } from "./bindings.js";
-import { type ExhaustionRequest, requireExhaustion } from "./exhaustion.js";
+import type { ExhaustionRequest } from "./exhaustion.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
-import { type PlanRequest, requirePlanDecision } from "./plan-decision.js";
+import type { PlanRequest } from "./plan-choice.js";
 import {
   DecisionKind,
   OperatorDecision,
@@ -74,17 +74,14 @@ export async function deliverScopedDecision(
   root: Conversation,
   pending: ScopedRequest,
   input: OperatorInput,
-  checkpoint: unknown,
+  validate: (state: RunState, token: string, remaining: number) => ScopedRequest["choices"][number],
   context: Context,
 ) {
   const { token, feedback } = response(input);
   await root.commit(async (tx) => {
     const state = await readTransactionalRun(tx, root.id);
     const { remaining } = budgetSummary(await tx.doc(Budget, root.id));
-    const action =
-      pending.kind === DecisionKind.Plan
-        ? requirePlanDecision(state, pending, token, checkpoint, remaining)
-        : requireExhaustion(state, pending, token, checkpoint, remaining);
+    const action = validate(state, token, remaining);
     if (replayScopedDecision(state, input)) {
       return;
     }

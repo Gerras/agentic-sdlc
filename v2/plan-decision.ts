@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
-import { type AcceptedPlan, artifactDigest } from "./bindings.js";
+import { artifactDigest } from "./bindings.js";
 import { requireWorkspaceDigest } from "./candidate.js";
 import { requirePlanReceipt } from "./delivery.js";
 import { SignalKind, TaskStatus } from "./durable-contract.js";
@@ -9,10 +9,9 @@ import type { DeliveryPhase } from "./durable-delivery.js";
 import { finished } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { recordedResponse } from "./operator-response.js";
+import { PlanAction, type PlanRequest, planRequest } from "./plan-choice.js";
 import { traversalBudget } from "./traversals.js";
 import {
-  DecisionKind,
-  decisionVersion,
   OperatorDecision,
   type RunState,
   RunStatus,
@@ -20,48 +19,9 @@ import {
   writeRun,
 } from "./workflow-state.js";
 
-export const PlanAction = { Approve: "approve", Stop: "stop", Revise: "revise" } as const;
-/** The developer can release the Plan, stop or request one bounded revision. */
-export type PlanAction = (typeof PlanAction)[keyof typeof PlanAction];
-
-/** Binds the private signal to the exact Plan producer and admitted edit. */
-function requestFor(state: RunState, plan: AcceptedPlan, token: string, canApprove: boolean) {
-  const { admission, workflowTask } = state;
-  if (!admission.awaitPlanApproval || admission.pilot || !workflowTask || !token) {
-    throw new Error("Invalid Plan approval request");
-  }
-  const choices: PlanAction[] = canApprove
-    ? [PlanAction.Approve, PlanAction.Stop]
-    : [PlanAction.Stop];
-  if (
-    canApprove &&
-    state.replan?.invocationId !== plan.binding.invocationId &&
-    admission.traversalLimits.replan
-  ) {
-    choices.push(PlanAction.Revise);
-  }
-  return {
-    version: decisionVersion,
-    kind: DecisionKind.Plan,
-    token,
-    taskId: workflowTask,
-    runId: admission.runId,
-    base: admission.base,
-    task: admission.task.id,
-    scope: plan.writeScope,
-    requirementsDigest: admission.requirementsDigest,
-    invocationId: plan.binding.invocationId,
-    planDigest: plan.digest,
-    choices,
-  } as const;
-}
-
-/** The native sleeping checkpoint and the private Run share this request. */
-export type PlanRequest = ReturnType<typeof requestFor>;
-
 /** Parks the validated Plan before any Implement generation is reserved. */
 export function parkPlan(state: RunState, remaining: number) {
-  const pending = requestFor(state, requirePlanReceipt(state), randomUUID(), remaining > 0);
+  const pending = planRequest(state, requirePlanReceipt(state), randomUUID(), remaining > 0);
   state.status = RunStatus.Waiting;
   state.pending = pending;
   return {
@@ -87,7 +47,7 @@ export function requirePlanDecision(
     state.attempts.length > 0 ||
     artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
     artifactDigest(checkpoint) !== artifactDigest({ phase: "plan-decision", pending }) ||
-    artifactDigest(requestFor(state, requirePlanReceipt(state), pending.token, remaining > 0)) !==
+    artifactDigest(planRequest(state, requirePlanReceipt(state), pending.token, remaining > 0)) !==
       artifactDigest(pending)
   ) {
     throw new Error("Incompatible or stale Plan decision");
@@ -98,27 +58,6 @@ export function requirePlanDecision(
     "Plan approval inputs changed",
   );
   return action;
-}
-
-/** Binds the decision to its exact Plan, even after a later revision. */
-export function requirePlanChoice(state: RunState, plan: AcceptedPlan, action: PlanAction) {
-  const approval = state.decisions.find(
-    (item) => item.kind === DecisionKind.Plan && item.invocationId === plan.binding.invocationId,
-  );
-  const { feedback: _feedback, ...scope } = approval ?? {};
-  if (
-    !approval ||
-    approval.kind !== DecisionKind.Plan ||
-    approval.action !== action ||
-    artifactDigest(scope) !==
-      artifactDigest({
-        ...requestFor(state, plan, approval.token, true),
-        action,
-      })
-  ) {
-    throw new Error("Missing current Plan approval");
-  }
-  return approval;
 }
 
 /** Commits the decision and its sole successor together under the existing run owner. */

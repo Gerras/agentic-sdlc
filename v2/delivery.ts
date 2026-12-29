@@ -13,7 +13,7 @@ import {
 } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
-import { PlanAction, requirePlanChoice } from "./plan-decision.js";
+import { PlanAction, requirePlanChoice } from "./plan-choice.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 

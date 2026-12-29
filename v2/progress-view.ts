@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import type { report } from "./durable-report.js";
-import { PlanAction } from "./plan-decision.js";
+import { PlanAction } from "./plan-choice.js";
 import { planProgress, safeLabel } from "./progress-activity.js";
 import { RepairCauseKind } from "./repair-cause.js";
 import { repeatReason } from "./repeated-failure.js";
