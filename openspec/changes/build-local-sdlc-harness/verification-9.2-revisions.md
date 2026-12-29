@@ -11,3 +11,9 @@ On Node 24.22.3, traversing the emitted relative imports from `operator-response
 The previous Plan parser returned the plain Plan digest when a model appended a task array. This included a cyclic child, a wider scope and an unknown check. The ordinary CLI accepted the cyclic fixture and ran a writer. The parser now requires the declared result fields before accepting a steps-only Plan.
 
 All five Plan revision cases passed with the controlled endpoint. An unbound graph stopped before a writer at two submissions on initial Plan and four on revision. Both reports survived reopening byte for byte without new submissions. Existing steps-only revision, recovery and traversal limits remained covered.
+
+## Local split proposal
+
+The original Plan and revision decision bind the proposed split to one admitted source. The prerequisite retains the stored-zero scenario and its quantity check. Its dependent child carries the missing-value scenario and blank check. Intake validates the graph, and the controller requires exact coverage, a fresh task ID, the original write scope and no increase in authority.
+
+The ten split, revision and replan cases passed. At four submissions the ordinary CLI retained both Plans and the exact scope, parent, decision and dependency. The only offered choice was Stop. An attempted approval was refused, reopening preserved the request and Stop closed it without a writer. Dispatch of an approved split and prerequisite recovery remain open.

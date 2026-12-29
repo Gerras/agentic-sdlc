@@ -45,6 +45,7 @@ export function fixture(
       "stale-review",
       "repair-reject",
       "new-finding",
+      "split-proposal",
       "missing-check",
     ].includes(mode)
   ) {

@@ -2,7 +2,7 @@ import type { PhaseHandler } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
 import { requireArchitecture } from "./architecture.js";
 import { artifactDigest } from "./bindings.js";
-import { planTask, requirePlanReceipt } from "./delivery.js";
+import { planTask, requirePlanReceipt, revisionAuthority } from "./delivery.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { requireExhaustionEvidence } from "./exhaustion.js";
@@ -103,6 +103,7 @@ export const proposeReplan: PhaseHandler<
       : undefined;
   const decisionDigest = signal?.kind === SignalKind.Value ? signal.value.token : undefined;
   const { root, original, evidence } = requireReplan(state, invocationId, decisionDigest);
+  const authority = revisionAuthority(state);
   const budget = await readBudget(runtime, runtime.conversationId, context);
   const started = budget.reservations.some(
     (item) => item.invocationId === invocationId && item.status !== ReservationStatus.Released,
@@ -112,7 +113,7 @@ export const proposeReplan: PhaseHandler<
     : await pilotBudgetedRole(state, runtime, context, (inputs) =>
         planTask(
           { ...inputs, root, original },
-          { invocationId, evidence },
+          { invocationId, evidence, ...(authority ? { authority } : {}) },
           requireArchitecture(state),
         ),
       );
@@ -122,7 +123,10 @@ export const proposeReplan: PhaseHandler<
   await runtime.commit(async (tx) => {
     const current = await readTransactionalRun(tx, runtime.conversationId);
     const verified = requireReplan(current, invocationId, decisionDigest);
-    if (artifactDigest(verified.evidence) !== artifactDigest(evidence)) {
+    if (
+      artifactDigest(verified.evidence) !== artifactDigest(evidence) ||
+      artifactDigest(revisionAuthority(current) ?? null) !== artifactDigest(authority ?? null)
+    ) {
       throw new Error("Replan inputs changed");
     }
     if (!current.replan) {

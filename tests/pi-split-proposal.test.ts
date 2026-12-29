@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { artifactDigest } from "../v2/bindings.js";
+import { change } from "./fixtures/pi-project.js";
+import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+
+test("a local split binds both tasks to the reviewed source and stays inspection-only", async (t) => {
+  const run = await recoveryProject(t, "split-proposal");
+  const args = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
+  const first = reportOf((await run.launch(args).done).stdout);
+  const { runId, pending } = first;
+  assert.ok(pending?.kind === "approve-plan" && first.plan);
+  const revised = await run.resume(runId, `revise:${pending.token}`).done;
+  assert.ok(revised.stdout, revised.stderr);
+  const report = reportOf(revised.stdout);
+  const split = report.plan?.accepted.revision;
+  assert.ok(split && report.pending?.kind === "approve-plan");
+  assert.deepEqual(report.replan?.previousPlan, first.plan);
+  assert.equal(split.parentInvocationId, first.plan.receipt.invocationId);
+  assert.equal(split.parentPlanDigest, first.plan.accepted.digest);
+  assert.equal(split.decisionDigest, artifactDigest(report.decisions[0]));
+  assert.deepEqual(split.prerequisite.checks, ["quantity"]);
+  assert.deepEqual(split.child.checks, ["blank"]);
+  assert.equal(split.child.sourceTaskId, pending.task);
+  assert.deepEqual(split.child.dependsOn, [pending.task]);
+  assert.deepEqual(split.child.writeScope, pending.scope);
+  assert.equal(report.pending.planDigest, report.plan?.accepted.digest);
+  assert.deepEqual(report.pending.choices, ["stop"]);
+  assert.equal(report.traversals.run.used, 1);
+  const refused = await run.resume(runId, `approve:${report.pending.token}`).done;
+  assert.match(refused.stderr, /Incompatible or stale Plan decision/u);
+  assert.equal((await run.resume(runId).done).stdout, revised.stdout);
+  const stopped = reportOf((await run.resume(runId, `stop:${report.pending.token}`).done).stdout);
+  assert.equal(stopped.status, "unverified");
+  assert.deepEqual(stopped.plan, report.plan);
+  assert.deepEqual(stopped.implementations, []);
+  assert.equal(run.provider.arrivals.length, 4);
+});

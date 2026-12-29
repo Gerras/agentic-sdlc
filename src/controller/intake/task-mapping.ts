@@ -11,7 +11,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readMappingField(field: MappingField, value: unknown, taskId: string): string[] {
+/** Validates task references before either a committed mapping or a proposal can use them. */
+export function readMappingField(field: MappingField, value: unknown, taskId: string): string[] {
   if (!Array.isArray(value)) {
     throw new Error(`Task ${taskId} ${field} must be an array of strings.`);
   }

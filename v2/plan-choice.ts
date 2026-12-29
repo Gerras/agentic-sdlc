@@ -17,11 +17,12 @@ export function planRequest(
   if (!admission.awaitPlanApproval || admission.pilot || !workflowTask || !token) {
     throw new Error("Invalid Plan approval request");
   }
-  const choices: PlanAction[] = canApprove
+  const runnable = canApprove && !plan.revision;
+  const choices: PlanAction[] = runnable
     ? [PlanAction.Approve, PlanAction.Stop]
     : [PlanAction.Stop];
   if (
-    canApprove &&
+    runnable &&
     state.replan?.invocationId !== plan.binding.invocationId &&
     admission.traversalLimits.replan
   ) {
@@ -55,6 +56,7 @@ export function requirePlanChoice(state: RunState, plan: AcceptedPlan, action: P
   if (
     !approval ||
     approval.kind !== DecisionKind.Plan ||
+    !approval.choices.includes(action) ||
     approval.action !== action ||
     artifactDigest(scope) !==
       artifactDigest({

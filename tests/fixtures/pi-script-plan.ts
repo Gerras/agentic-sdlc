@@ -48,6 +48,28 @@ export function planReply({ mode, request, binding, followup, toolResult }: Scri
       "Trace the stored zero case on B and verify the missing-value behavior independently.",
     ];
   }
+  if (mode === "split-proposal" && request.replan) {
+    const parent = object(object(request.replan).previousPlan);
+    assert.ok(Array.isArray(task.scenarios) && Array.isArray(task.checks));
+    const revision = {
+      parentInvocationId: object(parent.binding).invocationId,
+      parentPlanDigest: parent.digest,
+      prerequisite: { scenarios: [task.scenarios[0]], checks: [task.checks[0]] },
+      child: {
+        id: "1.2",
+        sourceTaskId: task.id,
+        dependsOn: [task.id],
+        scenarios: [task.scenarios[1]],
+        checks: [task.checks[1]],
+        writeScope: task.writeScope,
+        steps: ["Render a missing quantity as a blank cell."],
+      },
+    };
+    return {
+      delta: { content: JSON.stringify({ ...result, steps: ["Preserve stored zero."], revision }) },
+      finish: "stop",
+    };
+  }
   return {
     delta: {
       content: JSON.stringify(mode === "missing-plan" ? { ...result, binding: undefined } : result),
