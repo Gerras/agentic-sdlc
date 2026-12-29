@@ -90,7 +90,9 @@ function requireMapping(value: unknown, expected: readonly string[], name: strin
   }
 }
 
-/** Accepts one Plan result only after its producer, requirements and complete task mapping match. */
+const planFields = new Set(["binding", "scenarios", "writeScope", "checks", "steps"]);
+
+/** Refuses unbound graph proposals before a steps-only Plan can authorize a writer. */
 export function acceptPlan(
   response: string | undefined,
   binding: PlanBinding,
@@ -98,6 +100,9 @@ export function acceptPlan(
 ): AcceptedPlan {
   const result = roleObject(response, "Plan");
   requireBinding(result.binding, binding, "Plan");
+  if (Object.keys(result).some((key) => !planFields.has(key))) {
+    throw new Error("Unexpected Plan fields outside the approved task mapping");
+  }
   requireMapping(result.scenarios, task.scenarios, "scenarios");
   requireMapping(result.writeScope, task.writeScope, "writeScope");
   requireMapping(result.checks, task.checks, "checks");
