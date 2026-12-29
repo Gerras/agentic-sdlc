@@ -6,7 +6,7 @@ import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
 import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
-import { deliverPlanDecision, type OperatorInput } from "./plan-decision.js";
+import { deliverScopedDecision, type OperatorInput } from "./operator-response.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
   type CandidateDecision,
@@ -31,7 +31,7 @@ export async function deliverDecision(
     throw new Error("Incompatible or stale operator decision");
   }
   if (pending.kind === DecisionKind.Plan) {
-    return deliverPlanDecision(root, pending, decision, checkpoint, context);
+    return deliverScopedDecision(root, pending, decision, checkpoint, context);
   }
   if (typeof decision !== "string") {
     throw new Error("Feedback requires a pending Plan");
