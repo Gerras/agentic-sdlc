@@ -22,17 +22,31 @@ export interface NamedCheck {
   phase: CheckPhase;
 }
 
-/** Reads the selected committed profile once for both named checks and risk classification. */
-export function readTaskProfile(specRoot: string, task: ReadyIntakeTask) {
+/** Resolves the selected checks and protects every mapped check in the committed change. */
+export function readTaskProfile(
+  specRoot: string,
+  task: ReadyIntakeTask,
+  tasks: readonly ReadyIntakeTask[],
+) {
   const data: unknown = JSON.parse(readFileSync(join(specRoot, "harness.json"), "utf8"));
   if (!data || typeof data !== "object" || !("checkProfiles" in data)) {
     throw new Error("harness.json must declare checkProfiles");
   }
   const policy = readRiskPolicy("riskPolicy" in data ? data.riskPolicy : undefined);
   const profiles = data.checkProfiles;
+  const names = new Set(tasks.flatMap((item) => item.checks));
+  const mapped = new Map([...names].map((name) => [name, namedCheck(profiles, name)]));
+  const checks = task.checks.map((name) => {
+    const check = mapped.get(name);
+    if (!check) {
+      throw new Error("Selected check is outside the mapped change");
+    }
+    return check;
+  });
   return {
     risk: taskRisk(policy, task),
-    checks: task.checks.map((name) => namedCheck(profiles, name)),
+    checks,
+    protectedChecks: [...new Set([...mapped.values()].map((check) => check.file))],
   };
 }
 
