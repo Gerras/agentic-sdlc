@@ -22,6 +22,7 @@ async function main() {
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
       feedback: { type: "string" },
+      "review-plan": { type: "boolean" },
       "await-repair-approval": { type: "boolean" },
       "await-plan-approval": { type: "boolean" },
       "await-exhaustion-decision": { type: "boolean" },
@@ -45,6 +46,7 @@ async function main() {
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
+    console.log("Review a pending Plan: --resume <run UUID> --state-dir <dir> --review-plan");
     console.log(
       "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token> or stop:<pending-token>.",
     );
@@ -166,7 +168,14 @@ async function main() {
       const { resume } = await import("./start.js");
       const { deliveryCommand } = await import("./cli-report.js");
       const { "state-dir": stateDir, resume: runId } = values;
-      const decision = operatorInput(values.decision, values.feedback);
+      let decision = operatorInput(values.decision, values.feedback);
+      if (values["review-plan"]) {
+        const { reviewPlan } = await import("./cli-plan.js");
+        decision = await reviewPlan(stateDir, runId);
+        if (!decision) {
+          return;
+        }
+      }
       await deliveryCommand(
         (context) => resume(stateDir, runId, decision, controller.signal, live, context),
         live,

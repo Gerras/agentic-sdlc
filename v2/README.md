@@ -48,6 +48,8 @@ For a local start, `--await-plan-approval` pauses after Plan and before any writ
 
 Use `--feedback "text"` with a local Plan decision to record up to 2048 UTF-8 bytes in the private report. A retry must repeat the original choice and feedback exactly. A changed response is refused, and a replay cannot grant a later request.
 
+On a terminal, use `--resume <run-id> --state-dir <dir> --review-plan` to inspect the pending Plan and choose an action without copying the private token. Enter optional feedback and press Enter to confirm. Escape leaves the same request pending.
+
 ```json
 {
   "checks": ["unit", "acceptance"],

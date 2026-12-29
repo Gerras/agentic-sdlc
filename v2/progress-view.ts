@@ -43,7 +43,7 @@ function action(state: {
       const choices = state.pending.choices
         .map((action) => `${action}:<pending-token>`)
         .join(" or ");
-      return `Plan decision pending. Inspect the private report and resume with --decision ${choices}.`;
+      return `Plan decision pending. Resume with --review-plan or use --decision ${choices} from the private report.`;
     }
     if (state.pending.kind === DecisionKind.Critical) {
       const { edit, base } = state.pending;

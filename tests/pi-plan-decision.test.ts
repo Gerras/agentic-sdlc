@@ -1,21 +1,61 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { change } from "./fixtures/pi-project.js";
-import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { commitFixture } from "./fixtures/pi-risk.js";
 
-test("terminal progress distinguishes a proposed Plan from a developer refusal", async (t) => {
+test("the operator inspects and dismisses a Plan, then decides with private feedback", async (t) => {
   const run = await recoveryProject(t, "approve", undefined, {
     preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
+    env: { PI_TEST_STDIN_TTY: "1", PI_TEST_STDOUT_TTY: "1" },
   });
   const start = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
-  const waiting = await run.launch(start).done;
-  const { pending, runId } = reportOf(waiting.stdout);
-  assert.ok(pending?.kind === "approve-plan");
+  const tasks = `openspec/changes/${change}/tasks.md`;
+  const paths = [
+    "src/quantity.mjs",
+    ...Array.from({ length: 11 }, (_, i) => `src/more-item-${i}.mjs`),
+    "src/final-item.mjs",
+  ];
+  const original = readFileSync(join(run.target.project, tasks), "utf8");
+  commitFixture(run.target, tasks, original.replace('["src/quantity.mjs"]', JSON.stringify(paths)));
+  const starting = run.launch(start);
+  const { runId } = await event(starting.admitted);
+  const waiting = await starting.done;
   assert.match(waiting.stderr, /Plan ready for review/u);
   assert.doesNotMatch(waiting.stderr, /Plan accepted/u);
-  const stopped = await run.resume(runId, `stop:${pending.token}`).done;
-  assert.match(stopped.stderr, /Plan declined by developer/u);
-  assert.doesNotMatch(stopped.stderr, /Candidate remains unverified/u);
+  const path = join(run.target.state, runId, "report.json");
+  const { pending } = reportOf(readFileSync(path, "utf8"));
+  assert.ok(pending?.kind === "approve-plan");
+  const review = ["--resume", runId, "--review-plan"];
+  const prompt = run.launch(review);
+  await event(prompt.picker);
+  prompt.input("\x1b");
+  const dismissed = await prompt.done;
+  assert.equal(dismissed.code, 0, dismissed.stderr);
+  assert.match(dismissed.stdout, /Adjust the quantity formatter/u);
+  assert.match(dismissed.stdout, /src\/quantity.mjs/u);
+  assert.match(dismissed.stdout, /src\/final-item.mjs/u);
+  assert.match(dismissed.stdout, /Scenario: quantity#/u);
+  assert.match(dismissed.stdout, /private report for the full Plan/u);
+  assert.ok(dismissed.stdout.includes(pending.planDigest));
+  assert.ok(dismissed.stdout.includes(pending.invocationId));
+  assert.ok(!dismissed.stdout.includes(pending.token));
+  assert.ok(!dismissed.stdout.includes(run.target.project));
+  assert.equal((await run.resume(runId).done).stdout, waiting.stdout);
+  assert.equal(run.provider.arrivals.length, 2);
+  const choose = run.launch(review);
+  await event(choose.picker);
+  choose.input("\x1b[B\rKeep the existing behavior.\r");
+  const declined = await choose.done;
+  assert.match(declined.stderr, /Plan declined by developer/u);
+  assert.doesNotMatch(declined.stderr, /Candidate remains unverified/u);
+  const report = reportOf(readFileSync(path, "utf8"));
+  assert.deepEqual(report.decisions, [
+    { ...pending, action: "stop", feedback: "Keep the existing behavior." },
+  ]);
+  assert.deepEqual(report.implementations, []);
   assert.equal(run.provider.arrivals.length, 2);
 });
 

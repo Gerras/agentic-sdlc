@@ -25,3 +25,14 @@ and checks the receipt digest when the task wakes. Four CLI cases passed.
 After interruption at signal commit, changed feedback was refused at two
 requests. Exact retry accepted once at six, with identical terminal replay.
 A prior Plan approval left a later Repair approval waiting at six requests.
+
+## Terminal review
+
+The local CLI displayed the Plan steps, scope, digest and invocation
+without showing the private token or project path. Escape left the
+same request at two submissions. The next prompt recorded the operator's
+Stop and exact feedback, with no writer or additional submission. The
+terminal reported readiness for review followed by the developer's refusal.
+The 13-path fixture displayed the final path and its mapped scenario.
+The standalone terminal probe also confirmed Escape and Ctrl+C leave
+the decision pending, and explicit approval with feedback accepted at six.
