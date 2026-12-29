@@ -21,7 +21,8 @@ export function requireReservation(admission: Admission, reservation: StartReser
     throw new Error("Invalid admitted traversal limits");
   }
   if (
-    admission.awaitPlanApproval !== reservation.awaitPlanApproval ||
+    (admission.awaitPlanApproval ? admission.traversalLimits?.run : undefined) !==
+      reservation.planTraversalLimit ||
     admission.runId !== reservation.runId ||
     admission.startFingerprint !== reservation.fingerprint ||
     admission.requestKey !== reservation.requestKey ||

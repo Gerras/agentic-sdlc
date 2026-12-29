@@ -32,7 +32,7 @@ import { recordRepairFailure } from "./repeated-failure.js";
 import { proposeReplan } from "./replan.js";
 import { ReviewDecision } from "./review.js";
 import { cancelledState } from "./run-control.js";
-import { chargeRepair } from "./traversals.js";
+import { chargeRepair, traversalBudget } from "./traversals.js";
 import { RunStatus, readRun, readTransactionalRun, writeRun } from "./workflow-state.js";
 
 /** Durable task phases own the workflow transitions, with a native child for the single Repair. */
@@ -114,6 +114,15 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         if (cause) {
           requireCandidate(first);
           const current = await readTransactionalRun(tx, runtime.conversationId);
+          if (traversalBudget(current).run.remaining === 0) {
+            const stopped = finished(
+              state,
+              null,
+              "Run traversal limit reached. Developer review required before Repair.",
+            );
+            await writeRun(tx, runtime.conversationId, state);
+            return stopped;
+          }
           state.repairs = chargeRepair(current);
           state.repairCause = cause;
           // The cause, charge and native child have a single durable commit.
@@ -146,7 +155,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       if (approved) {
         process.stderr.write(`Review approved ${state.admission.runId} PID ${process.pid}\n`);
       }
-      if (cause) {
+      if (cause && state.repairTask) {
         // A committed boundary visible to an operator and a process-supervised recovery test.
         const observed = cause.kind === RepairCauseKind.Review ? "Review" : "Check repair";
         process.stderr.write(

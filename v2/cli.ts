@@ -48,7 +48,7 @@ async function main() {
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
     console.log("Review a pending Plan: --resume <run UUID> --state-dir <dir> --review-plan");
     console.log(
-      "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token> or stop:<pending-token>.",
+      "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token>, stop:<pending-token> or revise:<pending-token> when offered. Add optional --feedback <text>.",
     );
     console.log(
       "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",

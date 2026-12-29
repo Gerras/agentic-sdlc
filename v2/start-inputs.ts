@@ -84,7 +84,7 @@ export async function resolveStart(request: StartRequest) {
     throw new Error("Exhaustion decisions require local delivery");
   }
   const traversalLimits = resolveTraversalLimits(
-    request.awaitExhaustionDecision ?? false,
+    Boolean(request.awaitExhaustionDecision || request.awaitPlanApproval),
     request.maximumTraversals,
   );
   if (request.requestKey.trim().length === 0) {
@@ -129,7 +129,7 @@ export async function resolveStart(request: StartRequest) {
     specRoot,
     change: request.change,
     requestKey: request.requestKey,
-    ...(request.awaitPlanApproval ? { awaitPlanApproval: true as const } : {}),
+    ...(request.awaitPlanApproval ? { planTraversalLimit: traversalLimits.run } : {}),
     ...(request.awaitExhaustionDecision ? { exhaustionTraversalLimit: traversalLimits.run } : {}),
     fingerprint: artifactDigest({
       project,

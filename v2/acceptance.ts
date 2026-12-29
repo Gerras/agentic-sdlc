@@ -168,6 +168,7 @@ export function acceptanceBinding(state: RunState): Acceptance {
 export function requireIndependentEvidence(state: RunState) {
   const roles = [
     ...(state.architecture ? [state.architecture.receipt] : []),
+    ...(state.replan?.previousPlan ? [state.replan.previousPlan.receipt] : []),
     state.plan?.receipt,
     ...state.attempts.flatMap((attempt) => [
       attempt.implementation,

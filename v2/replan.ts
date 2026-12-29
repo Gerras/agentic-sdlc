@@ -1,19 +1,22 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
 import { requireArchitecture } from "./architecture.js";
-import { planTask } from "./delivery.js";
-import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import { artifactDigest } from "./bindings.js";
+import { planTask, requirePlanReceipt } from "./delivery.js";
+import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { requireExhaustionEvidence } from "./exhaustion.js";
-import { ReservationStatus, readBudget } from "./inference-budget.js";
+import { Budget, budgetSummary, ReservationStatus, readBudget } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
+import { PlanAction, parkPlan, requirePlanChoice } from "./plan-decision.js";
 import { replanInterruptedReason, replanProposedReason } from "./repeated-failure.js";
 import { Role } from "./roles.js";
 import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
   ExhaustionAction,
+  OperatorDecision,
   type RunState,
   RunStatus,
   readRun,
@@ -21,8 +24,15 @@ import {
   writeRun,
 } from "./workflow-state.js";
 
+/** A single charged revision, retaining the first Plan or the proposal for sealed B. */
+export interface Replan {
+  invocationId: string;
+  proposal?: Awaited<ReturnType<typeof planTask>>;
+  previousPlan?: Awaited<ReturnType<typeof planTask>>;
+}
+
 /** Rebinds the charged checkpoint to the original gate without rewriting its evidence. */
-function requireReplan(state: RunState, invocationId: string) {
+function requireReplan(state: RunState, invocationId: string, decisionDigest?: string) {
   const decision = state.decisions.at(-1);
   const { replan } = traversalBudget(state);
   if (
@@ -31,10 +41,29 @@ function requireReplan(state: RunState, invocationId: string) {
     !state.replan?.invocationId ||
     state.replan.invocationId !== invocationId ||
     state.replan.proposal ||
-    replan?.used !== 1 ||
-    decision?.kind !== DecisionKind.Exhaustion ||
-    decision.action !== ExhaustionAction.Replan
+    replan?.used !== 1
   ) {
+    throw new Error("Missing or stale replan authorization");
+  }
+  if (state.replan.previousPlan) {
+    const previousPlan = requirePlanReceipt(state);
+    const choice = requirePlanChoice(state, previousPlan, PlanAction.Revise);
+    if (artifactDigest(choice) !== decisionDigest) {
+      throw new Error("Plan revision decision changed after signaling");
+    }
+    if (
+      state.implementations.length > 0 ||
+      state.attempts.length > 0 ||
+      state.repairs !== 0 ||
+      artifactDigest(state.plan) !== artifactDigest(state.replan.previousPlan) ||
+      choice.invocationId === invocationId
+    ) {
+      throw new Error("Missing or stale Plan revision");
+    }
+    const { root, original } = state.admission;
+    return { root, original, evidence: { previousPlan, feedback: choice.feedback } };
+  }
+  if (decision?.kind !== DecisionKind.Exhaustion || decision.action !== ExhaustionAction.Replan) {
     throw new Error("Missing or stale replan authorization");
   }
   const { action: _action, ...pending } = decision;
@@ -42,10 +71,20 @@ function requireReplan(state: RunState, invocationId: string) {
     { ...state, decisions: state.decisions.slice(0, -1) },
     pending,
   );
-  return { plan, repaired };
+  return {
+    root: repaired.root,
+    original: repaired.candidate.digest,
+    evidence: {
+      previousPlan: plan,
+      repairCause: state.repairCause,
+      candidate: repaired.candidate,
+      review: repaired.review?.result,
+      checks: repaired.checks.map(({ name, passed, binding }) => ({ name, passed, binding })),
+    },
+  };
 }
 
-/** Proposes a revision on sealed B, leaving the original Plan and both attempts intact. */
+/** Revises the admitted Plan before writing or proposes new steps on sealed B after Review. */
 export const proposeReplan: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "replan" }>,
@@ -55,7 +94,13 @@ export const proposeReplan: PhaseHandler<
 > = async (task, runtime, context) => {
   const { invocationId } = task.state.checkpoint;
   const state = await readRun(runtime, runtime.conversationId, context);
-  const { plan, repaired } = requireReplan(state, invocationId);
+  const decision = state.decisions.at(-1);
+  const signal =
+    decision?.kind === DecisionKind.Plan
+      ? await runtime.readSignal(OperatorDecision, decision.token, context)
+      : undefined;
+  const decisionDigest = signal?.kind === SignalKind.Value ? signal.value.token : undefined;
+  const { root, original, evidence } = requireReplan(state, invocationId, decisionDigest);
   const budget = await readBudget(runtime, runtime.conversationId, context);
   const started = budget.reservations.some(
     (item) => item.invocationId === invocationId && item.status !== ReservationStatus.Released,
@@ -64,21 +109,8 @@ export const proposeReplan: PhaseHandler<
     ? undefined
     : await pilotBudgetedRole(state, runtime, context, (inputs) =>
         planTask(
-          { ...inputs, root: repaired.root, original: repaired.candidate.digest },
-          {
-            invocationId,
-            evidence: {
-              previousPlan: plan,
-              repairCause: state.repairCause,
-              candidate: repaired.candidate,
-              review: repaired.review?.result,
-              checks: repaired.checks.map(({ name, passed, binding }) => ({
-                name,
-                passed,
-                binding,
-              })),
-            },
-          },
+          { ...inputs, root, original },
+          { invocationId, evidence },
           requireArchitecture(state),
         ),
       );
@@ -87,7 +119,10 @@ export const proposeReplan: PhaseHandler<
   }
   await runtime.commit(async (tx) => {
     const current = await readTransactionalRun(tx, runtime.conversationId);
-    requireReplan(current, invocationId);
+    const verified = requireReplan(current, invocationId, decisionDigest);
+    if (artifactDigest(verified.evidence) !== artifactDigest(evidence)) {
+      throw new Error("Replan inputs changed");
+    }
     if (!current.replan) {
       throw new Error("Stale replan invocation");
     }
@@ -99,7 +134,7 @@ export const proposeReplan: PhaseHandler<
         !receipt.sessionId ||
         receipt.initialMessages !== 0 ||
         receipt.tools.join() !== "read" ||
-        receipt.worker.root !== repaired.root ||
+        receipt.worker.root !== root ||
         receipt.worker.writeScope.length > 0 ||
         receipt.sessionId === state.plan?.receipt.sessionId ||
         receipt.sessionId === state.architecture?.receipt.sessionId ||
@@ -110,6 +145,15 @@ export const proposeReplan: PhaseHandler<
         )
       ) {
         throw new Error("Invalid independent replan session");
+      }
+      if (current.replan.previousPlan) {
+        current.plan = result.value;
+        const next = parkPlan(
+          current,
+          budgetSummary(await tx.doc(Budget, runtime.conversationId)).remaining,
+        );
+        await writeRun(tx, runtime.conversationId, current);
+        return next;
       }
       current.replan.proposal = result.value;
     }

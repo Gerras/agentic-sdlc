@@ -9,6 +9,7 @@ import { SignalKind, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { finished } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
+import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
   OperatorDecision,
@@ -18,8 +19,8 @@ import {
   writeRun,
 } from "./workflow-state.js";
 
-export const PlanAction = { Approve: "approve", Stop: "stop" } as const;
-/** The local operator may release the proposed Plan or stop the delivery. */
+export const PlanAction = { Approve: "approve", Stop: "stop", Revise: "revise" } as const;
+/** The developer can release the Plan, stop or request one bounded revision. */
 export type PlanAction = (typeof PlanAction)[keyof typeof PlanAction];
 
 /** A Plan choice can carry private written feedback alongside its scoped command. */
@@ -43,6 +44,16 @@ function requestFor(state: RunState, plan: AcceptedPlan, token: string, canAppro
   if (!admission.awaitPlanApproval || admission.pilot || !workflowTask || !token) {
     throw new Error("Invalid Plan approval request");
   }
+  const choices: PlanAction[] = canApprove
+    ? [PlanAction.Approve, PlanAction.Stop]
+    : [PlanAction.Stop];
+  if (
+    canApprove &&
+    state.replan?.invocationId !== plan.binding.invocationId &&
+    admission.traversalLimits.replan
+  ) {
+    choices.push(PlanAction.Revise);
+  }
   return {
     version: 1,
     kind: DecisionKind.Plan,
@@ -55,7 +66,7 @@ function requestFor(state: RunState, plan: AcceptedPlan, token: string, canAppro
     requirementsDigest: admission.requirementsDigest,
     invocationId: plan.binding.invocationId,
     planDigest: plan.digest,
-    choices: canApprove ? Object.values(PlanAction) : [PlanAction.Stop],
+    choices,
   } as const;
 }
 
@@ -150,21 +161,25 @@ export async function deliverPlanDecision(
   }, context);
 }
 
-/** Prevents a resumed writer from using a missing or superseded approval. */
-export function requirePlanApproval(state: RunState, plan: AcceptedPlan) {
-  const approval = state.decisions.find((item) => item.kind === DecisionKind.Plan);
+/** Binds the decision to its exact Plan, even after a later revision. */
+export function requirePlanChoice(state: RunState, plan: AcceptedPlan, action: PlanAction) {
+  const approval = state.decisions.find(
+    (item) => item.kind === DecisionKind.Plan && item.invocationId === plan.binding.invocationId,
+  );
   const { feedback: _feedback, ...scope } = approval ?? {};
   if (
     !approval ||
-    approval.action !== PlanAction.Approve ||
+    approval.kind !== DecisionKind.Plan ||
+    approval.action !== action ||
     artifactDigest(scope) !==
       artifactDigest({
         ...requestFor(state, plan, approval.token, true),
-        action: PlanAction.Approve,
+        action,
       })
   ) {
     throw new Error("Missing current Plan approval");
   }
+  return approval;
 }
 
 /** Commits the decision and its sole successor together under the existing run owner. */
@@ -180,6 +195,7 @@ export const resolvePlan: PhaseHandler<
   if (signal?.kind !== SignalKind.Value || task.id !== pending.taskId) {
     throw new Error("Missing Plan decision");
   }
+  let scheduled = false;
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
     const recorded = state.decisions.find(
@@ -198,6 +214,19 @@ export const resolvePlan: PhaseHandler<
     );
     delete state.pending;
     state.status = RunStatus.Running;
+    if (action === PlanAction.Revise) {
+      const { run, replan } = traversalBudget(state);
+      if (!state.plan || !replan?.remaining || !run.remaining) {
+        throw new Error("Missing Plan revision authority");
+      }
+      state.replan = { invocationId: randomUUID(), previousPlan: state.plan };
+      scheduled = true;
+      await writeRun(tx, runtime.conversationId, state);
+      return {
+        status: TaskStatus.Running,
+        checkpoint: { phase: "replan", invocationId: state.replan.invocationId },
+      };
+    }
     const next =
       action === PlanAction.Stop
         ? finished(state, null, "Developer declined the Plan.")
@@ -205,4 +234,7 @@ export const resolvePlan: PhaseHandler<
     await writeRun(tx, runtime.conversationId, state);
     return next;
   }, context);
+  if (scheduled) {
+    process.stderr.write(`Plan revision committed PID ${process.pid}\n`);
+  }
 };
