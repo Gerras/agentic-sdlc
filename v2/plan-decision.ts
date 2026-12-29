@@ -73,7 +73,7 @@ export const resolvePlan: PhaseHandler<
   if (signal?.kind !== SignalKind.Value || task.id !== pending.taskId) {
     throw new Error("Missing Plan decision");
   }
-  let scheduled = false;
+  let committed: PlanAction | undefined;
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
     const recorded = recordedResponse(state, pending, signal.value.token);
@@ -87,13 +87,13 @@ export const resolvePlan: PhaseHandler<
     );
     delete state.pending;
     state.status = RunStatus.Running;
+    committed = action;
     if (action === PlanAction.Revise) {
       const { run, replan } = traversalBudget(state);
       if (!state.plan || !replan?.remaining || !run.remaining) {
         throw new Error("Missing Plan revision authority");
       }
       state.replan = { invocationId: randomUUID(), previousPlan: state.plan };
-      scheduled = true;
       await writeRun(tx, runtime.conversationId, state);
       return {
         status: TaskStatus.Running,
@@ -107,7 +107,9 @@ export const resolvePlan: PhaseHandler<
     await writeRun(tx, runtime.conversationId, state);
     return next;
   }, context);
-  if (scheduled) {
+  if (committed === PlanAction.Revise) {
     process.stderr.write(`Plan revision committed PID ${process.pid}\n`);
+  } else if (committed === PlanAction.Approve && pending.split) {
+    process.stderr.write(`Split approved ${pending.runId} PID ${process.pid}\n`);
   }
 };
