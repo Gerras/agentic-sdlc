@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Context } from "@earendil-works/chord/context";
-import type { Conversation, PhaseHandler } from "@earendil-works/pi-durable";
+import type { PhaseHandler } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
 import { type AcceptedPlan, artifactDigest } from "./bindings.js";
 import { requireWorkspaceDigest } from "./candidate.js";
@@ -9,6 +8,7 @@ import { SignalKind, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { finished } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
+import { recordedResponse } from "./operator-response.js";
 import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
@@ -22,21 +22,6 @@ import {
 export const PlanAction = { Approve: "approve", Stop: "stop", Revise: "revise" } as const;
 /** The developer can release the Plan, stop or request one bounded revision. */
 export type PlanAction = (typeof PlanAction)[keyof typeof PlanAction];
-
-/** A Plan choice can carry private written feedback alongside its scoped command. */
-export type OperatorInput = string | { token: string; feedback: string };
-const feedbackLimitBytes = 2048;
-
-/** Preserves the exact response, rejecting unsupported feedback before signaling. */
-function response(input: OperatorInput): { token: string; feedback?: string } {
-  if (typeof input === "string") {
-    return { token: input };
-  }
-  if (!input.feedback.trim() || Buffer.byteLength(input.feedback) > feedbackLimitBytes) {
-    throw new Error("Plan feedback must contain text within the permitted byte limit");
-  }
-  return input;
-}
 
 /** Binds the private signal to the exact Plan producer and admitted edit. */
 function requestFor(state: RunState, plan: AcceptedPlan, token: string, canApprove: boolean) {
@@ -72,24 +57,6 @@ function requestFor(state: RunState, plan: AcceptedPlan, token: string, canAppro
 
 /** The native sleeping checkpoint and the private Run share this request. */
 export type PlanRequest = ReturnType<typeof requestFor>;
-
-/** Identifies a retry of a committed choice without releasing a later request. */
-export function replayPlanDecision(state: RunState, input: OperatorInput | undefined) {
-  if (input === undefined) {
-    return;
-  }
-  const { token, feedback } = response(input);
-  const prior = state.decisions.find(
-    (item) => item.kind === DecisionKind.Plan && token.endsWith(`:${item.token}`),
-  );
-  if (!prior) {
-    return;
-  }
-  if (token !== `${prior.action}:${prior.token}` || prior.feedback !== feedback) {
-    throw new Error("Conflicting Plan decision");
-  }
-  return prior;
-}
 
 /** Parks the validated Plan before any Implement generation is reserved. */
 export function parkPlan(state: RunState, remaining: number) {
@@ -132,35 +99,6 @@ export function requirePlanDecision(
   return action;
 }
 
-/** Records the response alongside its native signal before scheduling, even if the CLI exits. */
-export async function deliverPlanDecision(
-  root: Conversation,
-  pending: PlanRequest,
-  input: OperatorInput,
-  checkpoint: unknown,
-  context: Context,
-) {
-  const { token, feedback } = response(input);
-  await root.commit(async (tx) => {
-    const state = await readTransactionalRun(tx, root.id);
-    const { remaining } = budgetSummary(await tx.doc(Budget, root.id));
-    const action = requirePlanDecision(state, pending, token, checkpoint, remaining);
-    if (replayPlanDecision(state, input)) {
-      return;
-    }
-    const record = { ...pending, action, ...(feedback === undefined ? {} : { feedback }) };
-    const delivered = await tx.signal(pending.taskId, OperatorDecision, pending.token, {
-      token: artifactDigest(record),
-    });
-    if (delivered !== "delivered") {
-      throw new Error("Plan decision signal refused");
-    }
-    state.decisions.push(record);
-    await writeRun(tx, root.id, state);
-    return delivered;
-  }, context);
-}
-
 /** Binds the decision to its exact Plan, even after a later revision. */
 export function requirePlanChoice(state: RunState, plan: AcceptedPlan, action: PlanAction) {
   const approval = state.decisions.find(
@@ -198,12 +136,7 @@ export const resolvePlan: PhaseHandler<
   let scheduled = false;
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
-    const recorded = state.decisions.find(
-      (item) => item.kind === DecisionKind.Plan && item.token === pending.token,
-    );
-    if (!recorded || signal.value.token !== artifactDigest(recorded)) {
-      throw new Error("Plan decision changed after signaling");
-    }
+    const recorded = recordedResponse(state, pending, signal.value.token);
     const budget = budgetSummary(await tx.doc(Budget, runtime.conversationId));
     const action = requirePlanDecision(
       state,

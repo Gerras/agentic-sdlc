@@ -17,9 +17,9 @@ import {
 import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { durableActivity } from "./durable-wake.js";
 import { readBudget } from "./inference-budget.js";
+import { type OperatorInput, replayScopedDecision } from "./operator-response.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
-import { type OperatorInput, replayPlanDecision } from "./plan-decision.js";
 import { deliverDecision } from "./repair-decision.js";
 import { requireAdmissionRisk } from "./risk.js";
 import {
@@ -114,7 +114,7 @@ export async function ownRun(
       process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
     }
     const originalTask = await deliveryTask(harness, state, context);
-    const replay = replayPlanDecision(state, decision);
+    const replay = replayScopedDecision(state, decision);
     if (originalTask.state.status === TaskStatus.Terminal) {
       if (decision !== undefined && !replay) {
         throw new Error("Incompatible or stale operator decision");

@@ -1,7 +1,7 @@
 import { Input, ProcessTerminal, SelectList, Text, TuiMainScreen } from "@earendil-works/pi-tui";
 import { operatorInput } from "./cli-controls.js";
 import { runPrompt } from "./cli-prompt.js";
-import type { OperatorInput } from "./plan-decision.js";
+import type { OperatorInput } from "./operator-response.js";
 import { safeLabel } from "./progress-activity.js";
 import { inspectLocalRun } from "./start.js";
 import { DecisionKind, RunStatus } from "./workflow-state.js";

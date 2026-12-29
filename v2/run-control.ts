@@ -5,7 +5,7 @@ import { reconcileOwnedCheck } from "./durable-check.js";
 import { TaskStatus } from "./durable-contract.js";
 import { pendingBlocker, report } from "./durable-report.js";
 import type { readBudget } from "./inference-budget.js";
-import type { OperatorInput } from "./plan-decision.js";
+import type { OperatorInput } from "./operator-response.js";
 import { Run, type RunState, RunStatus, WriterExecutionStatus } from "./workflow-state.js";
 
 /** Stops this owner without dispatching replacement work or changing the admitted budget. */

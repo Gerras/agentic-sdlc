@@ -5,7 +5,7 @@ import { SignalKind, TaskStatus } from "./durable-contract.js";
 import { readBudget } from "./inference-budget.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { type DeliveryInputs, deliveryInputs } from "./invoke.js";
-import type { OperatorInput } from "./plan-decision.js";
+import type { OperatorInput } from "./operator-response.js";
 import type { initializePi } from "./roles.js";
 import { initializeSubscription, type SubscriptionBlock } from "./subscription-session.js";
 import { ProbeRetry } from "./subscription-task.js";
