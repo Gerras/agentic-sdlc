@@ -18,10 +18,11 @@ import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
 import type { DeliveryInputs } from "./invoke.js";
+import type { PendingAuthentication } from "./pilot-auth.js";
+import type { PlanAction, PlanRequest } from "./plan-decision.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import type { RepeatedFailure } from "./repeated-failure.js";
 import type { RiskEscalation } from "./risk.js";
-import type { SubscriptionBlock } from "./subscription-session.js";
 
 /** The admitted immutable delivery context and selected local SDK profile. */
 export type Admission = Omit<
@@ -35,6 +36,7 @@ export type Admission = Omit<
   profile: string;
   model: string;
   awaitRepairApproval: boolean;
+  awaitPlanApproval?: true;
   awaitExhaustionDecision: boolean;
   maximumSubmissions: number;
   traversalLimits: { repair: number; run: number; replan?: number };
@@ -73,6 +75,7 @@ export type WriterExecution = {
 };
 
 export const DecisionKind = {
+  Plan: "approve-plan",
   Critical: "critical-edit",
   ApproveRepair: "approve-repair",
   RetryRepair: "retry-repair",
@@ -99,14 +102,7 @@ export type CandidateDecision = {
 );
 
 /** A decision is either about a proposed edit or a candidate already produced. */
-export type PendingDecision = CandidateDecision | CriticalRequest;
-/** A native sleeping subscription phase waits for reauthentication on its own private signal. */
-export interface PendingAuthentication {
-  token: string;
-  taskId: TaskId;
-  phase: string;
-  blocker: SubscriptionBlock;
-}
+export type PendingDecision = CandidateDecision | CriticalRequest | PlanRequest;
 /** The native Run owns admission, writer generations, checks and evidence. Replan records a single charge before a proposal exists. */
 export type RunState = {
   admission: Admission;
@@ -128,7 +124,7 @@ export type RunState = {
   pending?: PendingDecision;
   authPending?: PendingAuthentication;
   decisions: (PendingDecision & {
-    action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction] | CriticalAction;
+    action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction] | CriticalAction | PlanAction;
   })[];
   reason?: string;
 };

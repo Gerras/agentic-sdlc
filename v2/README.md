@@ -44,6 +44,8 @@ The selected root's optional `riskPolicy` in `harness.json` can classify the pro
 
 A local critical edit waits before dispatch. Inspect the task, base, requirements and edit scope under `pending` in the private report. Use `--resume <run-id> --decision approve:<pending-token>` or `--decision stop:<pending-token>` on that same run. Approval permits only the named edit under the same Architecture, Review, check and feature gates as high-risk work. It cannot authorize expanded scope or substitute for a requested Repair decision.
 
+For a local start, `--await-plan-approval` pauses after Plan and before any writer. Inspect `plan.accepted` and `pending` in the private report. Resume with `--decision approve:<pending-token>` or `--decision stop:<pending-token>` on that run. A plain resume leaves the request pending. At the submission ceiling only Stop is available.
+
 ```json
 {
   "checks": ["unit", "acceptance"],

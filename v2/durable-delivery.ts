@@ -26,6 +26,7 @@ import {
 } from "./implementation-state.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
+import { type PlanRequest, resolvePlan } from "./plan-decision.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { recordRepairFailure } from "./repeated-failure.js";
 import { proposeReplan } from "./replan.js";
@@ -38,6 +39,7 @@ import { RunStatus, readRun, readTransactionalRun, writeRun } from "./workflow-s
 export type DeliveryPhase =
   | { phase: "critical"; pending: CriticalRequest }
   | { phase: "plan"; architectureInvocationId?: string; criticalKey?: string }
+  | { phase: "plan-decision"; pending: PlanRequest }
   | { phase: "implement" }
   | { phase: "review-a" }
   | { phase: "accept-a" }
@@ -52,6 +54,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
   initial: () => ({ phase: "plan" }),
   phases: {
     plan: planDelivery,
+    "plan-decision": resolvePlan,
     critical: resolveCritical,
     implement: async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);

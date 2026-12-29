@@ -10,6 +10,7 @@ export function stageProgress(task: TaskGraphNode) {
   if (task.kind === DeliveryTaskKind) {
     const titles: Record<string, string> = {
       plan: "Plan",
+      "plan-decision": "Developer decision on Plan",
       critical: "Developer decision on critical edit",
       implement: "Implement candidate A",
       "review-a": "Verify candidate A",

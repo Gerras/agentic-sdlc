@@ -148,6 +148,7 @@ async function prepareStart(
     maximumSubmissions,
     traversalLimits: resolved.traversalLimits,
     awaitRepairApproval: request.awaitRepairApproval ?? false,
+    ...(request.awaitPlanApproval ? { awaitPlanApproval: true as const } : {}),
     awaitExhaustionDecision: request.awaitExhaustionDecision ?? false,
   };
 }

@@ -6,8 +6,10 @@ import { parkCritical, requireCriticalApproval } from "./critical.js";
 import { planTask } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import { Budget, budgetSummary } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
+import { parkPlan } from "./plan-decision.js";
 import { requiresArchitecture, riskSummary } from "./risk.js";
 import { RunStatus, readRun, writeRun } from "./workflow-state.js";
 
@@ -91,7 +93,10 @@ export const planDelivery: PhaseHandler<
   }
   state.plan = planned.value;
   await runtime.commit(async (tx) => {
+    const next = state.admission.awaitPlanApproval
+      ? parkPlan(state, budgetSummary(await tx.doc(Budget, runtime.conversationId)).remaining)
+      : ({ status: TaskStatus.Running, checkpoint: { phase: "implement" } } as const);
     await writeRun(tx, runtime.conversationId, state);
-    return { status: TaskStatus.Running, checkpoint: { phase: "implement" } };
+    return next;
   }, context);
 };

@@ -3,9 +3,9 @@ import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, DocumentReader, Tx } from "@earendil-works/pi-durable";
-import { requireArchitecture } from "./architecture.js";
 import type { Attempt } from "./attempt.js";
 import { checkout, digest } from "./candidate.js";
+import { requireCurrentPlan } from "./delivery.js";
 import { exhaustedReason } from "./durable-report.js";
 import type { BudgetWriter } from "./inference-access.js";
 import { readBudget } from "./inference-budget.js";
@@ -34,7 +34,7 @@ async function currentImplementation(
   result?: Attempt,
 ) {
   const state = await readTransactionalRun(tx, id);
-  requireArchitecture(state);
+  requireCurrentPlan(state);
   const current = state.implementations.at(-1);
   requireWriter(current, execution, "Implement", result);
   if (!current || state.attempts.length > 0) {
@@ -95,7 +95,7 @@ export async function prepareImplementation(
   if (state.escalation || state.status === RunStatus.BudgetBlocked) {
     return undefined;
   }
-  requireArchitecture(state);
+  requireCurrentPlan(state);
   const last = state.implementations.at(-1);
   if (last?.status === WriterExecutionStatus.Running) {
     const started = await runtime.memo<boolean>(`sdk-effect:${last.invocationId}`, context);

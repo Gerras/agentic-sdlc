@@ -54,7 +54,9 @@ export function pendingBlocker(
   const blocked =
     heldCeiling(state, budget, checkpoint) ||
     (budget.remaining === 0 &&
-      ((state.pending && state.pending.kind !== DecisionKind.Exhaustion) ||
+      ((state.pending &&
+        state.pending.kind !== DecisionKind.Exhaustion &&
+        state.pending.kind !== DecisionKind.Plan) ||
         state.authPending ||
         state.status === RunStatus.BudgetBlocked));
   return blocked ? exhaustedReason(budget) : undefined;
