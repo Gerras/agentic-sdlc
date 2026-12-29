@@ -2,11 +2,14 @@ import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import type { AcceptedPlan } from "./bindings.js";
 import { CheckPhase } from "./check.js";
 import { requiresArchitecture } from "./risk.js";
-import type { RunState } from "./workflow-state.js";
+import type { Admission, RunState } from "./workflow-state.js";
 
 /** Projects only the mapped evidence for a single stage from the immutable admission. */
-function scopedTask(state: RunState, task: ReadyIntakeTask, steps: readonly string[]) {
-  const { admission } = state;
+function scopedTask(
+  admission: Pick<Admission, "task" | "checks" | "requirements">,
+  task: ReadyIntakeTask,
+  steps: readonly string[],
+) {
   const checks = admission.checks.filter(({ name }) => task.checks.includes(name));
   const requirements = admission.requirements.filter(({ id }) => task.scenarios.includes(id));
   if (
@@ -36,8 +39,8 @@ export function splitScopes(state: RunState, plan: AcceptedPlan) {
   ) {
     throw new Error("Missing or stale split source");
   }
-  const prerequisite = scopedTask(state, revision.prerequisite, plan.steps);
-  const child = scopedTask(state, revision.child, revision.child.steps);
+  const prerequisite = scopedTask(admission, revision.prerequisite, plan.steps);
+  const child = scopedTask(admission, revision.child, revision.child.steps);
   const supported =
     admission.awaitPlanApproval === true &&
     !admission.pilot &&
@@ -48,4 +51,35 @@ export function splitScopes(state: RunState, plan: AcceptedPlan) {
     !state.repairTask &&
     prerequisite.checks.some(({ phase }) => phase === CheckPhase.PreReview);
   return { prerequisite, child, supported };
+}
+
+/** Selects only the step identified by a writer or sealed candidate, never by a model reply. */
+export function roleScope(
+  admission: Pick<Admission, "task" | "checks" | "requirements">,
+  plan: AcceptedPlan,
+  taskId?: string,
+) {
+  const { revision } = plan;
+  if (!revision && taskId === undefined) {
+    return;
+  }
+  if (revision && taskId === revision.prerequisite.id) {
+    const scope = scopedTask(admission, revision.prerequisite, plan.steps);
+    return {
+      ...scope,
+      cumulative: false,
+      reviewRequirements: scope.requirements,
+      reviewScenarios: scope.task.scenarios,
+    };
+  }
+  if (revision && taskId === revision.child.id) {
+    const scope = scopedTask(admission, revision.child, revision.child.steps);
+    return {
+      ...scope,
+      cumulative: true,
+      reviewRequirements: admission.requirements,
+      reviewScenarios: plan.scenarios,
+    };
+  }
+  throw new Error("Unexpected split task identity");
 }

@@ -7,3 +7,7 @@ On #125 the ordinary CLI parked after four controlled submissions with Stop only
 The revised request derives two scoped views from the verified Plan and the original admission. The existing private decision identifies both tasks and whether the local route supports the proposed split. The first step keeps Stop only. Four split tests passed on Node 24.22.3 with frozen Bun 1.4.5 dependencies. The scope test with Repair approval configured stayed inspection-only.
 
 The coordinator reproduced a refusal of Stop when a version-one request from #125 reopened under the new request shape. Revalidation now preserves that original Stop-only shape when the native checkpoint, current request and Plan match. The request cannot acquire approval.
+
+## Step identities
+
+The writer, named check and Review now carry the selected step ID on a split. A prerequisite sees its mapped requirements. A child reviewer receives the full original requirements and checks for the cumulative diff. The existing terminal evidence tests rejected an unrelated task ID on each receipt. Five terminal and split tests passed, and the compiled decision imports remained one-way.

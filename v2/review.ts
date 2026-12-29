@@ -2,6 +2,7 @@ import { artifactDigest, type Invocation, requireBinding, roleObject } from "./b
 
 /** Identifies the exact Plan, candidate producer and check evidence a reviewer receives. */
 export interface ReviewBinding extends Invocation {
+  taskId?: string;
   planInvocationId: string;
   planDigest: string;
   candidateInvocationId: string;

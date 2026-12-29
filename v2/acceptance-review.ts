@@ -7,6 +7,7 @@ import type { RoleReceipt } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { parseReview, type ReviewDecision } from "./review.js";
 import { Role } from "./roles.js";
+import { roleScope } from "./split-scope.js";
 import { within } from "./worker-contract.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -51,6 +52,7 @@ export function verifyReview(
 ) {
   const review = attempt.review;
   const { admission } = state;
+  const scope = roleScope(admission, plan, attempt.candidate.binding.taskId);
   const snapshot = attempt.checks.filter((receipt) =>
     checks.some((check) => check.name === receipt.name),
   );
@@ -71,6 +73,7 @@ export function verifyReview(
     runId: admission.runId,
     requirementsDigest: admission.requirementsDigest,
     invocationId: review.receipt.invocationId,
+    ...(scope && { taskId: scope.task.id }),
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     candidateInvocationId: attempt.candidate.binding.invocationId,
@@ -78,7 +81,8 @@ export function verifyReview(
     checkDigest: artifactDigest(snapshot),
   };
   requireBinding(review.binding, expected, "Acceptance Review");
-  const reparsed = parseReview(review.receipt.response, review.binding, plan.scenarios);
+  const scenarios = scope?.reviewScenarios ?? plan.scenarios;
+  const reparsed = parseReview(review.receipt.response, review.binding, scenarios);
   if (
     reparsed.decision !== decision ||
     artifactDigest(reparsed) !== artifactDigest(review.result)

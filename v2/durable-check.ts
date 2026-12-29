@@ -66,6 +66,7 @@ function requireLaunch(
     binding.requirementsDigest !== inputs.requirementsDigest ||
     binding.candidateDigest !== attempt.candidate.digest ||
     binding.candidateInvocationId !== attempt.candidate.binding.invocationId ||
+    binding.taskId !== attempt.candidate.binding.taskId ||
     binding.planDigest !== attempt.candidate.binding.planDigest ||
     binding.planInvocationId !== attempt.candidate.binding.planInvocationId ||
     artifactDigest(launch.check) !== artifactDigest(check) ||
@@ -179,6 +180,7 @@ export async function verifyChecks(
     const launch: CheckLaunch = {
       binding: {
         ...invocation(inputs),
+        ...(attempt.candidate.binding.taskId && { taskId: attempt.candidate.binding.taskId }),
         planDigest: attempt.candidate.binding.planDigest,
         planInvocationId: attempt.candidate.binding.planInvocationId,
         candidateInvocationId: attempt.candidate.binding.invocationId,
