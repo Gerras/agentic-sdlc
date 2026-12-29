@@ -21,3 +21,9 @@ The ten split, revision and replan cases passed. At four submissions the ordinar
 ## Parent receipt and terminal inspection
 
 The original receipt now passes the same producer, mapping and digest checks as the current Plan before the local prompt opens or a response is applied. Changing just the retained parent steps or just its receipt invocation previously passed validation. Both changes now block the prompt and Stop, preserving the waiting report. After restoring the original receipt the terminal recorded Stop with no additional submissions. Both controlled split tests passed.
+
+## Invalid mappings and Windows qualification
+
+The direct Plan validation regression rejects missing, ambiguous and substituted sources, occupied IDs, increased risk, invalid dependencies, lost coverage and expanded scope. The approved decision contributes to the revised digest. The corrected pending-Plan inspection path passed all seven focused CLI cases. GitHub CI passed on each of the first four drafts.
+
+The preliminary Windows run used the earlier inspection condition and passed 257 of 258 tests. The synthetic subscription close case timed out awaiting a process effect after 94.055 seconds. The focused repeat on the corrected tree timed out in the same case after 93.535 seconds. Both left a held loopback connection. Only the isolated synthetic qualifier and its test process were stopped to release the fixture. The cause is under investigation. The Windows rerun uses the final source and unchanged expectations.
