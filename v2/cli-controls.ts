@@ -19,6 +19,31 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>) {
   if (
+    values.history &&
+    (values.resume ||
+      values["qualify-subscription"] ||
+      values.decision ||
+      values["request-key"] ||
+      values.revision ||
+      values.workflow ||
+      values["await-repair-approval"] ||
+      values["max-submissions"] !== undefined ||
+      values["close-on-input"])
+  ) {
+    throw new Error(
+      "History requires --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
+    );
+  }
+  if (
+    values.task !== undefined &&
+    (values.resume ||
+      values.history ||
+      values["qualify-subscription"] ||
+      values["subscription-delivery"])
+  ) {
+    throw new Error("--task requires a local delivery start");
+  }
+  if (
     (values["await-exhaustion-decision"] || values["max-traversals"] !== undefined) &&
     (values.resume ||
       values.history ||

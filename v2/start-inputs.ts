@@ -15,6 +15,7 @@ export interface StartRequest {
   project: string;
   specRoot: string;
   change: string;
+  taskId?: string;
   revision: string;
   requestKey: string;
   stateDir?: string;
@@ -52,6 +53,9 @@ function canonicalProfile(profile: string) {
 
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
+  if (request.taskId !== undefined && (request.subscriptionDelivery || !request.taskId.trim())) {
+    throw new Error("Task selection requires a local start and a nonempty task ID");
+  }
   if (
     request.subscriptionDelivery &&
     (request.awaitExhaustionDecision || request.maximumTraversals !== undefined)
@@ -120,6 +124,7 @@ export async function resolveStart(request: StartRequest) {
       project,
       specRoot,
       change: request.change,
+      taskId: request.taskId,
       base,
       profile,
       model,

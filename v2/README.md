@@ -24,6 +24,8 @@ Set `AGENTIC_SDLC_PI_PROFILE` to an operator-controlled Pi profile directory con
 node --run start -- --project /path/to/project --change approved-change --revision HEAD --state-dir /path/to/run-state
 ```
 
+For local delivery, use `--task <id>` to select one initially eligible task from the pinned change. Omit it only when a single task is outstanding. A checked prerequisite alone cannot release its dependent. Selection belongs to the start request and cannot be changed on resume.
+
 Use a retained caller-generated `--request-key` when retrying a start whose reply may have been lost. The state directory's native Durable `starts.sqlite` catalog reserves one UUID, request fingerprint and original start position. Conflicting inputs under the same key are refused. A fresh intentional start uses a fresh key. If the run is already admitted, start replay inspects its committed state or returns its original terminal report. It never resumes the native task, refreshes authentication or delivers an operator decision. A busy result identifies the existing UUID. Use the explicit `--resume` command to continue admitted work.
 
 ```sh

@@ -10,7 +10,8 @@ const usage =
 
 /** Parses the ordinary start command and initializes Pi before role dispatch. */
 async function main() {
-  const { values } = parseArgs({
+  const { values, tokens } = parseArgs({
+    tokens: true,
     options: {
       resume: { type: "string" },
       cancel: { type: "string" },
@@ -25,6 +26,7 @@ async function main() {
       "max-traversals": { type: "string" },
       project: { type: "string" },
       change: { type: "string" },
+      task: { type: "string" },
       "spec-root": { type: "string" },
       revision: { type: "string" },
       "state-dir": { type: "string" },
@@ -34,9 +36,13 @@ async function main() {
       history: { type: "boolean" },
     },
   });
+  if (tokens.filter((token) => "name" in token && token.name === "task").length > 1) {
+    throw new Error("Select exactly one --task");
+  }
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
+    console.log("Local start: --task <id> selects one eligible task from the approved change.");
     console.log(
       "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
     );
@@ -74,19 +80,7 @@ async function main() {
   const controller = cliControls(Boolean(values.controls), Boolean(values["close-on-input"]));
   try {
     if (values.history) {
-      if (
-        !values["state-dir"] ||
-        !values.change ||
-        values.resume ||
-        values["qualify-subscription"] ||
-        values.decision ||
-        values["request-key"] ||
-        values.revision ||
-        values.workflow ||
-        values["await-repair-approval"] ||
-        values["max-submissions"] !== undefined ||
-        values["close-on-input"]
-      ) {
+      if (!values["state-dir"] || !values.change) {
         throw new Error(
           "History requires --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
         );
@@ -210,6 +204,7 @@ async function main() {
       specRoot: values["spec-root"] ?? "openspec",
       revision: values.revision ?? "HEAD",
       change: values.change,
+      ...(values.task === undefined ? {} : { taskId: values.task }),
       requestKey: values["request-key"] ?? randomUUID(),
       ...(values["state-dir"] === undefined ? {} : { stateDir: values["state-dir"] }),
       profile: resolve(profile),

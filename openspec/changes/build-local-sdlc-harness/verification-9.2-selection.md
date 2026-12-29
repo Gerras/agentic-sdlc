@@ -8,3 +8,12 @@ directory grant. Its bytes matched the base and only the selected blank
 check ran. Both focused cases passed on Node 24.22.3 with frozen Bun 1.4.5.
 The single outstanding task must be initially eligible. A checkbox is
 insufficient proof of completion.
+
+## Explicit task ID
+
+Four controlled CLI cases passed. Selecting 1.2 among two eligible tasks
+bound Plan and the report to 1.2 on the committed base. The retained key
+and resume returned identical evidence at six submissions. Switching the
+key to 1.1 failed. Omitted, blocked, completed, unknown, duplicate and
+nonlocal selections made no requests. Direct `node v2/cli.ts --help`
+and both protected help scenarios passed on the unbuilt source.
