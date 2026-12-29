@@ -21,6 +21,7 @@ async function main() {
       "max-submissions": { type: "string" },
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
+      feedback: { type: "string" },
       "await-repair-approval": { type: "boolean" },
       "await-plan-approval": { type: "boolean" },
       "await-exhaustion-decision": { type: "boolean" },
@@ -79,7 +80,7 @@ async function main() {
     );
     return;
   }
-  const { cliControls, validateControls } = await import("./cli-controls.js");
+  const { cliControls, operatorInput, validateControls } = await import("./cli-controls.js");
   const taskCount = tokens.filter((token) => "name" in token && token.name === "task").length;
   validateControls(values, taskCount);
   const target = {
@@ -161,23 +162,13 @@ async function main() {
     ) {
       throw new Error("Subscription resume cannot override admitted inputs");
     }
-    if (values.resume) {
-      if (
-        !values["state-dir"] ||
-        values.change ||
-        values["await-repair-approval"] ||
-        values["max-submissions"] !== undefined
-      ) {
-        throw new Error(
-          "Resume requires --resume <run UUID> --state-dir <dir> [--decision <token>]",
-        );
-      }
+    if (values.resume && values["state-dir"]) {
       const { resume } = await import("./start.js");
       const { deliveryCommand } = await import("./cli-report.js");
-      const stateDir = values["state-dir"];
-      const runId = values.resume;
+      const { "state-dir": stateDir, resume: runId } = values;
+      const decision = operatorInput(values.decision, values.feedback);
       await deliveryCommand(
-        (context) => resume(stateDir, runId, values.decision, controller.signal, live, context),
+        (context) => resume(stateDir, runId, decision, controller.signal, live, context),
         live,
         controller.dispose,
       );

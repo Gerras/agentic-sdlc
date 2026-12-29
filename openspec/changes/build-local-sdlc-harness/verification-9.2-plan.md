@@ -16,3 +16,12 @@ An independent two-run probe rejected swapped Plan tokens and a critical
 edit token presented for Plan approval. Stopping the critical run after
 Architecture and Plan left four submissions and no writer. The other run
 kept its original request and accepted at six submissions.
+
+## Written decisions and recovery
+
+Pi Durable 1.7.0 reports duplicate signals by key. The local owner
+commits the exact outcome and feedback in the Run with its native signal
+and checks the receipt digest when the task wakes. Four CLI cases passed.
+After interruption at signal commit, changed feedback was refused at two
+requests. Exact retry accepted once at six, with identical terminal replay.
+A prior Plan approval left a later Repair approval waiting at six requests.

@@ -16,8 +16,32 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
   );
 }
 
+/** Keeps feedback attached to its local Plan decision when the CLI hands it to the owner. */
+export function operatorInput(decision?: string, feedback?: string) {
+  return decision && feedback !== undefined ? { token: decision, feedback } : decision;
+}
+
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>, taskCount: number) {
+  if (
+    values.resume &&
+    !values["qualify-subscription"] &&
+    (!values["state-dir"] ||
+      values.change ||
+      values["await-repair-approval"] ||
+      values["max-submissions"] !== undefined)
+  ) {
+    throw new Error("Resume requires --resume <run UUID> --state-dir <dir> [--decision <token>]");
+  }
+  if (
+    values.feedback !== undefined &&
+    (!values.resume ||
+      !values.decision ||
+      values["subscription-delivery"] ||
+      values["qualify-subscription"])
+  ) {
+    throw new Error("--feedback requires a local Plan decision on resume");
+  }
   if (taskCount > 1) {
     throw new Error("Select exactly one --task");
   }

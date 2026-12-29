@@ -19,6 +19,7 @@ import { durableActivity } from "./durable-wake.js";
 import { readBudget } from "./inference-budget.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
+import { type OperatorInput, replayPlanDecision } from "./plan-decision.js";
 import { deliverDecision } from "./repair-decision.js";
 import { requireAdmissionRisk } from "./risk.js";
 import {
@@ -42,7 +43,7 @@ export class RunBusyError extends Error {}
 export async function ownRun(
   directory: string,
   start: ReservedStart | undefined,
-  decision: string | undefined,
+  decision: OperatorInput | undefined,
   closeSignal: AbortSignal | undefined,
   subscriptionDelivery: boolean,
   context: Context,
@@ -113,8 +114,9 @@ export async function ownRun(
       process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
     }
     const originalTask = await deliveryTask(harness, state, context);
+    const replay = replayPlanDecision(state, decision);
     if (originalTask.state.status === TaskStatus.Terminal) {
-      if (decision !== undefined) {
+      if (decision !== undefined && !replay) {
         throw new Error("Incompatible or stale operator decision");
       }
       const result = await terminalReport(
@@ -129,7 +131,10 @@ export async function ownRun(
       }
       return result;
     }
-    const observing = inspectOnly || Boolean(start && !admitted);
+    const observing =
+      inspectOnly ||
+      Boolean(start && !admitted) ||
+      Boolean(replay && state.pending?.token !== replay.token);
     if (!observing) {
       requireTraversalLimits(state.admission);
       requireAdmissionRisk(state.admission);
