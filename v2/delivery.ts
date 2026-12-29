@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { requireArchitecture } from "./architecture.js";
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { acceptPlan, artifactDigest, requirementsIdentity, requirePlan } from "./bindings.js";
-import { applyPatch, checkout, digest, git, patchBytes } from "./candidate.js";
+import {
+  applyPatch,
+  checkout,
+  digest,
+  git,
+  patchBytes,
+  requireWorkspaceDigest,
+} from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { Role } from "./roles.js";
@@ -32,6 +39,7 @@ export async function planTask(
   replan?: { invocationId: string; evidence: object },
   architecture?: ReturnType<typeof requireArchitecture>,
 ) {
+  requireWorkspaceDigest(inputs.root, inputs.original, "Plan input changed before dispatch");
   const binding = {
     ...invocation(inputs, replan?.invocationId),
     taskId: inputs.task.id,
@@ -63,9 +71,11 @@ export async function planTask(
   if (inputs.pilot && !receipt.toolEvents.some((event) => event.name === "read" && !event.error)) {
     throw new Error("Subscription Plan made no successful file read");
   }
-  if (digest(inputs.root) !== inputs.original) {
-    throw new Error("Read-only Plan changed the admitted candidate");
-  }
+  requireWorkspaceDigest(
+    inputs.root,
+    inputs.original,
+    "Read-only Plan changed the admitted candidate",
+  );
   return { receipt, accepted: acceptPlan(receipt.response, binding, inputs.task) };
 }
 

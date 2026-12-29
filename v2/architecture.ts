@@ -1,7 +1,7 @@
 import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { requireSourceRead } from "./acceptance-review.js";
 import { artifactDigest, requireBinding, roleObject } from "./bindings.js";
-import { digest } from "./candidate.js";
+import { requireWorkspaceDigest } from "./candidate.js";
 import { requireCriticalApproval } from "./critical.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import { ReviewDecision } from "./review.js";
@@ -54,6 +54,7 @@ function designDecision(inputs: DesignInputs, receipt: RoleReceipt, criticalKey?
 export async function reviewArchitecture(inputs: DeliveryInputs, criticalKey?: string) {
   const binding = architectureBinding(inputs, undefined, criticalKey);
   const { task, artifacts, requirements, risk, root, original } = inputs;
+  requireWorkspaceDigest(root, original, "Architecture input changed before dispatch");
   const request = {
     binding,
     task,
@@ -70,9 +71,7 @@ export async function reviewArchitecture(inputs: DeliveryInputs, criticalKey?: s
     binding.invocationId,
     `Assess this task's architecture against the proposal, design and scenarios. Read the affected source. Return JSON with exact binding, decision (approved or changes_requested) and a concrete observation about this design.\n${JSON.stringify(request)}`,
   );
-  if (digest(root) !== original) {
-    throw new Error("Read-only Architecture changed the admitted candidate");
-  }
+  requireWorkspaceDigest(root, original, "Read-only Architecture changed the admitted candidate");
   try {
     return { receipt, result: designDecision(inputs, receipt, criticalKey) };
   } catch (error) {
