@@ -1,10 +1,24 @@
 import { type AcceptedPlan, artifactDigest } from "./bindings.js";
 import { DecisionKind, decisionVersion } from "./durable-contract.js";
+import { splitScopes } from "./split-scope.js";
 import type { RunState } from "./workflow-state.js";
 
 export const PlanAction = { Approve: "approve", Stop: "stop", Revise: "revise" } as const;
 /** The developer can release the Plan, stop or request one bounded revision. */
 export type PlanAction = (typeof PlanAction)[keyof typeof PlanAction];
+
+/** Keeps a version-one split request issued before the scoped fields existed Stop-only. */
+function originalStop(state: RunState, token: string): boolean {
+  const pending = state.pending;
+  return (
+    pending?.kind === DecisionKind.Plan &&
+    pending.token === token &&
+    pending.version === decisionVersion &&
+    pending.choices.length === 1 &&
+    pending.choices[0] === PlanAction.Stop &&
+    !pending.split
+  );
+}
 
 /** Binds the private signal to the exact Plan producer and admitted edit. */
 export function planRequest(
@@ -18,6 +32,7 @@ export function planRequest(
     throw new Error("Invalid Plan approval request");
   }
   const runnable = canApprove && !plan.revision;
+  const split = plan.revision ? splitScopes(state, plan) : undefined;
   const choices: PlanAction[] = runnable
     ? [PlanAction.Approve, PlanAction.Stop]
     : [PlanAction.Stop];
@@ -40,6 +55,14 @@ export function planRequest(
     requirementsDigest: admission.requirementsDigest,
     invocationId: plan.binding.invocationId,
     planDigest: plan.digest,
+    ...(split &&
+      !originalStop(state, token) && {
+        split: {
+          prerequisiteId: split.prerequisite.task.id,
+          childId: split.child.task.id,
+          supported: split.supported,
+        },
+      }),
     choices,
   } as const;
 }

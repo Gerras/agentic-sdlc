@@ -17,10 +17,15 @@ function detail(value: string) {
 /** The trusted inspection snapshot stays local to this prompt. */
 type LocalReport = Awaited<ReturnType<typeof inspectLocalRun>>;
 
-/** Separates the prerequisite and child evidence without presenting a runnable split. */
-function splitDetails({ prerequisite, child }: PlanRevision, steps: readonly string[]) {
+/** Separates the prerequisite and child evidence and explains the current decision boundary. */
+function splitDetails(
+  { prerequisite, child }: PlanRevision,
+  steps: readonly string[],
+  supported: boolean,
+) {
   return [
     "Split proposal for inspection only. Stop is the only available decision.",
+    ...(supported ? [] : ["This split is outside the supported local delivery policy."]),
     `Prerequisite: ${detail(prerequisite.id)}`,
     ...prerequisite.checks.map((check) => `Check: ${detail(check)}`),
     ...prerequisite.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
@@ -54,7 +59,11 @@ function planDetails(report: LocalReport) {
       : []),
     ...accepted.writeScope.map((path) => `Write scope: ${detail(path)}`),
     ...(accepted.revision
-      ? splitDetails(accepted.revision, accepted.steps)
+      ? splitDetails(
+          accepted.revision,
+          accepted.steps,
+          report.pending?.kind === DecisionKind.Plan && report.pending.split?.supported === true,
+        )
       : [
           ...accepted.checks.map((check) => `Check: ${detail(check)}`),
           ...accepted.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),

@@ -1,0 +1,9 @@
+# Scoped split delivery
+
+## Scope and eligibility
+
+On #125 the ordinary CLI parked after four controlled submissions with Stop only. Attempted approval ran no writer. The native root already supports atomic checkpoint and document commits, and the writer uses a native effect memo. The original delivery path expects one candidate plus any Repair and cannot treat the prerequisite as an accepted delivery.
+
+The revised request derives two scoped views from the verified Plan and the original admission. The existing private decision identifies both tasks and whether the local route supports the proposed split. The first step keeps Stop only. Four split tests passed on Node 24.22.3 with frozen Bun 1.4.5 dependencies. The scope test with Repair approval configured stayed inspection-only.
+
+The coordinator reproduced a refusal of Stop when a version-one request from #125 reopened under the new request shape. Revalidation now preserves that original Stop-only shape when the native checkpoint, current request and Plan match. The request cannot acquire approval.
