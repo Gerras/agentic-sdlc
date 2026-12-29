@@ -1,7 +1,8 @@
 import type { Context } from "@earendil-works/chord/context";
 import { pilotReport } from "./pilot-report.js";
 import { withProgress } from "./progress.js";
-import { interactiveReport, safeLabel } from "./progress-view.js";
+import { safeLabel } from "./progress-activity.js";
+import { interactiveReport } from "./progress-view.js";
 import type { start } from "./start.js";
 import { RunStatus } from "./workflow-state.js";
 

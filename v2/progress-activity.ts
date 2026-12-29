@@ -1,7 +1,49 @@
 import type { TaskGraphNode } from "@earendil-works/pi-durable";
+import { replaceControlCharacters, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { DeliveryTaskKind, RepairTaskKind, TaskStatus } from "./durable-contract.js";
-import { safeLabel } from "./progress-view.js";
+import type { budgetSummary } from "./inference-budget.js";
+import { PlanAction } from "./plan-decision.js";
 import { ActivityKind, type RoleActivity } from "./role-activity.js";
+import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
+
+const labelLimit = 160;
+const labelScanLimit = labelLimit * 4;
+
+/** Bounds a displayed label and neutralizes terminal escapes, controls and absolute host paths. */
+export function safeLabel(value: string) {
+  const label = replaceControlCharacters(stripTerminalSequences(value.slice(0, labelScanLimit)))
+    .replace(/\p{Cf}/gu, " ")
+    .trim();
+  if (/[A-Za-z]:[\\/]|\\\\|(?:^|[\s("'=])\/(?:\/|[^/\s])/u.test(label)) {
+    return "[private label]";
+  }
+  return label.slice(0, labelLimit);
+}
+
+/** Reports separate reserved, spent and observed quantities from the native budget document. */
+export function budgetProgress(budget: ReturnType<typeof budgetSummary>) {
+  return `Budget ${budget.settled} spent | ${budget.held} held | ${budget.remaining}/${budget.maximumSubmissions} left | ${budget.observedUsage.totalTokens} observed tokens`;
+}
+
+/** Describes the actual Plan decision separately from the model's validated output. */
+export function planProgress(state: RunState) {
+  if (!state.plan) {
+    return "Plan pending";
+  }
+  if (!state.admission.awaitPlanApproval) {
+    return "Plan accepted";
+  }
+  if (state.status === RunStatus.Cancelled || state.status === RunStatus.Cancelling) {
+    return "Plan review stopped";
+  }
+  const decision = state.decisions.findLast((item) => item.kind === DecisionKind.Plan);
+  if (decision?.action === PlanAction.Stop) {
+    return "Plan declined by developer";
+  }
+  return decision?.action === PlanAction.Approve
+    ? "Plan approved by developer"
+    : "Plan ready for review";
+}
 
 /** Describes the live application phase in operator terms, without reporting future work as complete. */
 export function stageProgress(task: TaskGraphNode) {
