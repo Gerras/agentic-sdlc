@@ -18,3 +18,9 @@ All nine exhaustion and replan tests then passed sequentially on Node 24.22.3.
 The local `--review-exhaustion` prompt releases the owner before displaying B. It uses the same Pi terminal list and feedback input as Plan. Both views use the recorded choices. The prompt shows both attempts, the mapped finding, named test counts, scope and remaining capacity. The bounded diff flags masked lines and directs the operator to the private report for full evidence.
 
 The eleven prompt, Plan decision and exhaustion tests passed on Node 24.22.3. Escape left the private report unchanged at ten submissions. Reopening and choosing replan with feedback produced one proposal at twelve. The terminal omitted the private token, host path, raw observation and test output. Direct source help and both protected help scenarios passed. An independent Windows ConPTY check at zero capacity offered only Stop and recorded feedback without another submission.
+
+## Operator authority and recovery
+
+The read-only Review worker received the actual pending request ID and a replan response. Its normal file preflight refused writes in the candidate and outside it to the workflow database. A fresh CLI inspection showed the same request, no decisions and no continuation at ten submissions. The trusted CLI accepted one replan while an older prompt remained open. Its later Stop was refused. Identical replay preserved the report bytes, one traversal and twelve submissions.
+
+Both prompt tests passed. Combined Windows Node 24.22.3 `node --run check` passed 254/254 with zero failures, cancellations or skips on four logical processors. Strict OpenSpec validation passed for all three changes. This evidence covers the Review B decision portion of 9.2.
