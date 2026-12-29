@@ -31,6 +31,9 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 }
 
 const safeDiagnostics = new Set([
+  "No initially eligible tasks. Inspect dependencies with --list-tasks",
+  "Selected revision changed. Inspect the change again",
+  "--pick-task requires a terminal. Use --task <id> for unattended starts",
   "Pi initialization failed",
   "Start requires a nonempty request key",
   "Conflicting start request key",

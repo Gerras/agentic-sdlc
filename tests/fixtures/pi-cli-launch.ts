@@ -32,10 +32,14 @@ export function cliLauncher(
     let killed = false;
     const marker = Promise.withResolvers<{ runId: string; pid: number; repairTask: number }>();
     const admitted = Promise.withResolvers<{ runId: string; pid: number }>();
+    const picker = Promise.withResolvers<void>();
     let identified: { runId: string; pid: number; repairTask: number } | undefined;
     let admittedIdentity: { runId: string; pid: number } | undefined;
     child.stdout.on("data", (data) => {
       stdout += String(data);
+      if (stdout.includes("Up/down to select")) {
+        picker.resolve();
+      }
     });
     child.stderr.on("data", (data) => {
       stderr += String(data);
@@ -81,6 +85,7 @@ export function cliLauncher(
       done,
       marker: marker.promise,
       admitted: admitted.promise,
+      picker: picker.promise,
       close: () => child.stdin.write("close\n"),
       input: (value: string) => child.stdin.write(value),
       endInput: (value: string) => child.stdin.end(value),

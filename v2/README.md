@@ -28,6 +28,8 @@ Inspect the committed task graph with `node --run start -- --list-tasks --projec
 
 For local delivery, use `--task <id>` to select one initially eligible task from the pinned change. Omit it only when a single task is outstanding. A checked prerequisite alone cannot release its dependent. Selection belongs to the start request and cannot be changed on resume.
 
+On a terminal, use `--pick-task` instead of `--task` with an explicit `--change`. Use Up and Down to inspect tasks, Enter to confirm an eligible task, or Escape to leave without starting a run. If the selected revision moves during selection, inspect the change again. Redirected starts require an explicit ID when multiple tasks are outstanding.
+
 Use a retained caller-generated `--request-key` when retrying a start whose reply may have been lost. The state directory's native Durable `starts.sqlite` catalog reserves one UUID, request fingerprint and original start position. Conflicting inputs under the same key are refused. A fresh intentional start uses a fresh key. If the run is already admitted, start replay inspects its committed state or returns its original terminal report. It never resumes the native task, refreshes authentication or delivers an operator decision. A busy result identifies the existing UUID. Use the explicit `--resume` command to continue admitted work.
 
 ```sh

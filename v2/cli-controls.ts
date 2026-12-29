@@ -17,7 +17,10 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
 }
 
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
-export function validateControls(values: Record<string, unknown>) {
+export function validateControls(values: Record<string, unknown>, taskCount: number) {
+  if (taskCount > 1) {
+    throw new Error("Select exactly one --task");
+  }
   if (values["list-tasks"]) {
     const allowed = ["list-tasks", "project", "change", "revision", "spec-root"];
     if (!values.change || Object.keys(values).some((key) => !allowed.includes(key))) {
@@ -42,14 +45,17 @@ export function validateControls(values: Record<string, unknown>) {
       "History requires --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
     );
   }
+  if (values["pick-task"] && (!values.change || values.task !== undefined || values.decision)) {
+    throw new Error("--pick-task requires an explicit change and no other task or decision");
+  }
   if (
-    values.task !== undefined &&
+    (values.task !== undefined || values["pick-task"]) &&
     (values.resume ||
       values.history ||
       values["qualify-subscription"] ||
       values["subscription-delivery"])
   ) {
-    throw new Error("--task requires a local delivery start");
+    throw new Error("Task selection requires a local delivery start");
   }
   if (
     (values["await-exhaustion-decision"] || values["max-traversals"] !== undefined) &&
