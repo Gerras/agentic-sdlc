@@ -92,10 +92,11 @@ export async function planTask(
 /** Binds proposal validation to the charged, local pre-writer revision and its exact decision. */
 export function revisionAuthority(state: RunState): RevisionAuthority | undefined {
   const { admission, replan } = state;
-  const parent = replan?.previousPlan?.accepted;
-  if (!parent || !admission.awaitPlanApproval || admission.pilot || !admission.occupiedTaskIds) {
+  const previous = replan?.previousPlan;
+  if (!previous || !admission.awaitPlanApproval || admission.pilot || !admission.occupiedTaskIds) {
     return;
   }
+  const parent = validateReceipt(state, previous);
   const choice = requirePlanChoice(state, parent, PlanAction.Revise);
   return {
     parentInvocationId: parent.binding.invocationId,
@@ -106,11 +107,14 @@ export function revisionAuthority(state: RunState): RevisionAuthority | undefine
   };
 }
 
-/** Revalidates the original receipt against the admitted inputs before a Plan decision. */
-export function requirePlanReceipt(state: RunState) {
-  requireArchitecture(state);
-  const { admission, plan } = state;
-  if (!plan || admission.requirementsDigest !== requirementsIdentity(admission)) {
+/** Rechecks the actual producer and body for either the original or the proposed Plan. */
+function validateReceipt(
+  state: RunState,
+  plan: NonNullable<RunState["plan"]>,
+  authority?: RevisionAuthority,
+) {
+  const { admission } = state;
+  if (admission.requirementsDigest !== requirementsIdentity(admission)) {
     throw new Error("Acceptance governing inputs changed");
   }
   requirePlan(plan.accepted, {
@@ -118,7 +122,6 @@ export function requirePlanReceipt(state: RunState) {
     requirementsDigest: admission.requirementsDigest,
     taskId: admission.task.id,
   });
-  const authority = plan.accepted.revision ? revisionAuthority(state) : undefined;
   const reparsed = acceptPlan(
     plan.receipt.response,
     plan.accepted.binding,
@@ -137,6 +140,20 @@ export function requirePlanReceipt(state: RunState) {
     requirePilotReceipt(plan.receipt, admission.pilot);
   }
   return plan.accepted;
+}
+
+/** Validates the retained parent before using its decision to authorize a revision. */
+export function requirePlanReceipt(state: RunState) {
+  requireArchitecture(state);
+  const { plan } = state;
+  if (!plan) {
+    throw new Error("Acceptance governing inputs changed");
+  }
+  return validateReceipt(
+    state,
+    plan,
+    plan.accepted.revision ? revisionAuthority(state) : undefined,
+  );
 }
 
 /** Rechecks approval before a writer, Repair or acceptance can rely on this Plan. */
