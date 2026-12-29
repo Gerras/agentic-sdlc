@@ -4,64 +4,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { change, fixture } from "./fixtures/pi-project.js";
-import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { commitFixture } from "./fixtures/pi-risk.js";
-
-/** Commits a second stable task while leaving the working tree's single-task mapping intact. */
-function addTask(
-  target: { project: string; base: string },
-  dependsOn: string[],
-  checked: boolean,
-  separateCheck = false,
-) {
-  const path = `openspec/changes/${change}/tasks.md`;
-  const scenario = "quantity#Preserve%20zero/Stored%20zero";
-  const task = { scenarios: [scenario], writeScope: ["src/quantity.mjs"], checks: ["quantity"] };
-  const mapping = {
-    "1.1": { ...task, dependsOn: [] },
-    "1.2": separateCheck
-      ? {
-          dependsOn,
-          scenarios: ["quantity#Preserve%20blank/Missing%20quantity"],
-          writeScope: ["src/quantity.mjs", "checks"],
-          checks: ["blank"],
-        }
-      : { ...task, dependsOn },
-  };
-  const tasks = `## Tasks
-
-- [${checked ? "x" : " "}] 1.1 Render zero
-- [ ] 1.2 Check zero
-
-\`\`\`harness-tasks
-${JSON.stringify(mapping)}
-\`\`\`
-`;
-  commitFixture(target, path, tasks);
-}
-
-const pickerTTY = {
-  preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
-  env: { PI_TEST_STDIN_TTY: "1", PI_TEST_STDOUT_TTY: "1" },
-};
-
-test("the terminal picker confirms the same task and start key as explicit selection", async (t) => {
-  const run = await recoveryProject(t, "approve", undefined, pickerTTY);
-  addTask(run.target, [], false);
-  const args = ["--project", run.target.project, "--change", change, "--request-key", "pick"];
-  const picking = run.launch([...args, "--pick-task", "--controls"]);
-  await event(picking.picker);
-  picking.input("\x1b[B\r");
-  const result = await picking.done;
-  assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /"task": "1.2"/u);
-  assert.match(result.stdout, /"status": "accepted"/u);
-  assert.match(result.stderr, /Task 1.2/u);
-  assert.ok(!result.stdout.includes(run.target.project));
-  const replay = await run.launch([...args, "--task", "1.2"]).done;
-  assert.equal(replay.stdout, result.stdout.slice(result.stdout.indexOf("{")));
-  assert.equal(run.provider.arrivals.length, 6);
-});
+import { addTask } from "./fixtures/pi-selection.js";
 
 test("a checked prerequisite alone cannot release its dependent", async (t) => {
   const run = await recoveryProject(t, "approve", undefined, { maximumSubmissions: 1 });
