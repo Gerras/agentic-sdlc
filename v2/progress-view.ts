@@ -18,8 +18,6 @@ function action(state: {
   status: RunState["status"];
   decisions: RunState["decisions"];
   pending?: RunState["pending"];
-  traversals?: ReturnType<typeof report>["traversals"];
-  budget?: ReturnType<typeof report>["budget"];
   authPending?: RunState["authPending"];
   budgetBlocker?: string | undefined;
 }) {
@@ -39,28 +37,21 @@ function action(state: {
     return "Restore subscription, then explicitly resume the original run.";
   }
   if (state.pending) {
-    if (state.pending.kind === DecisionKind.Plan) {
+    if (
+      state.pending.kind === DecisionKind.Plan ||
+      state.pending.kind === DecisionKind.Exhaustion
+    ) {
+      const plan = state.pending.kind === DecisionKind.Plan;
+      const message = plan ? "Plan decision pending" : "Review rejected B";
+      const flag = plan ? "--review-plan" : "--review-exhaustion";
       const choices = state.pending.choices
         .map((action) => `${action}:<pending-token>`)
         .join(" or ");
-      return `Plan decision pending. Resume with --review-plan or use --decision ${choices} from the private report.`;
+      return `${message}. Resume with ${flag} or use --decision ${choices} from the private report.`;
     }
     if (state.pending.kind === DecisionKind.Critical) {
       const { edit, base } = state.pending;
       return `Critical edit of ${safeLabel(edit.scope.join(", "))} at ${safeLabel(base)}. Developer: inspect the private report and resume with --decision approve:<pending-token> or stop:<pending-token>.`;
-    }
-    if (state.pending.kind === DecisionKind.Exhaustion) {
-      if (!state.traversals || !state.budget) {
-        return "Review rejected B. Developer: inspect the private report for the pending decision.";
-      }
-      if (
-        state.traversals.run.remaining > 0 &&
-        state.traversals.replan?.remaining &&
-        state.budget.remaining > 0
-      ) {
-        return "Review rejected B. Developer: inspect the private report. Resume with --decision stop:<pending-token> or replan:<pending-token>.";
-      }
-      return "Review rejected B. Developer: inspect the private report and stop with --resume and --decision stop:<pending-token>.";
     }
     const requested =
       state.pending.kind === DecisionKind.ApproveRepair
@@ -84,18 +75,13 @@ function action(state: {
   return undefined;
 }
 
-/** Projects the committed Run into trusted progress labels without raw role or check contents. */
-export function runProgress(state: RunState) {
-  const lines = [
-    `Change ${safeLabel(state.admission.change)} | Task ${safeLabel(state.admission.task.id)}: ${safeLabel(state.admission.task.description)}`,
-    planProgress(state),
-  ];
-  if (state.plan) {
-    lines.push(
-      `Planned checks: ${safeLabel(state.plan.accepted.checks.join(", "))} | Write scope: ${safeLabel(state.plan.accepted.writeScope.join(", "))}`,
-    );
-  }
-  for (const [index, attempt] of state.attempts.entries()) {
+/** Shows effective checks and mapped findings from sealed attempts, omitting private observations. */
+export function attemptProgress(
+  attempts: RunState["attempts"],
+  requirements: readonly Pick<RunState["admission"]["requirements"][number], "id" | "scenario">[],
+) {
+  const lines: string[] = [];
+  for (const [index, attempt] of attempts.entries()) {
     const label = index === 0 ? "A" : "B";
     lines.push(`Candidate ${label} ${candidateReference(attempt.candidate.digest)} sealed`);
     for (const check of attempt.checks) {
@@ -116,20 +102,35 @@ export function runProgress(state: RunState) {
       lines.push(`Review ${label}: ${safeLabel(review.decision)}`);
     }
     for (const item of attempt.feature?.scenarios ?? []) {
-      const scenario = state.admission.requirements.find((entry) => entry.id === item.scenarioId);
+      const scenario = requirements.find((entry) => entry.id === item.scenarioId);
       lines.push(
         `Feature ${label}: ${safeLabel(scenario?.scenario ?? item.scenarioId)} ${item.passed ? "passed" : "failed"}`,
       );
     }
     if (review && "finding" in review) {
       const { finding } = review;
-      const scenario = state.admission.requirements.find((item) => item.id === finding.scenarioId);
+      const scenario = requirements.find((item) => item.id === finding.scenarioId);
       const title = index === 0 ? "Review finding" : "Review B finding";
       lines.push(
         `${title}: ${safeLabel(scenario?.scenario ?? finding.scenarioId)} on candidate ${candidateReference(finding.candidateDigest)}. Detail in private report.`,
       );
     }
   }
+  return lines;
+}
+
+/** Projects the committed Run into trusted progress labels without raw role or check contents. */
+export function runProgress(state: RunState) {
+  const lines = [
+    `Change ${safeLabel(state.admission.change)} | Task ${safeLabel(state.admission.task.id)}: ${safeLabel(state.admission.task.description)}`,
+    planProgress(state),
+  ];
+  if (state.plan) {
+    lines.push(
+      `Planned checks: ${safeLabel(state.plan.accepted.checks.join(", "))} | Write scope: ${safeLabel(state.plan.accepted.writeScope.join(", "))}`,
+    );
+  }
+  lines.push(...attemptProgress(state.attempts, state.admission.requirements));
   if (state.activeCheck) {
     const check = state.activeCheck;
     lines.push(

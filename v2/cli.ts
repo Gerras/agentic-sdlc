@@ -23,6 +23,7 @@ async function main() {
       decision: { type: "string" },
       feedback: { type: "string" },
       "review-plan": { type: "boolean" },
+      "review-exhaustion": { type: "boolean" },
       "await-repair-approval": { type: "boolean" },
       "await-plan-approval": { type: "boolean" },
       "await-exhaustion-decision": { type: "boolean" },
@@ -46,7 +47,7 @@ async function main() {
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
-    console.log("Review a pending Plan: --resume <run UUID> --state-dir <dir> --review-plan");
+    console.log("Resume on a terminal with --review-plan or --review-exhaustion.");
     console.log(
       "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token>, stop:<pending-token> or revise:<pending-token> when offered. Add optional --feedback <text>.",
     );
@@ -169,9 +170,9 @@ async function main() {
       const { deliveryCommand } = await import("./cli-report.js");
       const { "state-dir": stateDir, resume: runId } = values;
       let decision = operatorInput(values.decision, values.feedback);
-      if (values["review-plan"]) {
-        const { reviewPlan } = await import("./cli-plan.js");
-        decision = await reviewPlan(stateDir, runId);
+      if (values["review-plan"] || values["review-exhaustion"]) {
+        const { reviewDecision } = await import("./cli-plan.js");
+        decision = await reviewDecision(stateDir, runId, Boolean(values["review-exhaustion"]));
         if (!decision) {
           return;
         }
@@ -183,11 +184,8 @@ async function main() {
       );
       return;
     }
-    if (
-      !values.change ||
-      (values.workflow ?? deliveryWorkflow) !== deliveryWorkflow ||
-      values.decision
-    ) {
+    const workflow = values.workflow ?? deliveryWorkflow;
+    if (!values.change || workflow !== deliveryWorkflow || values.decision) {
       throw new Error(usage);
     }
     const profile = live

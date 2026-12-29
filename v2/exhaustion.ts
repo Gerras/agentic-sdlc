@@ -69,6 +69,7 @@ function requestFor(state: RunState, token: string, canReplan: boolean) {
     base: admission.base,
     task: admission.task.id,
     scope: admission.task.writeScope,
+    scenarios: admission.requirements.map(({ id, scenario }) => ({ id, scenario })),
     requirementsDigest: admission.requirementsDigest,
     invocationId: review.binding.invocationId,
     choices: canReplan ? [ExhaustionAction.Stop, ExhaustionAction.Replan] : [ExhaustionAction.Stop],

@@ -12,3 +12,9 @@ The private Review B request binds the exact run, task, approved scope, revision
 
 The ordinary CLI retained Plan feedback and separate Repair consent through a later Stop at ten controlled submissions. The replan test killed the owner after the signal and again after the successor checkpoint. The two new submissions used the exact B finding and feedback, and equivalent replay, conflicting Stop and changed feedback caused no additional sends. A first assertion compared the inspection-only resume hint with ordinary resume, and a subsequent Repair completion produced empty stdout with no captured cause. The test now compares durable evidence and includes stderr if the child produces no report.
 All nine exhaustion and replan tests then passed sequentially on Node 24.22.3.
+
+## Terminal inspection
+
+The local `--review-exhaustion` prompt releases the owner before displaying B. It uses the same Pi terminal list and feedback input as Plan. Both views use the recorded choices. The prompt shows both attempts, the mapped finding, named test counts, scope and remaining capacity. The bounded diff flags masked lines and directs the operator to the private report for full evidence.
+
+The eleven prompt, Plan decision and exhaustion tests passed on Node 24.22.3. Escape left the private report unchanged at ten submissions. Reopening and choosing replan with feedback produced one proposal at twelve. The terminal omitted the private token, host path, raw observation and test output. Direct source help and both protected help scenarios passed. An independent Windows ConPTY check at zero capacity offered only Stop and recorded feedback without another submission.
