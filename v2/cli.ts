@@ -22,6 +22,7 @@ async function main() {
       "close-on-input": { type: "boolean" },
       decision: { type: "string" },
       "await-repair-approval": { type: "boolean" },
+      "await-plan-approval": { type: "boolean" },
       "await-exhaustion-decision": { type: "boolean" },
       "max-traversals": { type: "string" },
       project: { type: "string" },
@@ -43,6 +44,9 @@ async function main() {
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
+    console.log(
+      "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token> or stop:<pending-token>.",
+    );
     console.log(
       "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
     );
@@ -97,12 +101,8 @@ async function main() {
   try {
     if (values.history && values["state-dir"] && values.change) {
       const { history } = await import("./run-history.js");
-      const report = await history(
-        values["state-dir"],
-        target.project,
-        target.specRoot,
-        values.change,
-      );
+      const { project, specRoot } = target;
+      const report = await history(values["state-dir"], project, specRoot, values.change);
       console.log(JSON.stringify(report, null, 2));
       return;
     }
@@ -214,6 +214,7 @@ async function main() {
       profile: resolve(profile),
       model,
       awaitRepairApproval: values["await-repair-approval"] ?? false,
+      awaitPlanApproval: values["await-plan-approval"] ?? false,
       awaitExhaustionDecision: values["await-exhaustion-decision"] ?? false,
       ...(maxTraversals === undefined ? {} : { maximumTraversals: Number(maxTraversals) }),
       ...(maxSubmissions === undefined ? {} : { maximumSubmissions: Number(maxSubmissions) }),

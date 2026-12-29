@@ -52,6 +52,12 @@ function action(state: {
     return "Restore subscription, then explicitly resume the original run.";
   }
   if (state.pending) {
+    if (state.pending.kind === DecisionKind.Plan) {
+      const choices = state.pending.choices
+        .map((action) => `${action}:<pending-token>`)
+        .join(" or ");
+      return `Plan decision pending. Inspect the private report and resume with --decision ${choices}.`;
+    }
     if (state.pending.kind === DecisionKind.Critical) {
       const { edit, base } = state.pending;
       return `Critical edit of ${safeLabel(edit.scope.join(", "))} at ${safeLabel(base)}. Developer: inspect the private report and resume with --decision approve:<pending-token> or stop:<pending-token>.`;
@@ -174,6 +180,9 @@ function remainingWork(value: ReturnType<typeof report>) {
   const check = value.activeCheck ?? value.cancelledCheck;
   if (check) {
     return `Check ${safeLabel(check.check.name)} needs a fresh result`;
+  }
+  if (value.pending?.kind === DecisionKind.Plan) {
+    return "Plan decision before Implement";
   }
   if (value.pending?.kind === DecisionKind.Critical) {
     return "Critical edit decision after resume";

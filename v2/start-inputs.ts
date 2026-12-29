@@ -22,6 +22,7 @@ export interface StartRequest {
   profile: string;
   model: string;
   awaitRepairApproval?: boolean;
+  awaitPlanApproval?: boolean;
   awaitExhaustionDecision?: boolean;
   maximumTraversals?: number;
   maximumSubmissions?: number;
@@ -70,6 +71,9 @@ export function resolveTarget(request: Pick<StartRequest, "project" | "specRoot"
 
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
+  if (request.subscriptionDelivery && request.awaitPlanApproval) {
+    throw new Error("Plan approval requires a local delivery start");
+  }
   if (request.taskId !== undefined && (request.subscriptionDelivery || !request.taskId.trim())) {
     throw new Error("Task selection requires a local start and a nonempty task ID");
   }
@@ -125,6 +129,7 @@ export async function resolveStart(request: StartRequest) {
     specRoot,
     change: request.change,
     requestKey: request.requestKey,
+    ...(request.awaitPlanApproval ? { awaitPlanApproval: true as const } : {}),
     ...(request.awaitExhaustionDecision ? { exhaustionTraversalLimit: traversalLimits.run } : {}),
     fingerprint: artifactDigest({
       project,
@@ -140,6 +145,7 @@ export async function resolveStart(request: StartRequest) {
       maximumSubmissions,
       traversalLimits,
       awaitRepairApproval: request.awaitRepairApproval ?? false,
+      awaitPlanApproval: request.awaitPlanApproval ?? false,
       awaitExhaustionDecision: request.awaitExhaustionDecision ?? false,
     }),
   };

@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
-import type { Harness, TaskRuntime, Tx } from "@earendil-works/pi-durable";
+import type { Harness, TaskId, TaskRuntime, Tx } from "@earendil-works/pi-durable";
 import { SignalKind, TaskStatus } from "./durable-contract.js";
 import { readBudget } from "./inference-budget.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { type DeliveryInputs, deliveryInputs } from "./invoke.js";
 import type { initializePi } from "./roles.js";
-import { initializeSubscription } from "./subscription-session.js";
+import { initializeSubscription, type SubscriptionBlock } from "./subscription-session.js";
 import { ProbeRetry } from "./subscription-task.js";
 import { type RunState, RunStatus, readTransactionalRun, writeRun } from "./workflow-state.js";
 
 /** Native SDK profile already authorized for this phase, so dispatch need not resolve it again. */
 type Prepared = Awaited<ReturnType<typeof initializePi>>;
+
+/** A native sleeping subscription phase waits for reauthentication on its own private signal. */
+export interface PendingAuthentication {
+  token: string;
+  taskId: TaskId;
+  phase: string;
+  blocker: SubscriptionBlock;
+}
 
 /** Prepares only the live route. A null result is a committed auth pause; undefined preserves the controlled or exhausted path. */
 export async function preparePilotRole<S extends { phase: string }, R>(

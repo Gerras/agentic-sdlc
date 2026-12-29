@@ -13,6 +13,7 @@ import {
 } from "./candidate.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
+import { requirePlanApproval } from "./plan-decision.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -79,8 +80,8 @@ export async function planTask(
   return { receipt, accepted: acceptPlan(receipt.response, binding, inputs.task) };
 }
 
-/** Revalidates the Plan receipt and approved governing inputs before downstream authorization. */
-export function requireCurrentPlan(state: RunState) {
+/** Revalidates the original receipt against the admitted inputs before a Plan decision. */
+export function requirePlanReceipt(state: RunState) {
   requireArchitecture(state);
   const { admission, plan } = state;
   if (!plan || admission.requirementsDigest !== requirementsIdentity(admission)) {
@@ -104,4 +105,13 @@ export function requireCurrentPlan(state: RunState) {
     requirePilotReceipt(plan.receipt, admission.pilot);
   }
   return plan.accepted;
+}
+
+/** Rechecks approval before a writer, Repair or acceptance can rely on this Plan. */
+export function requireCurrentPlan(state: RunState) {
+  const plan = requirePlanReceipt(state);
+  if (state.admission.awaitPlanApproval) {
+    requirePlanApproval(state, plan);
+  }
+  return plan;
 }

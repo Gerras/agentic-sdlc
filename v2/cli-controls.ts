@@ -49,13 +49,13 @@ export function validateControls(values: Record<string, unknown>, taskCount: num
     throw new Error("--pick-task requires an explicit change and no other task or decision");
   }
   if (
-    (values.task !== undefined || values["pick-task"]) &&
+    (values.task !== undefined || values["pick-task"] || values["await-plan-approval"]) &&
     (values.resume ||
       values.history ||
       values["qualify-subscription"] ||
       values["subscription-delivery"])
   ) {
-    throw new Error("Task selection requires a local delivery start");
+    throw new Error("Task selection and Plan approval require a local delivery start");
   }
   if (
     (values["await-exhaustion-decision"] || values["max-traversals"] !== undefined) &&

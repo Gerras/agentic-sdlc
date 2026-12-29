@@ -6,6 +6,7 @@ import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
 import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
+import { requirePlanDecision } from "./plan-decision.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
   type CandidateDecision,
@@ -29,7 +30,9 @@ export async function deliverDecision(
   if (!pending) {
     throw new Error("Incompatible or stale operator decision");
   }
-  if (pending.kind === DecisionKind.Critical) {
+  if (pending.kind === DecisionKind.Plan) {
+    requirePlanDecision(state, pending, decision, checkpoint, initialBudget.remaining);
+  } else if (pending.kind === DecisionKind.Critical) {
     requireCriticalDecision(state, pending, decision, checkpoint);
   } else if (pending.kind === DecisionKind.Exhaustion) {
     requireExhaustion(state, pending, decision);
@@ -46,7 +49,8 @@ export async function deliverDecision(
   // A duplicate key does not prove the operator sent the same value. Resume the original signal.
   if (
     delivered !== "delivered" &&
-    (pending.kind === DecisionKind.Critical ||
+    (pending.kind === DecisionKind.Plan ||
+      pending.kind === DecisionKind.Critical ||
       pending.kind === DecisionKind.Exhaustion ||
       delivered !== "duplicate")
   ) {
