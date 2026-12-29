@@ -27,3 +27,9 @@ The original receipt now passes the same producer, mapping and digest checks as 
 The direct Plan validation regression rejects missing, ambiguous and substituted sources, occupied IDs, increased risk, invalid dependencies, lost coverage and expanded scope. The approved decision contributes to the revised digest. The corrected pending-Plan inspection path passed all seven focused CLI cases. GitHub CI passed on each of the first four drafts.
 
 The preliminary Windows run used the earlier inspection condition and passed 257 of 258 tests. The synthetic subscription close case timed out awaiting a process effect after 94.055 seconds. The focused repeat on the corrected tree timed out in the same case after 93.535 seconds. Both left a held loopback connection. Only the isolated synthetic qualifier and its test process were stopped to release the fixture. The cause is under investigation. The Windows rerun uses the final source and unchanged expectations.
+
+## Synthetic subscription fixture
+
+The coordinator reproduced the delay with Node 24.22.3 and forced garbage collection after loopback receipt. The production request's signal fired, but the extra Request copies in the test fixture missed the abort. The fixture now forwards the original signal directly to the loopback fetch and keeps the URL and redirect guards.
+
+All fifteen subscription tests passed, including the held request, two reopens, redirect refusal and failed refresh. Four additional disposable CLI probes each ran three forced collections on the close input and exited without a response from the held endpoint. The assertions, timeouts and production transport stayed unchanged.

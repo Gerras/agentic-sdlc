@@ -26,7 +26,10 @@ if (endpoint && /[\\/]dist[\\/]v2[\\/]cli\.js$/u.test(process.argv[1] ?? "")) {
   }
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
+    // Preserve the production request's signal through the loopback fetch. An intermediate
+    // Request can lose its abort link when Node collects it while the answer is still held.
+    const request =
+      input instanceof Request && init === undefined ? input : new Request(input, init);
     const url = new URL(request.url);
     if (
       url.href !== "https://chatgpt.com/backend-api/codex/responses" &&
@@ -35,7 +38,7 @@ if (endpoint && /[\\/]dist[\\/]v2[\\/]cli\.js$/u.test(process.argv[1] ?? "")) {
       throw new Error("Unexpected network request in subscription qualification");
     }
     assert.equal(request.redirect, "error");
-    const redirected = new Request(new URL(url.pathname, endpoint), {
+    return original(new URL(url.pathname, endpoint), {
       method: request.method,
       headers: request.headers,
       body: request.body,
@@ -43,6 +46,5 @@ if (endpoint && /[\\/]dist[\\/]v2[\\/]cli\.js$/u.test(process.argv[1] ?? "")) {
       redirect: request.redirect,
       ...{ duplex: "half" as const },
     });
-    return original(redirected);
   };
 }
