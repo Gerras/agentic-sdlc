@@ -16,7 +16,7 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
   );
 }
 
-/** Keeps feedback attached to its local Plan decision when the CLI hands it to the owner. */
+/** Keeps feedback attached to its local decision when the CLI hands it to the owner. */
 export function operatorInput(decision?: string, feedback?: string) {
   return decision && feedback !== undefined ? { token: decision, feedback } : decision;
 }
@@ -46,7 +46,7 @@ export function validateControls(values: Record<string, unknown>, taskCount: num
       values["subscription-delivery"] ||
       values["qualify-subscription"])
   ) {
-    throw new Error("--feedback requires a local Plan decision on resume");
+    throw new Error("--feedback requires a local Plan or Review decision on resume");
   }
   if (taskCount > 1) {
     throw new Error("Select exactly one --task");

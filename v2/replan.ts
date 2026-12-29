@@ -66,16 +66,17 @@ function requireReplan(state: RunState, invocationId: string, decisionDigest?: s
   if (decision?.kind !== DecisionKind.Exhaustion || decision.action !== ExhaustionAction.Replan) {
     throw new Error("Missing or stale replan authorization");
   }
-  const { action: _action, ...pending } = decision;
-  const { plan, repaired } = requireExhaustionEvidence(
-    { ...state, decisions: state.decisions.slice(0, -1) },
-    pending,
-  );
+  if (artifactDigest(decision) !== decisionDigest) {
+    throw new Error("Review decision changed after signaling");
+  }
+  const { action: _action, feedback, ...pending } = decision;
+  const { plan, repaired } = requireExhaustionEvidence(state, pending, true);
   return {
     root: repaired.root,
     original: repaired.candidate.digest,
     evidence: {
       previousPlan: plan,
+      ...(feedback === undefined ? {} : { feedback }),
       repairCause: state.repairCause,
       candidate: repaired.candidate,
       review: repaired.review?.result,
@@ -96,7 +97,7 @@ export const proposeReplan: PhaseHandler<
   const state = await readRun(runtime, runtime.conversationId, context);
   const decision = state.decisions.at(-1);
   const signal =
-    decision?.kind === DecisionKind.Plan
+    decision?.kind === DecisionKind.Plan || decision?.kind === DecisionKind.Exhaustion
       ? await runtime.readSignal(OperatorDecision, decision.token, context)
       : undefined;
   const decisionDigest = signal?.kind === SignalKind.Value ? signal.value.token : undefined;

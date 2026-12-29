@@ -12,6 +12,7 @@ import { recordedResponse } from "./operator-response.js";
 import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
+  decisionVersion,
   OperatorDecision,
   type RunState,
   RunStatus,
@@ -40,7 +41,7 @@ function requestFor(state: RunState, plan: AcceptedPlan, token: string, canAppro
     choices.push(PlanAction.Revise);
   }
   return {
-    version: 1,
+    version: decisionVersion,
     kind: DecisionKind.Plan,
     token,
     taskId: workflowTask,

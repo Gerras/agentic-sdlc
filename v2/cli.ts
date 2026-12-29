@@ -51,7 +51,7 @@ async function main() {
       "Local start: --await-plan-approval pauses before Implement. Resume with --decision approve:<pending-token>, stop:<pending-token> or revise:<pending-token> when offered. Add optional --feedback <text>.",
     );
     console.log(
-      "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
+      "Local start: --await-exhaustion-decision [--max-traversals 2]. Resume with --decision stop:<pending-token> or replan:<pending-token> when offered. Add optional --feedback <text>.",
     );
     console.log(
       "Delivery controls: add --controls to start or resume. Terminal: p pause, Ctrl+X cancel, Ctrl+C close. Redirected input: pause, cancel or close on a separate line.",

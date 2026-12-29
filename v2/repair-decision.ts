@@ -4,7 +4,6 @@ import { requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
 import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
-import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
 import { deliverScopedDecision, type OperatorInput } from "./operator-response.js";
 import { requireRepairCause } from "./repair-cause.js";
@@ -30,16 +29,14 @@ export async function deliverDecision(
   if (!pending) {
     throw new Error("Incompatible or stale operator decision");
   }
-  if (pending.kind === DecisionKind.Plan) {
+  if (pending.kind === DecisionKind.Plan || pending.kind === DecisionKind.Exhaustion) {
     return deliverScopedDecision(root, pending, decision, checkpoint, context);
   }
   if (typeof decision !== "string") {
-    throw new Error("Feedback requires a pending Plan");
+    throw new Error("Feedback requires a pending Plan or Review decision");
   }
   if (pending.kind === DecisionKind.Critical) {
     requireCriticalDecision(state, pending, decision, checkpoint);
-  } else if (pending.kind === DecisionKind.Exhaustion) {
-    requireExhaustion(state, pending, decision);
   } else {
     requireRepairDecision(state, pending, decision);
     if (initialBudget.remaining === 0) {
@@ -53,9 +50,7 @@ export async function deliverDecision(
   // A duplicate key does not prove the operator sent the same value. Resume the original signal.
   if (
     delivered !== "delivered" &&
-    (pending.kind === DecisionKind.Critical ||
-      pending.kind === DecisionKind.Exhaustion ||
-      delivered !== "duplicate")
+    (pending.kind === DecisionKind.Critical || delivered !== "duplicate")
   ) {
     throw new Error(`Operator decision refused: ${delivered}`);
   }

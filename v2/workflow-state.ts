@@ -17,6 +17,7 @@ import type { CriticalAction, CriticalRequest } from "./critical.js";
 import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
+import type { ExhaustionRequest } from "./exhaustion.js";
 import type { DeliveryInputs } from "./invoke.js";
 import type { PendingAuthentication } from "./pilot-auth.js";
 import type { PlanAction, PlanRequest } from "./plan-decision.js";
@@ -84,26 +85,19 @@ export const DecisionKind = {
 } as const;
 
 export const ExhaustionAction = { Stop: "stop", Replan: "replan" } as const;
+export const decisionVersion = 1;
 /** A candidate decision binds the parked task, failure and writer generation. */
 export type CandidateDecision = {
   token: string;
   candidateDigest: string;
   cause: RepairCause;
   generation: number;
-} & (
-  | {
-      kind: typeof DecisionKind.ApproveRepair | typeof DecisionKind.RetryRepair;
-      taskId: TaskId<null>;
-    }
-  | {
-      kind: typeof DecisionKind.Exhaustion;
-      taskId: TaskId<Acceptance | null>;
-      evidenceDigest: string;
-    }
-);
+  kind: typeof DecisionKind.ApproveRepair | typeof DecisionKind.RetryRepair;
+  taskId: TaskId<null>;
+};
 
 /** A decision is either about a proposed edit or a candidate already produced. */
-export type PendingDecision = CandidateDecision | CriticalRequest | PlanRequest;
+export type PendingDecision = CandidateDecision | CriticalRequest | PlanRequest | ExhaustionRequest;
 /** The native Run owns admission, writer generations, checks and evidence. Replan records a single charge before a proposal exists. */
 export type RunState = {
   admission: Admission;

@@ -34,15 +34,24 @@ test("a committed replan survives both interruption boundaries and only proposes
   const { runId, pending } = parked;
   const b = parked.attempts[1];
   assert.ok(pending?.kind === "review-exhausted" && b?.review?.result && parked.plan);
+  assert.equal(pending.version, 1);
+  assert.equal(pending.invocationId, b.review.receipt.invocationId);
+  assert.equal(pending.runId, runId);
+  assert.deepEqual(pending.scope, parked.plan.accepted.writeScope);
+  assert.deepEqual(pending.choices, ["stop", "replan"]);
   assert.equal(parked.traversals.run.remaining, 1);
   assert.equal(parked.traversals.replan?.remaining, 1);
   assert.equal(run.provider.arrivals.length, 10);
   assert.match((await run.launch(args).done).stderr, /Conflicting start request key/u);
   const choice = `replan:${pending.token}`;
-  const signal = await run.resume(runId, choice).done;
+  const feedback = "Recheck stored zero before proposing a fix.";
+  const response = ["--resume", runId, "--decision", choice, "--feedback", feedback];
+  const signal = await run.launch(response).done;
   assert.match(signal.stderr, /Decision signal committed/u);
   const conflict = await run.resume(runId, `stop:${pending.token}`).done;
-  assert.match(conflict.stderr, /Operator decision refused: duplicate/u);
+  assert.match(conflict.stderr, /Conflicting Review decision/u);
+  const changed = await run.launch([...response.slice(0, -1), "Different text"]).done;
+  assert.match(changed.stderr, /Conflicting Review decision/u);
   assert.deepEqual(reportOf((await run.launch(start).done).stdout).pending, pending);
   assert.equal(run.provider.arrivals.length, 10);
 
@@ -50,14 +59,14 @@ test("a committed replan survives both interruption boundaries and only proposes
   assert.match(charged.stderr, /Replan committed PID \d+/u);
   const saved = reportOf((await run.launch(start).done).stdout);
   assert.equal(saved.pending, undefined);
-  assert.deepEqual(saved.decisions, [{ ...pending, action: "replan" }]);
+  assert.deepEqual(saved.decisions, [{ ...pending, action: "replan", feedback }]);
   assert.equal(saved.repairs, 1);
   assert.deepEqual(saved.traversals.run, { limit: 2, used: 2, remaining: 0 });
   assert.deepEqual(saved.traversals.replan, { limit: 1, used: 1, remaining: 0 });
   assert.deepEqual(saved.budget, parked.budget);
   assert.ok(saved.replan?.invocationId);
   assert.equal(saved.replan.proposal, undefined);
-  assert.equal((await run.resume(runId, choice).done).code, 1);
+  assert.equal((await run.launch(response).done).code, 1);
   assert.equal(run.provider.arrivals.length, 10);
 
   const final = await run.resume(runId).done;
@@ -80,6 +89,7 @@ test("a committed replan survives both interruption boundaries and only proposes
   const request = JSON.parse(proposal.receipt.prompt.split("\n").at(-1) ?? "");
   assert.deepEqual(request.replan.previousPlan, parked.plan.accepted);
   assert.deepEqual(request.replan.repairCause, parked.repairCause);
+  assert.equal(request.replan.feedback, feedback);
   assert.deepEqual(request.replan.review, b.review.result);
   assert.deepEqual(request.replan.candidate, b.candidate);
   assert.deepEqual(
@@ -96,6 +106,7 @@ test("a committed replan survives both interruption boundaries and only proposes
   assert.equal(run.provider.arrivals.length, 12);
   const bytes = readFileSync(join(run.target.state, runId, "report.json"));
   assert.equal((await run.resume(runId).done).stdout, final.stdout);
+  assert.equal((await run.launch(response).done).stdout, final.stdout);
   assert.deepEqual(readFileSync(report.reportPath), bytes);
   assert.equal(run.provider.arrivals.length, 12);
 });

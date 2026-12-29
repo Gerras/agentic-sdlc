@@ -24,6 +24,7 @@ import {
   implementationWorkspace,
   prepareImplementation,
 } from "./implementation-state.js";
+import { Budget, budgetSummary } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
 import { type PlanRequest, resolvePlan } from "./plan-decision.js";
@@ -218,10 +219,11 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         reason = repaired.review?.error ?? "Repair review did not approve";
       }
       const failure = accepted ? undefined : recordRepairFailure(state, first, repaired, plan);
-      const next = accepted
-        ? reviewedDelivery(state)
-        : (parkExhaustion(state, failure) ?? finished(state, null, failure ?? reason));
       await runtime.commit(async (tx) => {
+        const { remaining } = budgetSummary(await tx.doc(Budget, runtime.conversationId));
+        const next = accepted
+          ? reviewedDelivery(state)
+          : (parkExhaustion(state, failure, remaining) ?? finished(state, null, failure ?? reason));
         await writeRun(tx, runtime.conversationId, state);
         return next;
       }, context);
@@ -231,7 +233,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
     },
     feature: featureDelivery,
     exhaustion: (task, runtime, context) =>
-      resolveExhaustion(runtime, task.state.checkpoint.pending, context),
+      resolveExhaustion(runtime, task.state.checkpoint, context),
     replan: proposeReplan,
   },
   abort: async (_task, runtime, context) => {
