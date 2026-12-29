@@ -16,11 +16,15 @@ import type { PauseRecord } from "./control.js";
 import type { CriticalAction, CriticalRequest } from "./critical.js";
 import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
-import { DeliveryDocumentKind } from "./durable-contract.js";
+import {
+  type DecisionKind,
+  DeliveryDocumentKind,
+  type ExhaustionAction,
+} from "./durable-contract.js";
 import type { ExhaustionRequest } from "./exhaustion.js";
 import type { DeliveryInputs } from "./invoke.js";
 import type { PendingAuthentication } from "./pilot-auth.js";
-import type { PlanAction, PlanRequest } from "./plan-decision.js";
+import type { PlanAction, PlanRequest } from "./plan-choice.js";
 import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import type { RepeatedFailure } from "./repeated-failure.js";
 import type { Replan } from "./replan.js";
@@ -76,16 +80,8 @@ export type WriterExecution = {
   observationError?: string;
 };
 
-export const DecisionKind = {
-  Plan: "approve-plan",
-  Critical: "critical-edit",
-  ApproveRepair: "approve-repair",
-  RetryRepair: "retry-repair",
-  Exhaustion: "review-exhausted",
-} as const;
+export { DecisionKind, decisionVersion, ExhaustionAction } from "./durable-contract.js";
 
-export const ExhaustionAction = { Stop: "stop", Replan: "replan" } as const;
-export const decisionVersion = 1;
 /** A candidate decision binds the parked task, failure and writer generation. */
 export type CandidateDecision = {
   token: string;

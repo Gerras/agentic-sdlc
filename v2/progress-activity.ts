@@ -2,7 +2,7 @@ import type { TaskGraphNode } from "@earendil-works/pi-durable";
 import { replaceControlCharacters, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { DeliveryTaskKind, RepairTaskKind, TaskStatus } from "./durable-contract.js";
 import type { budgetSummary } from "./inference-budget.js";
-import { PlanAction } from "./plan-decision.js";
+import { PlanAction } from "./plan-choice.js";
 import { ActivityKind, type RoleActivity } from "./role-activity.js";
 import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
 

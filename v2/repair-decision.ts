@@ -4,8 +4,10 @@ import { requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
 import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
+import { requireExhaustion } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
 import { deliverScopedDecision, type OperatorInput } from "./operator-response.js";
+import { requirePlanDecision } from "./plan-decision.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
   type CandidateDecision,
@@ -30,7 +32,16 @@ export async function deliverDecision(
     throw new Error("Incompatible or stale operator decision");
   }
   if (pending.kind === DecisionKind.Plan || pending.kind === DecisionKind.Exhaustion) {
-    return deliverScopedDecision(root, pending, decision, checkpoint, context);
+    return deliverScopedDecision(
+      root,
+      pending,
+      decision,
+      (current, token, remaining) =>
+        pending.kind === DecisionKind.Plan
+          ? requirePlanDecision(current, pending, token, checkpoint, remaining)
+          : requireExhaustion(current, pending, token, checkpoint, remaining),
+      context,
+    );
   }
   if (typeof decision !== "string") {
     throw new Error("Feedback requires a pending Plan or Review decision");

@@ -27,7 +27,8 @@ import {
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
-import { type PlanRequest, resolvePlan } from "./plan-decision.js";
+import type { PlanRequest } from "./plan-choice.js";
+import { resolvePlan } from "./plan-decision.js";
 import { deriveRepairCause, RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import { recordRepairFailure } from "./repeated-failure.js";
 import { proposeReplan } from "./replan.js";
