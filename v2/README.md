@@ -52,6 +52,8 @@ On a terminal, use `--resume <run-id> --state-dir <dir> --review-plan` to inspec
 
 When offered, `--decision revise:<pending-token>` spends the one replan traversal and one run traversal. A fresh Plan receives the prior Plan and optional feedback. The private report retains both versions. The revised steps keep the same task, scenarios, checks and write scope and require a new decision before Implement. The default run limit of one leaves no Repair after revision. Set `--max-traversals 2` on the original local start to allow one remaining Repair. Plan and Review share the replan allowance.
 
+A local Plan revision may propose one dependent child of the selected task. Inspect `plan.accepted.revision` for the parent identity, source and proposed partition of checks and scenarios. Both tasks must retain the original scope. Split proposals currently support inspection and Stop only. The controller does not dispatch either task from a split.
+
 ```json
 {
   "checks": ["unit", "acceptance"],

@@ -115,7 +115,11 @@ async function prepareStart(
       throw new Error("Admitted qualification model route changed");
     }
   }
+  const occupied = request.awaitPlanApproval
+    ? { occupiedTaskIds: intake.tasks.map(({ id }) => id) }
+    : {};
   const requirementsDigest = requirementsIdentity({
+    ...occupied,
     risk,
     change: request.change,
     base,
@@ -136,6 +140,7 @@ async function prepareStart(
     base,
     original,
     task,
+    ...occupied,
     requirements,
     artifacts,
     requirementsDigest,

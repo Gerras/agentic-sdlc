@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import type { NamedCheck } from "./check.js";
+import { type PlanRevision, type RevisionAuthority, validateRevision } from "./plan-revision.js";
 import type { TaskRisk } from "./risk.js";
 
 /** Computes a reproducible digest for a trusted, serialized workflow artifact. */
@@ -15,12 +16,22 @@ export function requirementsIdentity(inputs: {
   change: string;
   base: string;
   task: ReadyIntakeTask;
+  occupiedTaskIds?: readonly string[];
   requirements: readonly EffectiveScenario[];
   artifacts: readonly string[];
   checks: readonly NamedCheck[];
 }) {
   const { change, base, task, requirements, artifacts, checks, risk } = inputs;
-  return artifactDigest({ change, base, task, requirements, artifacts, checks, risk });
+  return artifactDigest({
+    change,
+    base,
+    task,
+    requirements,
+    artifacts,
+    checks,
+    risk,
+    occupiedTaskIds: inputs.occupiedTaskIds,
+  });
 }
 
 /** Identifies the approved requirements and the producing invocation within one run. */
@@ -38,6 +49,7 @@ export interface PlanBinding extends Invocation {
 
 /** The validated plan retains the producer and its authorized task mapping. */
 export interface AcceptedPlan {
+  revision?: PlanRevision;
   binding: PlanBinding;
   scenarios: readonly string[];
   writeScope: readonly string[];
@@ -90,13 +102,14 @@ function requireMapping(value: unknown, expected: readonly string[], name: strin
   }
 }
 
-const planFields = new Set(["binding", "scenarios", "writeScope", "checks", "steps"]);
+const planFields = new Set(["binding", "scenarios", "writeScope", "checks", "steps", "revision"]);
 
-/** Refuses unbound graph proposals before a steps-only Plan can authorize a writer. */
+/** Accepts only the declared mapping and an explicitly authorized revision proposal. */
 export function acceptPlan(
   response: string | undefined,
   binding: PlanBinding,
   task: ReadyIntakeTask,
+  authority?: RevisionAuthority,
 ): AcceptedPlan {
   const result = roleObject(response, "Plan");
   requireBinding(result.binding, binding, "Plan");
@@ -114,6 +127,9 @@ export function acceptPlan(
     throw new Error("Plan must contain actionable steps");
   }
   const plan = {
+    ...(Object.hasOwn(result, "revision") && {
+      revision: validateRevision(result.revision, task, authority),
+    }),
     binding,
     scenarios: task.scenarios,
     writeScope: task.writeScope,

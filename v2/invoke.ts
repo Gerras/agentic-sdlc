@@ -28,6 +28,7 @@ export interface DeliveryInputs {
   base: string;
   original: string;
   task: ReadyIntakeTask;
+  occupiedTaskIds?: readonly string[];
   requirements: readonly EffectiveScenario[];
   artifacts: readonly string[];
   requirementsDigest: string;

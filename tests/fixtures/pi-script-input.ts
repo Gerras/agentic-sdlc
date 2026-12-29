@@ -23,6 +23,7 @@ export type ProviderMode =
   | "stale-review"
   | "unapproved-tasks"
   | "unapproved-revision"
+  | "split-proposal"
   | "repair-reject"
   | "new-finding"
   | "missing-plan"

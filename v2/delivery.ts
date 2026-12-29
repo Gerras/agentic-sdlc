@@ -14,6 +14,7 @@ import {
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { PlanAction, requirePlanChoice } from "./plan-choice.js";
+import type { RevisionAuthority } from "./plan-revision.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -37,7 +38,7 @@ export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, gener
 /** Requests a read-only Pi Plan with the exact approved mapping and any committed replan evidence. */
 export async function planTask(
   inputs: DeliveryInputs,
-  replan?: { invocationId: string; evidence: object },
+  replan?: { invocationId: string; evidence: object; authority?: RevisionAuthority },
   architecture?: ReturnType<typeof requireArchitecture>,
 ) {
   requireWorkspaceDigest(inputs.root, inputs.original, "Plan input changed before dispatch");
@@ -59,7 +60,10 @@ export async function planTask(
     ? " Read v2/cli.ts once. Copy the binding object and all mapped arrays verbatim. Return raw JSON only, without Markdown fences."
     : "";
   let revision = "";
-  if (replan) {
+  if (replan?.authority) {
+    revision =
+      " To propose a split, include revision with parentInvocationId, parentPlanDigest, prerequisite {scenarios, checks} and child {id, sourceTaskId, dependsOn, scenarios, checks, writeScope, steps}. Copy the prior Plan identity and source task exactly. Partition all scenarios and checks, keep the same scope and make the new child depend only on the source. Top-level steps describe the prerequisite. A split is for inspection only.";
+  } else if (replan) {
     revision =
       " Propose revised steps using the supplied evidence. The original task, checks and scope remain fixed.";
   }
@@ -79,7 +83,27 @@ export async function planTask(
     inputs.original,
     "Read-only Plan changed the admitted candidate",
   );
-  return { receipt, accepted: acceptPlan(receipt.response, binding, inputs.task) };
+  return {
+    receipt,
+    accepted: acceptPlan(receipt.response, binding, inputs.task, replan?.authority),
+  };
+}
+
+/** Binds proposal validation to the charged, local pre-writer revision and its exact decision. */
+export function revisionAuthority(state: RunState): RevisionAuthority | undefined {
+  const { admission, replan } = state;
+  const parent = replan?.previousPlan?.accepted;
+  if (!parent || !admission.awaitPlanApproval || admission.pilot || !admission.occupiedTaskIds) {
+    return;
+  }
+  const choice = requirePlanChoice(state, parent, PlanAction.Revise);
+  return {
+    parentInvocationId: parent.binding.invocationId,
+    parentPlanDigest: parent.digest,
+    decisionDigest: artifactDigest(choice),
+    occupiedTaskIds: admission.occupiedTaskIds,
+    risk: admission.risk,
+  };
 }
 
 /** Revalidates the original receipt against the admitted inputs before a Plan decision. */
@@ -94,7 +118,13 @@ export function requirePlanReceipt(state: RunState) {
     requirementsDigest: admission.requirementsDigest,
     taskId: admission.task.id,
   });
-  const reparsed = acceptPlan(plan.receipt.response, plan.accepted.binding, admission.task);
+  const authority = plan.accepted.revision ? revisionAuthority(state) : undefined;
+  const reparsed = acceptPlan(
+    plan.receipt.response,
+    plan.accepted.binding,
+    admission.task,
+    authority,
+  );
   if (
     plan.receipt.role !== Role.Planner ||
     plan.receipt.invocationId !== plan.accepted.binding.invocationId ||
