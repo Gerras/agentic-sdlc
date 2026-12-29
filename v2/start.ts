@@ -192,6 +192,19 @@ export async function start(request: StartRequest, context?: Context) {
   }
 }
 
+/** Resolves an existing run without allowing an operator-supplied path segment. */
+function runDirectory(stateDir: string, runId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
+    throw new Error("Expected a Pi run UUID");
+  }
+  return join(realpathSync(stateDir), runId);
+}
+
+/** Inspects a local run without dispatch and releases its owner before the operator reads it. */
+export function inspectLocalRun(stateDir: string, runId: string) {
+  return confirmStoppedRun(runDirectory(stateDir, runId), false, BACKGROUND_CONTEXT);
+}
+
 /** Reopens the selected run by UUID and optionally resolves its current operator decision. */
 export async function resume(
   stateDir: string,
@@ -201,11 +214,8 @@ export async function resume(
   subscriptionDelivery = false,
   context?: Context,
 ) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
-    throw new Error("Expected a Pi run UUID");
-  }
   return runDelivery(
-    join(realpathSync(stateDir), runId),
+    runDirectory(stateDir, runId),
     undefined,
     decision,
     closeSignal,
