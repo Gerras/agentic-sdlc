@@ -2,11 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import { IntakeStatus } from "../src/controller/intake/intake-status.js";
-import { startIntake } from "../src/controller/intake/start.js";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
-import { CheckPhase, readTaskProfile } from "./check.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { requirePilotTask } from "./pilot-admission.js";
@@ -14,6 +11,7 @@ import { initializePi } from "./roles.js";
 import type { ReservedStart } from "./run-admission.js";
 import { reserveStart } from "./start-catalog.js";
 import { initializationFailure, resolveStart, type StartRequest } from "./start-inputs.js";
+import { readyChange, taskProfile } from "./task-view.js";
 
 export type { StartRequest } from "./start-inputs.js";
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
@@ -77,14 +75,11 @@ async function prepareStart(
   checkout(project, destination, base);
   const root = realpathSync(destination);
   const original = digest(root);
-  const intake = await startIntake({
+  const intake = await readyChange({
     project: root,
     specRoot,
     change: request.change,
   });
-  if (intake.status !== IntakeStatus.Ready) {
-    throw new Error("The approved OpenSpec task must have complete mappings");
-  }
   const tasks = intake.tasks.filter((task) => !task.checked);
   if (request.taskId === undefined && tasks.length > 1) {
     throw new Error("Multiple outstanding tasks. Select one with --task <id>");
@@ -94,19 +89,7 @@ async function prepareStart(
   if (!task || !intake.initialTaskIds.includes(task.id)) {
     throw new Error("Select an outstanding task eligible under the approved dependencies");
   }
-  if (task.checks.length === 0 || task.writeScope.length === 0) {
-    throw new Error("Selected task requires a named check and write scope");
-  }
-  const { risk, checks, protectedChecks } = readTaskProfile(intake.specRoot, task, intake.tasks);
-  if (
-    new Set(task.checks).size !== checks.length ||
-    !checks.some((check) => check.phase === CheckPhase.PreReview)
-  ) {
-    throw new Error("Approved task requires distinct named checks and a pre-review check");
-  }
-  for (const check of checks) {
-    readFileSync(join(root, check.file));
-  }
+  const { risk, checks, protectedChecks } = taskProfile(intake, task);
   const specPath = relative(root, intake.specRoot).replaceAll("\\", "/");
   const protectedPaths = [specPath, ...protectedChecks, ".gitattributes", ".gitignore", ".pi"];
   const requirements = intake.scenarios.filter((scenario) => task.scenarios.includes(scenario.id));

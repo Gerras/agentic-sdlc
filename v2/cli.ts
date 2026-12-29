@@ -27,6 +27,7 @@ async function main() {
       project: { type: "string" },
       change: { type: "string" },
       task: { type: "string" },
+      "list-tasks": { type: "boolean" },
       "spec-root": { type: "string" },
       revision: { type: "string" },
       "state-dir": { type: "string" },
@@ -43,6 +44,7 @@ async function main() {
     console.log(usage);
     console.log(subscriptionUsage);
     console.log("Local start: --task <id> selects one eligible task from the approved change.");
+    console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
     console.log(
       "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
     );
@@ -77,27 +79,28 @@ async function main() {
   }
   const { cliControls, validateControls } = await import("./cli-controls.js");
   validateControls(values);
+  const target = {
+    project: values.project ?? process.cwd(),
+    specRoot: values["spec-root"] ?? "openspec",
+    revision: values.revision ?? "HEAD",
+  };
+  if (values["list-tasks"] && values.change) {
+    const { taskView } = await import("./task-view.js");
+    const graph = await taskView({ ...target, change: values.change });
+    console.log(JSON.stringify(graph, null, 2));
+    return;
+  }
   const controller = cliControls(Boolean(values.controls), Boolean(values["close-on-input"]));
   try {
-    if (values.history) {
-      if (!values["state-dir"] || !values.change) {
-        throw new Error(
-          "History requires --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
-        );
-      }
+    if (values.history && values["state-dir"] && values.change) {
       const { history } = await import("./run-history.js");
-      console.log(
-        JSON.stringify(
-          await history(
-            values["state-dir"],
-            values.project ?? process.cwd(),
-            values["spec-root"] ?? "openspec",
-            values.change,
-          ),
-          null,
-          2,
-        ),
+      const report = await history(
+        values["state-dir"],
+        target.project,
+        target.specRoot,
+        values.change,
       );
+      console.log(JSON.stringify(report, null, 2));
       return;
     }
     if (values["qualify-subscription"]) {
@@ -200,9 +203,7 @@ async function main() {
     });
     const { "max-traversals": maxTraversals, "max-submissions": maxSubmissions } = values;
     const request = {
-      project: values.project ?? process.cwd(),
-      specRoot: values["spec-root"] ?? "openspec",
-      revision: values.revision ?? "HEAD",
+      ...target,
       change: values.change,
       ...(values.task === undefined ? {} : { taskId: values.task }),
       requestKey: values["request-key"] ?? randomUUID(),

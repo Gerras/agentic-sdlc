@@ -51,6 +51,23 @@ function canonicalProfile(profile: string) {
   }
 }
 
+/** Pins the repository, root and commit before inspection or delivery. */
+export function resolveTarget(request: Pick<StartRequest, "project" | "specRoot" | "revision">) {
+  const project = realpathSync(request.project);
+  const base = git(
+    project,
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${request.revision}^{commit}`,
+  ).trim();
+  const specRoot = relative(project, resolve(project, request.specRoot)).replaceAll("\\", "/");
+  if (!specRoot || outside(project, resolve(project, request.specRoot))) {
+    throw new Error("OpenSpec root must be inside the project");
+  }
+  return { project, base, specRoot };
+}
+
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
   if (request.taskId !== undefined && (request.subscriptionDelivery || !request.taskId.trim())) {
@@ -69,21 +86,10 @@ export async function resolveStart(request: StartRequest) {
   if (request.requestKey.trim().length === 0) {
     throw new Error("Start requires a nonempty request key");
   }
-  const project = realpathSync(request.project);
+  const { project, base, specRoot } = resolveTarget(request);
   const stateDir = resolve(request.stateDir ?? join(tmpdir(), "agentic-sdlc-pi"));
   if (!outside(project, stateDir)) {
     throw new Error("The run directory must be outside the project");
-  }
-  const base = git(
-    project,
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    `${request.revision}^{commit}`,
-  ).trim();
-  const specRoot = relative(project, resolve(project, request.specRoot)).replaceAll("\\", "/");
-  if (!specRoot || outside(project, resolve(project, request.specRoot))) {
-    throw new Error("OpenSpec root must be inside the project");
   }
   const pilot = request.subscriptionDelivery
     ? admitPilot(

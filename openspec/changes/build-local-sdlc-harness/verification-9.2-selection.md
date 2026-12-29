@@ -17,3 +17,11 @@ and resume returned identical evidence at six submissions. Switching the
 key to 1.1 failed. Omitted, blocked, completed, unknown, duplicate and
 nonlocal selections made no requests. Direct `node v2/cli.ts --help`
 and both protected help scenarios passed on the unbuilt source.
+
+## Pinned graph
+
+Six CLI cases passed. With no model profile and a dirty task file,
+`--list-tasks` returned the committed eligible and blocked tasks and their
+dependencies. A missing mapped check profile stopped inspection. Neither
+case created a run. An independent nested-root check returned two eligible,
+two blocked and one checked task without changing the adopter.
