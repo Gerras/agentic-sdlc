@@ -51,3 +51,14 @@ Run document. The replan phase now reads the committed Pi signal and
 compares its decision digest before dispatch and again at the result.
 Changing only the feedback after the charge stopped both reopens at two
 requests. The intact revision still accepted at eight.
+
+## Revision recovery and exhaustion
+
+Four revision cases passed. A process interruption after the charged
+revision checkpoint left two requests. Resume produced the new Plan at
+four. The prior action replayed without releasing the newer request.
+With one traversal, Review rejected A and the run stopped at eight
+requests with the finding and no Repair. With two traversals, one Repair
+and a rejected Review of B consumed the remaining allowance at twelve.
+Both runs retained the original and revised Plans and replayed unchanged.
+Neither spent the replan allowance again.
