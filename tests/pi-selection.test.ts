@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { change } from "./fixtures/pi-project.js";
+import { change, fixture } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { commitFixture } from "./fixtures/pi-risk.js";
 
@@ -51,6 +52,62 @@ test("a checked prerequisite alone cannot release its dependent", async (t) => {
     assert.match(denied.stderr, /approved dependencies/u);
   }
   assert.equal(run.provider.arrivals.length, 0);
+});
+
+/** Runs the ordinary inspection command without delivery inputs or a model profile. */
+function listTasks(project: string, base: string) {
+  return spawnSync(
+    process.execPath,
+    [
+      "--run",
+      "start",
+      "--",
+      "--list-tasks",
+      "--project",
+      project,
+      "--change",
+      change,
+      "--revision",
+      base,
+    ],
+    {
+      encoding: "utf8",
+      env: { ...process.env, AGENTIC_SDLC_PI_PROFILE: "", AGENTIC_SDLC_PI_MODEL: "" },
+    },
+  );
+}
+
+test("task inspection reads the pinned graph without opening a run or model profile", (t) => {
+  const target = fixture(t, "approve");
+  addTask(target, ["1.1"], false);
+  const { project, base } = target;
+  const result = listTasks(project, base);
+  assert.equal(result.status, 0, result.stderr);
+  const graph: unknown = JSON.parse(result.stdout);
+  assert.deepEqual(graph, {
+    project,
+    base,
+    change,
+    specRoot: "openspec",
+    tasks: [
+      { id: "1.1", description: "Render zero", checked: false, dependsOn: [], eligible: true },
+      { id: "1.2", description: "Check zero", checked: false, dependsOn: ["1.1"], eligible: false },
+    ],
+  });
+  assert.equal(existsSync(target.state), false);
+});
+
+test("inspection cannot offer work with a missing check profile", (t) => {
+  const target = fixture(t, "approve");
+  commitFixture(
+    target,
+    "openspec/harness.json",
+    JSON.stringify({ checks: ["quantity"], checkProfiles: {} }),
+  );
+  const result = listTasks(target.project, target.base);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing named check profile/u);
+  assert.equal(existsSync(target.state), false);
 });
 
 test("an explicit local task pins one eligible mapping and its retained start", async (t) => {

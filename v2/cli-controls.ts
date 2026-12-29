@@ -18,9 +18,17 @@ export async function cancelDelivery(directory: string | undefined, runId: strin
 
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>) {
+  if (values["list-tasks"]) {
+    const allowed = ["list-tasks", "project", "change", "revision", "spec-root"];
+    if (!values.change || Object.keys(values).some((key) => !allowed.includes(key))) {
+      throw new Error("--list-tasks requires an explicit change and local inspection inputs only");
+    }
+  }
   if (
     values.history &&
-    (values.resume ||
+    (!values["state-dir"] ||
+      !values.change ||
+      values.resume ||
       values["qualify-subscription"] ||
       values.decision ||
       values["request-key"] ||

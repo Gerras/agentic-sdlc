@@ -22,12 +22,8 @@ export interface NamedCheck {
   phase: CheckPhase;
 }
 
-/** Resolves the selected checks and protects every mapped check in the committed change. */
-export function readTaskProfile(
-  specRoot: string,
-  task: ReadyIntakeTask,
-  tasks: readonly ReadyIntakeTask[],
-) {
+/** Resolves each mapped check once for the committed change and its selected tasks. */
+export function readTaskProfiles(specRoot: string, tasks: readonly ReadyIntakeTask[]) {
   const data: unknown = JSON.parse(readFileSync(join(specRoot, "harness.json"), "utf8"));
   if (!data || typeof data !== "object" || !("checkProfiles" in data)) {
     throw new Error("harness.json must declare checkProfiles");
@@ -36,17 +32,16 @@ export function readTaskProfile(
   const profiles = data.checkProfiles;
   const names = new Set(tasks.flatMap((item) => item.checks));
   const mapped = new Map([...names].map((name) => [name, namedCheck(profiles, name)]));
-  const checks = task.checks.map((name) => {
-    const check = mapped.get(name);
-    if (!check) {
-      throw new Error("Selected check is outside the mapped change");
-    }
-    return check;
-  });
-  return {
-    risk: taskRisk(policy, task),
-    checks,
-    protectedChecks: [...new Set([...mapped.values()].map((check) => check.file))],
+  const protectedChecks = [...new Set([...mapped.values()].map((check) => check.file))];
+  return (task: ReadyIntakeTask) => {
+    const checks = task.checks.map((name) => {
+      const check = mapped.get(name);
+      if (!check) {
+        throw new Error("Selected check is outside the mapped change");
+      }
+      return check;
+    });
+    return { risk: taskRisk(policy, task), checks, protectedChecks };
   };
 }
 
