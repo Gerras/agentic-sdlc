@@ -179,7 +179,7 @@ function remainingWork(value: ReturnType<typeof report>) {
     return `Check ${safeLabel(check.check.name)} needs a fresh result`;
   }
   if (value.pending?.kind === DecisionKind.Plan) {
-    return value.plan?.accepted.revision ? "Inspect split only" : "Plan decision before Implement";
+    return value.pending.split ? "Split decision" : "Plan decision before Implement";
   }
   if (
     value.status === RunStatus.Unverified &&

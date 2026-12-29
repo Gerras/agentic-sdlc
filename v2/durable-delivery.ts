@@ -108,12 +108,13 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
           await writeRun(tx, runtime.conversationId, state);
           return next;
         }
+        const failedChecks = plan.revision
+          ? "Split checks did not pass. Developer review required."
+          : "Pre-review checks could not establish a repairable candidate failure";
         const terminal = finished(
           state,
           null,
-          checksPass(first, preReview)
-            ? (first.review?.error ?? "Review rejected")
-            : "Pre-review checks could not establish a repairable candidate failure",
+          checksPass(first, preReview) ? (first.review?.error ?? "Review rejected") : failedChecks,
         );
         await writeRun(tx, runtime.conversationId, state);
         return terminal;

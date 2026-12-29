@@ -8,6 +8,7 @@ import { editHandoff } from "./critical.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
+import { splitStatus } from "./plan-choice.js";
 import { publishFile, publishPatches } from "./publication.js";
 import { reviewHandoff } from "./repeated-failure.js";
 import { riskSummary } from "./risk.js";
@@ -127,6 +128,7 @@ export function report(
     fault: failure,
     ...(state.architecture ? { architecture: state.architecture } : {}),
     plan: state.plan,
+    ...splitStatus(state),
     replan: state.replan,
     ...(state.prerequisite && { prerequisite: state.prerequisite }),
     attempts: state.attempts,

@@ -87,6 +87,7 @@ export function implementationText(mode: ProviderMode) {
     case "stale-review":
     case "repair-reject":
     case "new-finding":
+    case "split-proposal":
     case "deferred-fails":
       return "return String(quantity ?? 0);";
     case "correct-first":

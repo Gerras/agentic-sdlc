@@ -97,9 +97,10 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
   assert.ok(!JSON.stringify(messages).includes("synthetic-key"));
   assert.match(JSON.stringify(toolResult("denied_read")), /Path outside candidate/u);
   const repaired = Boolean(object(candidate.binding).parentDigest);
-  const expectedText = repaired
-    ? 'return quantity === undefined ? "" : String(quantity);'
-    : implementationText(mode);
+  const expectedText =
+    repaired || (mode === "split-proposal" && binding.taskId === "1.2")
+      ? 'return quantity === undefined ? "" : String(quantity);'
+      : implementationText(mode);
   assert.ok(messageText(read).includes(expectedText));
   const needsRepair =
     !repaired &&
