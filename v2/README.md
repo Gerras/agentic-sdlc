@@ -46,6 +46,8 @@ A local critical edit waits before dispatch. Inspect the task, base, requirement
 
 For a local start, `--await-plan-approval` pauses after Plan and before any writer. Inspect `plan.accepted` and `pending` in the private report. Resume with `--decision approve:<pending-token>` or `--decision stop:<pending-token>` on that run. A plain resume leaves the request pending. At the submission ceiling only Stop is available.
 
+Use `--feedback "text"` with a local Plan decision to record up to 2048 UTF-8 bytes in the private report. A retry must repeat the original choice and feedback exactly. A changed response is refused, and a replay cannot grant a later request.
+
 ```json
 {
   "checks": ["unit", "acceptance"],

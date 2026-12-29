@@ -124,6 +124,7 @@ export type RunState = {
   pending?: PendingDecision;
   authPending?: PendingAuthentication;
   decisions: (PendingDecision & {
+    feedback?: string;
     action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction] | CriticalAction | PlanAction;
   })[];
   reason?: string;

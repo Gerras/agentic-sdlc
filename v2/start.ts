@@ -7,6 +7,7 @@ import { checkout, digest } from "./candidate.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { requirePilotTask } from "./pilot-admission.js";
+import type { OperatorInput } from "./plan-decision.js";
 import { initializePi } from "./roles.js";
 import type { ReservedStart } from "./run-admission.js";
 import { reserveStart } from "./start-catalog.js";
@@ -21,7 +22,7 @@ export const StartStatus = { Busy: "busy" } as const;
 async function runDelivery(
   directory: string,
   start?: ReservedStart,
-  decision?: string,
+  decision?: OperatorInput,
   closeSignal?: AbortSignal,
   subscriptionDelivery = false,
   context: Context = BACKGROUND_CONTEXT,
@@ -195,7 +196,7 @@ export async function start(request: StartRequest, context?: Context) {
 export async function resume(
   stateDir: string,
   runId: string,
-  decision?: string,
+  decision?: OperatorInput,
   closeSignal?: AbortSignal,
   subscriptionDelivery = false,
   context?: Context,

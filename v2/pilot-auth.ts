@@ -5,6 +5,7 @@ import { SignalKind, TaskStatus } from "./durable-contract.js";
 import { readBudget } from "./inference-budget.js";
 import { budgetedRole, RoleCompletion } from "./inference-denial.js";
 import { type DeliveryInputs, deliveryInputs } from "./invoke.js";
+import type { OperatorInput } from "./plan-decision.js";
 import type { initializePi } from "./roles.js";
 import { initializeSubscription, type SubscriptionBlock } from "./subscription-session.js";
 import { ProbeRetry } from "./subscription-task.js";
@@ -117,7 +118,7 @@ export async function pilotBudgetedRole<S extends { phase: string }, R, T>(
 export async function wakePilotAuthentication(
   harness: Harness,
   state: RunState,
-  decision: string | undefined,
+  decision: OperatorInput | undefined,
   context: Context,
 ) {
   const pending = state.authPending;

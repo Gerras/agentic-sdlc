@@ -3,6 +3,62 @@ import { test } from "node:test";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
+test("a committed Plan response survives a lost reply and rejects changed feedback", async (t) => {
+  const run = await recoveryProject(t, "approve", undefined, {
+    preload: new URL("./fixtures/pi-terminal-probe.js", import.meta.url),
+    env: { PI_TEST_KILL_AT: "Plan decision" },
+  });
+  const start = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
+  const { pending, runId } = reportOf((await run.launch(start).done).stdout);
+  assert.ok(pending?.kind === "approve-plan");
+  const args = ["--resume", runId, "--decision", `approve:${pending.token}`];
+  const feedback = "Keep the quantity formatter's behavior for zero.";
+  const response = [...args, "--feedback", feedback];
+  const lost = await run.launch(response).done;
+  assert.match(lost.stderr, /Decision signal committed/u);
+  const changed = await run.launch([...args, "--feedback", "Different feedback"]).done;
+  assert.match(changed.stderr, /Conflicting Plan decision/u);
+  assert.equal(run.provider.arrivals.length, 2);
+  const resumed = await run.launch(response).done;
+  const result = reportOf(resumed.stdout);
+  assert.equal(result.status, "accepted");
+  assert.deepEqual(result.decisions, [{ ...pending, action: "approve", feedback }]);
+  assert.equal(result.implementations.length, 1);
+  assert.equal((await run.launch(response).done).stdout, resumed.stdout);
+  assert.match(
+    (await run.resume(runId, `stop:${pending.token}`).done).stderr,
+    /Conflicting Plan decision/u,
+  );
+  assert.equal(run.provider.arrivals.length, 6);
+});
+
+test("a Plan reply cannot release a later Repair approval", async (t) => {
+  const run = await recoveryProject(t, "durable-repair");
+  const start = [
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--await-plan-approval",
+    "--await-repair-approval",
+  ];
+  const { pending, runId } = reportOf((await run.launch(start).done).stdout);
+  assert.ok(pending?.kind === "approve-plan");
+  const approval = [
+    "--resume",
+    runId,
+    "--decision",
+    `approve:${pending.token}`,
+    "--feedback",
+    "Use the approved checks.",
+  ];
+  const waiting = reportOf((await run.launch(approval).done).stdout);
+  assert.equal(waiting.pending?.kind, "approve-repair");
+  assert.deepEqual(reportOf((await run.launch(approval).done).stdout).pending, waiting.pending);
+  assert.deepEqual(reportOf((await run.resume(runId).done).stdout).pending, waiting.pending);
+  assert.equal(run.provider.arrivals.length, 6);
+});
+
 test("local Plan approval releases exactly the reviewed Plan to Implement", async (t) => {
   const run = await recoveryProject(t, "approve");
   const args = [
