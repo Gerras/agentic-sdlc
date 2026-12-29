@@ -28,6 +28,15 @@ two blocked and one checked task without changing the adopter.
 
 ## Terminal task choice
 
-The native Pi terminal picker selected task 1.2 with controls enabled.
-An explicit start with the same key and task returned the same report
-at six requests. Both protected source help scenarios passed.
+Five picker cases passed with the production CLI and native Pi terminal.
+The picker selected task 1.2 with controls enabled. An explicit start
+with the same key and task returned the same report at six requests.
+Pasted, repeated and released confirmations and Enter on a blocked row
+did not start work. Escape, a moved HEAD, no eligible tasks and redirected
+input left no run or model request.
+
+An independent Windows ConPTY run showed the five-task graph from the
+committed revision despite a dirty task file. Escape and Ctrl+C dismissed
+selection. Down and Enter on 1.2 produced six requests, exact replay by
+ID and a conflict for a different ID. Moving HEAD after the prompt
+prevented admission. The two protected source help scenarios passed.
