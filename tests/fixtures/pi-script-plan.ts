@@ -30,8 +30,11 @@ export function planReply({ mode, request, binding, followup, toolResult }: Scri
   }
   assert.ok(toolResult("plan_read"));
   const task = object(request.task);
+  const proposesGraph =
+    mode === "unapproved-tasks" || (mode === "unapproved-revision" && Boolean(request.replan));
   const result = {
     binding,
+    ...(proposesGraph && { tasks: [task, { ...task, id: "1.2", dependsOn: ["1.2"] }] }),
     scenarios: task.scenarios,
     writeScope: task.writeScope,
     checks: mode === "missing-check" ? [] : task.checks,

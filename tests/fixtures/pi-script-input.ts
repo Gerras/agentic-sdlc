@@ -21,6 +21,8 @@ export type ProviderMode =
   | "correct-first"
   | "deferred-fails"
   | "stale-review"
+  | "unapproved-tasks"
+  | "unapproved-revision"
   | "repair-reject"
   | "new-finding"
   | "missing-plan"
