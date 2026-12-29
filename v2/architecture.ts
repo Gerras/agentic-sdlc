@@ -2,9 +2,10 @@ import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { requireSourceRead } from "./acceptance-review.js";
 import { artifactDigest, requireBinding, roleObject } from "./bindings.js";
 import { digest } from "./candidate.js";
+import { requireCriticalApproval } from "./critical.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import { ReviewDecision } from "./review.js";
-import { requireAdmissionRisk } from "./risk.js";
+import { requireAdmissionRisk, requiresArchitecture } from "./risk.js";
 import { Role } from "./roles.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -15,18 +16,19 @@ type DesignInputs = Pick<
 >;
 
 /** Binds the design decision to the original workspace and all admitted OpenSpec inputs. */
-function architectureBinding(inputs: DesignInputs, id?: string) {
+function architectureBinding(inputs: DesignInputs, id?: string, criticalKey?: string) {
   return {
     ...invocation(inputs, id),
     taskId: inputs.task.id,
     base: inputs.base,
     original: inputs.original,
+    ...(criticalKey ? { criticalKey } : {}),
   };
 }
 
 /** Checks the original assistant decision and native read against the admitted task. */
-function designDecision(inputs: DesignInputs, receipt: RoleReceipt) {
-  const expected = architectureBinding(inputs, receipt.invocationId);
+function designDecision(inputs: DesignInputs, receipt: RoleReceipt, criticalKey?: string) {
+  const expected = architectureBinding(inputs, receipt.invocationId, criticalKey);
   requireSourceRead(
     receipt,
     Role.Architect,
@@ -49,8 +51,8 @@ function designDecision(inputs: DesignInputs, receipt: RoleReceipt) {
 }
 
 /** Reviews the exact approved proposal and design before any writer or Plan can run. */
-export async function reviewArchitecture(inputs: DeliveryInputs) {
-  const binding = architectureBinding(inputs);
+export async function reviewArchitecture(inputs: DeliveryInputs, criticalKey?: string) {
+  const binding = architectureBinding(inputs, undefined, criticalKey);
   const { task, artifacts, requirements, risk, root, original } = inputs;
   const request = {
     binding,
@@ -72,7 +74,7 @@ export async function reviewArchitecture(inputs: DeliveryInputs) {
     throw new Error("Read-only Architecture changed the admitted candidate");
   }
   try {
-    return { receipt, result: designDecision(inputs, receipt) };
+    return { receipt, result: designDecision(inputs, receipt, criticalKey) };
   } catch (error) {
     return { receipt, error: String(error) };
   }
@@ -85,9 +87,11 @@ export function architectureApproved(state: RunState) {
     return false;
   }
   requireAdmissionRisk(admission);
+  const key =
+    admission.risk.level === RiskLevel.Critical ? requireCriticalApproval(state) : undefined;
   if (
     architecture.error ||
-    artifactDigest(designDecision(admission, architecture.receipt)) !==
+    artifactDigest(designDecision(admission, architecture.receipt, key)) !==
       artifactDigest(architecture.result)
   ) {
     throw new Error("Architecture approval changed");
@@ -99,8 +103,8 @@ export function architectureApproved(state: RunState) {
 export function requireArchitecture(state: RunState) {
   const { risk, pilot } = state.admission;
   if (
-    risk.level === RiskLevel.Critical ||
-    (risk.level === RiskLevel.High && (pilot || !architectureApproved(state)))
+    requiresArchitecture(risk.level) &&
+    (pilot || state.escalation || !architectureApproved(state))
   ) {
     throw new Error("Missing current Architecture approval");
   }

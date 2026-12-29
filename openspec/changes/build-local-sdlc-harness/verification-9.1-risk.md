@@ -146,3 +146,17 @@ read-only Architecture at two POSTs, then stopped before Plan. A separate
 Repair approval remained blocked at its submission ceiling. Independent
 probes refused a different run's token and preserved the second request
 until cancellation.
+
+## Approved critical delivery
+
+The approved edit now follows the existing higher-risk gates. The decision
+digest binds the Architecture receipt and its Plan checkpoint. Both writer
+generations and active acceptance revalidate the approval. Expanded scope,
+new privileges and protected files remain outside this grant.
+
+Twenty-two focused risk and feature cases passed on Node 24.22.3 with frozen
+Bun 1.4.5. The controlled critical run accepted A after ten submissions.
+The Repair case parked at eight, rejected the original critical token and
+accepted B at fourteen after a separate Repair decision. Terminal reopens
+reproduced both reports without additional model work. New-file-only scopes
+still cannot satisfy the required Architecture read.

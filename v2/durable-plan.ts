@@ -8,7 +8,7 @@ import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
-import { riskSummary } from "./risk.js";
+import { requiresArchitecture, riskSummary } from "./risk.js";
 import { RunStatus, readRun, writeRun } from "./workflow-state.js";
 
 /** Commits Architecture with its Plan checkpoint before dispatching a separate session. */
@@ -35,23 +35,26 @@ export const planDelivery: PhaseHandler<
     throw new Error("Stale critical edit checkpoint");
   }
   if (
-    (critical || risk.level === RiskLevel.High) &&
+    requiresArchitecture(risk.level) &&
     !pilot &&
     !architectureInvocationId &&
     !state.architecture
   ) {
-    const reviewed = await pilotBudgetedRole(state, runtime, context, reviewArchitecture);
+    const reviewed = await pilotBudgetedRole(state, runtime, context, (inputs) =>
+      reviewArchitecture(inputs, criticalKey),
+    );
     if (reviewed.kind !== RoleCompletion.Completed) {
       return;
     }
     state.architecture = reviewed.value;
-    if (!critical && architectureApproved(state)) {
+    if (architectureApproved(state)) {
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return {
           status: TaskStatus.Running,
           checkpoint: {
             phase: "plan",
+            ...(criticalKey ? { criticalKey } : {}),
             architectureInvocationId: reviewed.value.receipt.invocationId,
           },
         };
@@ -60,16 +63,10 @@ export const planDelivery: PhaseHandler<
       return;
     }
   }
-  if (
-    risk.level === RiskLevel.Critical ||
-    (risk.level === RiskLevel.High && !architectureInvocationId)
-  ) {
+  if (requiresArchitecture(risk.level) && !architectureInvocationId) {
     state.status = RunStatus.Unverified;
     const approved = state.architecture ? architectureApproved(state) : undefined;
-    const reason =
-      critical && approved
-        ? "Critical edit and Architecture approved. Delivery remains disabled pending independent feature acceptance."
-        : riskSummary(risk, approved)?.handoff;
+    const reason = riskSummary(risk, approved)?.handoff;
     if (reason) {
       state.reason = reason;
     }
