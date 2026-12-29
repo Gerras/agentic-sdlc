@@ -90,13 +90,13 @@ async function prepareStart(
   if (
     tasks.length !== 1 ||
     !task ||
-    !task.dependsOn.every((id) => intake.tasks.some((other) => other.id === id && other.checked)) ||
+    !intake.initialTaskIds.includes(task.id) ||
     task.checks.length === 0 ||
     task.writeScope.length === 0
   ) {
-    throw new Error("Start requires exactly one outstanding approved task with a named check");
+    throw new Error("Start requires one outstanding task eligible under the approved dependencies");
   }
-  const { risk, checks } = readTaskProfile(intake.specRoot, task);
+  const { risk, checks, protectedChecks } = readTaskProfile(intake.specRoot, task, intake.tasks);
   if (
     new Set(task.checks).size !== checks.length ||
     !checks.some((check) => check.phase === CheckPhase.PreReview)
@@ -107,13 +107,7 @@ async function prepareStart(
     readFileSync(join(root, check.file));
   }
   const specPath = relative(root, intake.specRoot).replaceAll("\\", "/");
-  const protectedPaths = [
-    specPath,
-    ...checks.map((check) => check.file),
-    ".gitattributes",
-    ".gitignore",
-    ".pi",
-  ];
+  const protectedPaths = [specPath, ...protectedChecks, ".gitattributes", ".gitignore", ".pi"];
   const requirements = intake.scenarios.filter((scenario) => task.scenarios.includes(scenario.id));
 
   const changeDir = join(intake.specRoot, "changes", request.change);

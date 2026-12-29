@@ -57,7 +57,7 @@ test("qualifies the selected committed pilot intake and protected red scenario",
     [scenario],
   );
 
-  const taskProfile = readTaskProfile(intake.specRoot, task);
+  const taskProfile = readTaskProfile(intake.specRoot, task, intake.tasks);
   const check = taskProfile.checks[0];
   assert.deepEqual(check, { name: checkName, file: checkFile, tests: 1, phase: "pre-review" });
   const artifacts = ["proposal.md", "design.md"].map((file) =>
