@@ -13,6 +13,7 @@ import type { Acceptance } from "./acceptance.js";
 import { requireArchitecture, type reviewArchitecture } from "./architecture.js";
 import type { Attempt } from "./attempt.js";
 import type { PauseRecord } from "./control.js";
+import type { CriticalAction, CriticalRequest } from "./critical.js";
 import type { planTask } from "./delivery.js";
 import type { CheckLaunch } from "./durable-check.js";
 import { DeliveryDocumentKind } from "./durable-contract.js";
@@ -29,9 +30,7 @@ export type Admission = Omit<
 > & {
   change: string;
   requestKey: string;
-  /** The complete resolved caller-input fingerprint retained in the native start catalog. */
   startFingerprint: string;
-  /** Binds the authoritative per-run commit to its original shared reservation. */
   storeIdentity: string;
   profile: string;
   model: string;
@@ -74,15 +73,15 @@ export type WriterExecution = {
 };
 
 export const DecisionKind = {
+  Critical: "critical-edit",
   ApproveRepair: "approve-repair",
   RetryRepair: "retry-repair",
   Exhaustion: "review-exhausted",
 } as const;
 
 export const ExhaustionAction = { Stop: "stop", Replan: "replan" } as const;
-
-/** A decision identifies the parked task and the exact candidate, cause and writer generation. */
-export type PendingDecision = {
+/** A candidate decision binds the parked task, failure and writer generation. */
+export type CandidateDecision = {
   token: string;
   candidateDigest: string;
   cause: RepairCause;
@@ -99,6 +98,8 @@ export type PendingDecision = {
     }
 );
 
+/** A decision is either about a proposed edit or a candidate already produced. */
+export type PendingDecision = CandidateDecision | CriticalRequest;
 /** A native sleeping subscription phase waits for reauthentication on its own private signal. */
 export interface PendingAuthentication {
   token: string;
@@ -127,7 +128,7 @@ export type RunState = {
   pending?: PendingDecision;
   authPending?: PendingAuthentication;
   decisions: (PendingDecision & {
-    action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction];
+    action?: (typeof ExhaustionAction)[keyof typeof ExhaustionAction] | CriticalAction;
   })[];
   reason?: string;
 };
@@ -166,7 +167,7 @@ export async function readRun(reader: DocumentReader, id: ConversationId, contex
 /** Writes the structured evidence within the caller's native Durable transaction. */
 export async function writeRun(tx: Tx, id: ConversationId, state: RunState) {
   const doc = await tx.doc(Run, id);
-  // The plain domain objects contain only JSON data; serialization omits optional undefined fields.
+  // Run evidence contains only JSON data. Serialization omits optional undefined fields.
   doc.state = JSON.parse(JSON.stringify(state)) as JsonValue;
 }
 
@@ -185,8 +186,7 @@ async function currentRepair(
 ) {
   const state = await readTransactionalRun(tx, id);
   requireArchitecture(state);
-  const current = state.executions.at(-1);
-  return { state, current: requireWriter(current, execution, "Repair", result) };
+  return { state, current: requireWriter(state.executions.at(-1), execution, "Repair", result) };
 }
 
 /** Admits a mutation only while the native transaction still owns the exact Repair generation. */

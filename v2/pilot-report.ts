@@ -31,7 +31,8 @@ function roleEvidence(receipt: RoleReceipt) {
 
 /** Projects a shareable pilot summary, leaving complete raw evidence in the private native run. */
 export function pilotReport(value: ReturnType<typeof report>) {
-  const { plan, attempts, pending, fault } = value;
+  const { plan, attempts, fault } = value;
+  const pending = value.pending && "candidateDigest" in value.pending ? value.pending : undefined;
   const blocker = fault?.match(
     /Subscription role blocked: (subscription_(?:disabled|model_unavailable|reauthentication_required))/u,
   )?.[1];
