@@ -83,3 +83,17 @@ export function roleScope(
   }
   throw new Error("Unexpected split task identity");
 }
+
+/** The prerequisite has its own checks. Cumulative review needs every original check. */
+export function reviewChecks(state: RunState) {
+  const plan = state.plan?.accepted;
+  const { checks } = state.admission;
+  if (!plan?.revision) {
+    return checks.filter(({ phase }) => phase === CheckPhase.PreReview);
+  }
+  const split = splitScopes(state, plan);
+  if (!split.supported) {
+    throw new Error("Split delivery is outside the approved policy");
+  }
+  return state.prerequisite ? checks : split.prerequisite.checks;
+}

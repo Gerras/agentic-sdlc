@@ -128,6 +128,7 @@ export function report(
     ...(state.architecture ? { architecture: state.architecture } : {}),
     plan: state.plan,
     replan: state.replan,
+    ...(state.prerequisite && { prerequisite: state.prerequisite }),
     attempts: state.attempts,
     activeCheck: state.activeCheck,
     cancelledCheck: state.cancelledCheck,

@@ -47,15 +47,17 @@ export function publishFile(directory: string, path: string, bytes: Buffer) {
 /** Recreates the exact committed attempt patches before publishing their derived report. */
 export function publishPatches(state: RunState) {
   const { directory } = state.admission;
-  const exports = state.attempts.map((attempt, index) => {
-    const writer = (index === 0 ? state.implementations : state.executions).find(
+  const attempts = state.prerequisite ? [state.prerequisite, ...state.attempts] : state.attempts;
+  const exports = attempts.map((attempt, index) => {
+    const repair = index > 0 && !state.prerequisite;
+    const writer = (repair ? state.executions : state.implementations).find(
       (generation) => generation.invocationId === attempt.candidate.binding.invocationId,
     );
     if (
       !writer ||
       writer.status !== WriterExecutionStatus.Completed ||
       writer.root !== attempt.root ||
-      attempt.patchPath !== candidatePatchPath(directory, writer, index > 0)
+      attempt.patchPath !== candidatePatchPath(directory, writer, repair)
     ) {
       throw new Error("Derived patch path has no committed candidate producer");
     }

@@ -103,6 +103,7 @@ export type RunState = {
   architecture?: Awaited<ReturnType<typeof reviewArchitecture>>;
   plan?: Awaited<ReturnType<typeof planTask>>;
   replan?: Replan;
+  prerequisite?: Attempt;
   attempts: Attempt[];
   activeCheck?: CheckLaunch;
   cancelledCheck?: CheckLaunch;
@@ -226,10 +227,12 @@ export function requireWriter(
   if (
     current?.status !== WriterExecutionStatus.Running ||
     current.generation !== execution.generation ||
+    current.taskId !== execution.taskId ||
     current.invocationId !== execution.invocationId ||
     current.root !== execution.root ||
     (result &&
       (result.root !== execution.root ||
+        result.candidate.binding.taskId !== execution.taskId ||
         result.candidate.binding.invocationId !== execution.invocationId ||
         result.implementation.invocationId !== execution.invocationId))
   ) {
