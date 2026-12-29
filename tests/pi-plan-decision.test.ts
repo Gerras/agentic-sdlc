@@ -3,6 +3,22 @@ import { test } from "node:test";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 
+test("terminal progress distinguishes a proposed Plan from a developer refusal", async (t) => {
+  const run = await recoveryProject(t, "approve", undefined, {
+    preload: new URL("./fixtures/pi-progress-tty.js", import.meta.url),
+  });
+  const start = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
+  const waiting = await run.launch(start).done;
+  const { pending, runId } = reportOf(waiting.stdout);
+  assert.ok(pending?.kind === "approve-plan");
+  assert.match(waiting.stderr, /Plan ready for review/u);
+  assert.doesNotMatch(waiting.stderr, /Plan accepted/u);
+  const stopped = await run.resume(runId, `stop:${pending.token}`).done;
+  assert.match(stopped.stderr, /Plan declined by developer/u);
+  assert.doesNotMatch(stopped.stderr, /Candidate remains unverified/u);
+  assert.equal(run.provider.arrivals.length, 2);
+});
+
 test("a committed Plan response survives a lost reply and rejects changed feedback", async (t) => {
   const run = await recoveryProject(t, "approve", undefined, {
     preload: new URL("./fixtures/pi-terminal-probe.js", import.meta.url),

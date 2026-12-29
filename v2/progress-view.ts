@@ -1,26 +1,12 @@
 import { basename } from "node:path";
-import { replaceControlCharacters, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { CheckOutcome } from "./check.js";
 import { ObservationKind } from "./check-observations.js";
 import type { report } from "./durable-report.js";
-import type { budgetSummary } from "./inference-budget.js";
+import { PlanAction } from "./plan-decision.js";
+import { planProgress, safeLabel } from "./progress-activity.js";
 import { RepairCauseKind } from "./repair-cause.js";
 import { repeatReason } from "./repeated-failure.js";
 import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
-
-const labelLimit = 160;
-const labelScanLimit = labelLimit * 4;
-
-/** Bounds a displayed label and neutralizes terminal escapes, controls and absolute host paths. */
-export function safeLabel(value: string) {
-  const label = replaceControlCharacters(stripTerminalSequences(value.slice(0, labelScanLimit)))
-    .replace(/\p{Cf}/gu, " ")
-    .trim();
-  if (/[A-Za-z]:[\\/]|\\\\|(?:^|[\s("'=])\/(?:\/|[^/\s])/u.test(label)) {
-    return "[private label]";
-  }
-  return label.slice(0, labelLimit);
-}
 
 /** Shows a compact candidate reference without interpreting model-provided text. */
 function candidateReference(digest: string) {
@@ -30,6 +16,7 @@ function candidateReference(digest: string) {
 /** Shows the next action from the committed gate, leaving tokens and detailed findings private. */
 function action(state: {
   status: RunState["status"];
+  decisions: RunState["decisions"];
   pending?: RunState["pending"];
   traversals?: ReturnType<typeof report>["traversals"];
   budget?: ReturnType<typeof report>["budget"];
@@ -85,6 +72,13 @@ function action(state: {
     return "Inference allowance blocked. Inspect the private report.";
   }
   if (state.status === RunStatus.Unverified) {
+    if (
+      state.decisions.some(
+        (item) => item.kind === DecisionKind.Plan && item.action === PlanAction.Stop,
+      )
+    ) {
+      return "Developer declined the Plan. No implementation started.";
+    }
     return "Candidate remains unverified. Inspect the private report.";
   }
   return undefined;
@@ -94,7 +88,7 @@ function action(state: {
 export function runProgress(state: RunState) {
   const lines = [
     `Change ${safeLabel(state.admission.change)} | Task ${safeLabel(state.admission.task.id)}: ${safeLabel(state.admission.task.description)}`,
-    state.plan ? "Plan accepted" : "Plan pending",
+    planProgress(state),
   ];
   if (state.plan) {
     lines.push(
@@ -164,11 +158,6 @@ export function runProgress(state: RunState) {
   return lines;
 }
 
-/** Reports separate reserved, spent and observed quantities from the native budget document. */
-export function budgetProgress(budget: ReturnType<typeof budgetSummary>) {
-  return `Budget ${budget.settled} spent | ${budget.held} held | ${budget.remaining}/${budget.maximumSubmissions} left | ${budget.observedUsage.totalTokens} observed tokens`;
-}
-
 /** Keeps reconciliation and outstanding work visible without exposing the private process identity. */
 function remainingWork(value: ReturnType<typeof report>) {
   if (value.risk?.handoff) {
@@ -176,6 +165,13 @@ function remainingWork(value: ReturnType<typeof report>) {
   }
   if (value.status === RunStatus.Accepted) {
     return "Developer review before integration";
+  }
+  if (
+    value.decisions.some(
+      (item) => item.kind === DecisionKind.Plan && item.action === PlanAction.Stop,
+    )
+  ) {
+    return "Developer review of the declined Plan";
   }
   const check = value.activeCheck ?? value.cancelledCheck;
   if (check) {

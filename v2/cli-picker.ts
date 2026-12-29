@@ -1,13 +1,6 @@
-import {
-  isKeyRelease,
-  isKeyRepeat,
-  matchesKey,
-  ProcessTerminal,
-  SelectList,
-  Text,
-  TuiMainScreen,
-} from "@earendil-works/pi-tui";
-import { safeLabel } from "./progress-view.js";
+import { ProcessTerminal, SelectList, Text, TuiMainScreen } from "@earendil-works/pi-tui";
+import { runPrompt } from "./cli-prompt.js";
+import { safeLabel } from "./progress-activity.js";
 import { resolveTarget } from "./start-inputs.js";
 import { taskView } from "./task-view.js";
 
@@ -67,29 +60,7 @@ async function pick(graph: Awaited<ReturnType<typeof taskView>>) {
   ui.addChild(list);
   ui.addChild(selected);
   ui.setFocus(list);
-  ui.addInputListener((key) => {
-    if (key.startsWith("\x1b[200~") || isKeyRelease(key) || isKeyRepeat(key)) {
-      return { consume: true };
-    }
-    if (matchesKey(key, "ctrl+d")) {
-      cancel();
-      return { consume: true };
-    }
-    return undefined;
-  });
-  process.stdin.once("end", cancel);
-  process.on("SIGINT", cancel);
-  process.on("SIGTERM", cancel);
-  try {
-    ui.start();
-    ui.renderNow();
-    return await choice.promise;
-  } finally {
-    process.stdin.off("end", cancel);
-    process.off("SIGINT", cancel);
-    process.off("SIGTERM", cancel);
-    ui.stop();
-  }
+  return runPrompt(ui, choice);
 }
 
 /** Lists or selects before any delivery inputs, credentials or reservation are opened. */
