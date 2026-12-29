@@ -6,6 +6,7 @@ import { artifactDigest } from "./bindings.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
+import { recordedResponse } from "./operator-response.js";
 import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import {
   exhaustedReplanReason,
@@ -16,9 +17,9 @@ import { ReviewDecision } from "./review.js";
 import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
+  decisionVersion,
   ExhaustionAction,
   OperatorDecision,
-  type PendingDecision,
   type RunState,
   RunStatus,
   readTransactionalRun,
@@ -26,18 +27,27 @@ import {
 } from "./workflow-state.js";
 
 /** The parent waits for a developer decision on one verified rejection of candidate B. */
-export type ExhaustionRequest = Extract<PendingDecision, { kind: typeof DecisionKind.Exhaustion }>;
+export type ExhaustionRequest = ReturnType<typeof requestFor>;
 
-/** Binds the gate to the original scope, Plan, both attempts, their producers and the spent Repair. */
-function requestFor(state: RunState, token: string): ExhaustionRequest {
+/** Includes earlier approvals but excludes the response and successor of this request. */
+function evidenceDigest(state: RunState, token: string): string {
   const {
     status: _status,
     pending: _pending,
     reason: _reason,
     replan: _replan,
+    decisions,
     ...evidence
   } = state;
-  const { admission, workflowTask, attempts, executions } = evidence;
+  return artifactDigest({
+    ...evidence,
+    decisions: decisions.filter((item) => item.token !== token),
+  });
+}
+
+/** Binds the gate to the original scope, Plan, both attempts, their producers and the spent Repair. */
+function requestFor(state: RunState, token: string, canReplan: boolean) {
+  const { admission, workflowTask, attempts, executions } = state;
   const review = attempts[1]?.review?.result;
   const writer = executions.at(-1);
   if (
@@ -51,18 +61,26 @@ function requestFor(state: RunState, token: string): ExhaustionRequest {
     throw new Error("Missing verified Review exhaustion");
   }
   return {
+    version: decisionVersion,
     kind: DecisionKind.Exhaustion,
     token,
     taskId: workflowTask,
+    runId: admission.runId,
+    base: admission.base,
+    task: admission.task.id,
+    scope: admission.task.writeScope,
+    requirementsDigest: admission.requirementsDigest,
+    invocationId: review.binding.invocationId,
+    choices: canReplan ? [ExhaustionAction.Stop, ExhaustionAction.Replan] : [ExhaustionAction.Stop],
     generation: writer.generation,
     candidateDigest: review.finding.candidateDigest,
     cause: { kind: RepairCauseKind.Review, digest: review.digest },
-    evidenceDigest: artifactDigest(evidence),
-  };
+    evidenceDigest: evidenceDigest(state, token),
+  } as const;
 }
 
 /** Parks the parent in the same transaction as the verified rejection and its evidence. */
-export function parkExhaustion(state: RunState, reason: string | undefined) {
+export function parkExhaustion(state: RunState, reason: string | undefined, remaining: number) {
   if (
     !state.admission.awaitExhaustionDecision ||
     state.replan ||
@@ -71,7 +89,7 @@ export function parkExhaustion(state: RunState, reason: string | undefined) {
   ) {
     return;
   }
-  const pending = requestFor(state, randomUUID());
+  const pending = requestFor(state, randomUUID(), canOfferReplan(state, remaining));
   state.pending = pending;
   state.status = RunStatus.Waiting;
   state.reason = reason;
@@ -82,8 +100,20 @@ export function parkExhaustion(state: RunState, reason: string | undefined) {
   } as const;
 }
 
+/** Offers a proposal only when both traversal allowances and inference capacity remain. */
+function canOfferReplan(state: RunState, remaining: number) {
+  const { run, replan } = traversalBudget(state);
+  return remaining > 0 && run.remaining > 0 && Boolean(replan?.remaining);
+}
+
 /** Rechecks the original charged cause and current rejection before signaling or consuming a decision. */
-export function requireExhaustion(state: RunState, pending: ExhaustionRequest, decision: string) {
+export function requireExhaustion(
+  state: RunState,
+  pending: ExhaustionRequest,
+  decision: string,
+  checkpoint: unknown,
+  remaining: number,
+) {
   const action = Object.values(ExhaustionAction).find(
     (value) => decision === `${value}:${pending.token}`,
   );
@@ -91,17 +121,22 @@ export function requireExhaustion(state: RunState, pending: ExhaustionRequest, d
     state.status !== RunStatus.Waiting ||
     state.replan ||
     !action ||
-    artifactDigest(state.pending ?? null) !== artifactDigest(pending)
+    artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
+    artifactDigest(checkpoint) !== artifactDigest({ phase: "exhaustion", pending })
   ) {
     throw new Error("Incompatible or stale operator decision");
   }
-  requireExhaustionEvidence(state, pending);
+  requireExhaustionEvidence(state, pending, canOfferReplan(state, remaining));
   return action;
 }
 
 /** Verifies the same sealed evidence before reusing the Review B finding. */
-export function requireExhaustionEvidence(state: RunState, pending: ExhaustionRequest) {
-  if (artifactDigest(requestFor(state, pending.token)) !== artifactDigest(pending)) {
+export function requireExhaustionEvidence(
+  state: RunState,
+  pending: ExhaustionRequest,
+  canReplan: boolean,
+) {
+  if (artifactDigest(requestFor(state, pending.token, canReplan)) !== artifactDigest(pending)) {
     throw new Error("Incompatible or stale operator decision");
   }
   const { first, plan } = requireRepairCause(state);
@@ -113,12 +148,13 @@ export function requireExhaustionEvidence(state: RunState, pending: ExhaustionRe
   return { plan, repaired };
 }
 
-/** Records the scoped decision and any replan charge and successor checkpoint together. */
+/** Consumes the committed response and charges any replan with its successor checkpoint. */
 export async function resolveExhaustion(
   runtime: TaskRuntime<null, DeliveryPhase, Acceptance | null, object>,
-  pending: ExhaustionRequest,
+  checkpoint: Extract<DeliveryPhase, { phase: "exhaustion" }>,
   context: Context,
 ) {
+  const { pending } = checkpoint;
   const signal = await runtime.readSignal(OperatorDecision, pending.token, context);
   if (signal?.kind !== SignalKind.Value || pending.taskId !== runtime.taskId) {
     throw new Error("Incompatible operator decision");
@@ -126,7 +162,15 @@ export async function resolveExhaustion(
   let scheduled = false;
   await runtime.commit(async (tx) => {
     const state = await readTransactionalRun(tx, runtime.conversationId);
-    const action = requireExhaustion(state, pending, signal.value.token);
+    const recorded = recordedResponse(state, pending, signal.value.token);
+    const { remaining } = budgetSummary(await tx.doc(Budget, runtime.conversationId));
+    const action = requireExhaustion(
+      state,
+      pending,
+      `${recorded.action}:${pending.token}`,
+      checkpoint,
+      remaining,
+    );
     state.status = RunStatus.Unverified;
     if (action === ExhaustionAction.Replan) {
       const { replan, run } = traversalBudget(state);
@@ -135,7 +179,7 @@ export async function resolveExhaustion(
       }
       if (!run.remaining) {
         state.reason = exhaustedReplanReason;
-      } else if (!budgetSummary(await tx.doc(Budget, runtime.conversationId)).remaining) {
+      } else if (!remaining) {
         state.reason = submissionReplanReason;
       } else {
         state.replan = { invocationId: randomUUID() };
@@ -144,7 +188,6 @@ export async function resolveExhaustion(
         scheduled = true;
       }
     }
-    state.decisions.push({ ...pending, action });
     delete state.pending;
     await writeRun(tx, runtime.conversationId, state);
     if (state.replan) {

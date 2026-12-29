@@ -44,6 +44,7 @@ test("a scoped Stop resolves Review B at the submission ceiling without spending
   assert.equal(parked.repairs, 1);
   assert.equal(parked.reviewHandoff?.responsible, "developer");
   assert.ok(pending?.kind === "review-exhausted");
+  assert.deepEqual(pending.choices, ["stop"]);
   assert.equal(pending.taskId, parked.workflowTask);
   const b = parked.attempts[1];
   assert.ok(b?.review?.result?.decision === "changes_requested");
@@ -90,8 +91,70 @@ test("a scoped Stop resolves Review B at the submission ceiling without spending
   assert.deepEqual(final.attempts, parked.attempts);
   assert.deepEqual(final.traversals, parked.traversals);
   assert.deepEqual(final.budget, parked.budget);
-  assert.equal((await run.resume(runId, stop).done).code, 1);
+  assert.equal((await run.resume(runId, stop).done).stdout, stopped.stdout);
   assert.equal((await run.resume(runId).done).stdout, stopped.stdout);
+  assert.equal(run.provider.arrivals.length, 10);
+});
+
+test("a Review B response preserves earlier Plan feedback and separate Repair consent", async (t) => {
+  const run = await recoveryProject(t, "repair-reject");
+  const start = await run.launch([
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--await-plan-approval",
+    "--await-repair-approval",
+    "--await-exhaustion-decision",
+    "--max-traversals",
+    "2",
+  ]).done;
+  const first = reportOf(start.stdout);
+  const { runId } = first;
+  assert.ok(first.pending?.kind === "approve-plan");
+  const plan = [
+    "--resume",
+    runId,
+    "--decision",
+    `approve:${first.pending.token}`,
+    "--feedback",
+    "Keep zero.",
+  ];
+  const repair = reportOf((await run.launch(plan).done).stdout);
+  assert.ok(repair.pending?.kind === "approve-repair");
+  assert.equal(run.provider.arrivals.length, 6);
+  const reviewed = await run.resume(runId, repair.pending.token).done;
+  assert.ok(reviewed.stdout, reviewed.stderr);
+  const parked = reportOf(reviewed.stdout);
+  assert.ok(parked.pending?.kind === "review-exhausted");
+  assert.equal(run.provider.arrivals.length, 10);
+  assert.deepEqual(parked.decisions, [
+    { ...first.pending, action: "approve", feedback: "Keep zero." },
+    repair.pending,
+  ]);
+  const replay = reportOf((await run.launch(plan).done).stdout);
+  assert.equal(replay.resumeRequired, true);
+  assert.deepEqual(replay.pending, parked.pending);
+  assert.deepEqual(replay.decisions, parked.decisions);
+  assert.deepEqual(reportOf((await run.resume(runId).done).stdout).pending, parked.pending);
+  const feedback = "Preserve the original check.";
+  const stop = [
+    "--resume",
+    runId,
+    "--decision",
+    `stop:${parked.pending.token}`,
+    "--feedback",
+    feedback,
+  ];
+  const stopped = await run.launch(stop).done;
+  const final = reportOf(stopped.stdout);
+  assert.deepEqual(final.decisions, [
+    ...parked.decisions,
+    { ...parked.pending, action: "stop", feedback },
+  ]);
+  assert.deepEqual(final.attempts, parked.attempts);
+  assert.equal(final.replan, undefined);
+  assert.equal((await run.launch(stop).done).stdout, stopped.stdout);
   assert.equal(run.provider.arrivals.length, 10);
 });
 
