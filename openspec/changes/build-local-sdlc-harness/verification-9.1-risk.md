@@ -160,3 +160,13 @@ The Repair case parked at eight, rejected the original critical token and
 accepted B at fourteen after a separate Repair decision. Terminal reopens
 reproduced both reports without additional model work. New-file-only scopes
 still cannot satisfy the required Architecture read.
+
+## Critical decision recovery
+
+The controlled CLI stopped immediately after the native signal commit.
+Duplicate and opposite choices were refused at zero POSTs. Plain resume
+consumed the original approval once, accepted at ten and replayed the
+same report. A token from another UUID, changed task bytes and a cancelled
+request released no work. Protected and contract writes stopped at five
+submissions each, with no sealed attempt. Eleven focused critical and replan
+cases passed on Node 24.22.3 with frozen Bun 1.4.5.
