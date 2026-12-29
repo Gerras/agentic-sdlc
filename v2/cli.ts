@@ -28,6 +28,7 @@ async function main() {
       change: { type: "string" },
       task: { type: "string" },
       "list-tasks": { type: "boolean" },
+      "pick-task": { type: "boolean" },
       "spec-root": { type: "string" },
       revision: { type: "string" },
       "state-dir": { type: "string" },
@@ -37,13 +38,10 @@ async function main() {
       history: { type: "boolean" },
     },
   });
-  if (tokens.filter((token) => "name" in token && token.name === "task").length > 1) {
-    throw new Error("Select exactly one --task");
-  }
   if (values.help) {
     console.log(usage);
     console.log(subscriptionUsage);
-    console.log("Local start: --task <id> selects one eligible task from the approved change.");
+    console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
     console.log(
       "Local start: --await-exhaustion-decision [--max-traversals 2]. Use --decision stop:<pending-token> or replan:<pending-token> on resume.",
@@ -78,17 +76,22 @@ async function main() {
     return;
   }
   const { cliControls, validateControls } = await import("./cli-controls.js");
-  validateControls(values);
+  const taskCount = tokens.filter((token) => "name" in token && token.name === "task").length;
+  validateControls(values, taskCount);
   const target = {
     project: values.project ?? process.cwd(),
     specRoot: values["spec-root"] ?? "openspec",
     revision: values.revision ?? "HEAD",
   };
-  if (values["list-tasks"] && values.change) {
-    const { taskView } = await import("./task-view.js");
-    const graph = await taskView({ ...target, change: values.change });
-    console.log(JSON.stringify(graph, null, 2));
-    return;
+  const picking = Boolean(values["pick-task"]);
+  if ((values["list-tasks"] || picking) && values.change) {
+    const { selectTask } = await import("./cli-picker.js");
+    const selection = await selectTask({ ...target, change: values.change }, picking);
+    if (!selection) {
+      return;
+    }
+    Object.assign(target, { revision: selection.base, project: selection.project });
+    values.task = selection.taskId;
   }
   const controller = cliControls(Boolean(values.controls), Boolean(values["close-on-input"]));
   try {

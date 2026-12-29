@@ -25,3 +25,9 @@ Six CLI cases passed. With no model profile and a dirty task file,
 dependencies. A missing mapped check profile stopped inspection. Neither
 case created a run. An independent nested-root check returned two eligible,
 two blocked and one checked task without changing the adopter.
+
+## Terminal task choice
+
+The native Pi terminal picker selected task 1.2 with controls enabled.
+An explicit start with the same key and task returned the same report
+at six requests. Both protected source help scenarios passed.
