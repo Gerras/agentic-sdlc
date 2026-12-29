@@ -72,3 +72,79 @@ test("a revision uses the reviewed Plan and feedback, then requires its own appr
   assert.equal(accepted.traversals.run.used, 1);
   assert.equal(run.provider.arrivals.length, 8);
 });
+
+test("a charged Plan revision resumes once and cannot spend the sole traversal again", async (t) => {
+  const run = await recoveryProject(t, "durable-repair", undefined, {
+    preload: new URL("./fixtures/pi-terminal-probe.js", import.meta.url),
+    env: { PI_TEST_KILL_AT: "Plan revision committed" },
+  });
+  const start = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
+  const first = reportOf((await run.launch(start).done).stdout);
+  assert.ok(first.pending?.kind === "approve-plan");
+  const { runId, pending } = first;
+  const revise = `revise:${pending.token}`;
+  const interrupted = await run.resume(runId, revise).done;
+  assert.match(interrupted.stderr, /Plan revision committed/u);
+  assert.equal(run.provider.arrivals.length, 2);
+  const reopened = await run.resume(runId).done;
+  const revised = reportOf(reopened.stdout);
+  assert.ok(revised.pending?.kind === "approve-plan" && revised.plan);
+  assert.equal(revised.traversals.replan?.used, 1);
+  assert.equal(revised.traversals.run.remaining, 0);
+  assert.equal(run.provider.arrivals.length, 4);
+  assert.deepEqual(
+    reportOf((await run.resume(runId, revise).done).stdout).pending,
+    revised.pending,
+  );
+  assert.match(
+    (await run.resume(runId, `approve:${pending.token}`).done).stderr,
+    /Conflicting Plan decision/u,
+  );
+  assert.match(
+    (await run.resume(runId, `revise:${revised.pending.token}`).done).stderr,
+    /stale Plan decision/u,
+  );
+  assert.equal((await run.resume(runId).done).stdout, reopened.stdout);
+  assert.equal(run.provider.arrivals.length, 4);
+  const stopped = await run.resume(runId, `approve:${revised.pending.token}`).done;
+  const report = reportOf(stopped.stdout);
+  assert.equal(report.status, "unverified");
+  assert.match(report.reason ?? "", /Run traversal limit reached/u);
+  assert.equal(report.attempts[0]?.review?.result?.decision, "changes_requested");
+  assert.equal(report.repairs, 0);
+  assert.deepEqual(report.executions, []);
+  assert.equal((await run.resume(runId).done).stdout, stopped.stdout);
+  assert.equal(run.provider.arrivals.length, 8);
+});
+
+test("a second traversal allows Repair but cannot reset the spent revision", async (t) => {
+  const run = await recoveryProject(t, "repair-reject");
+  const start = [
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--await-plan-approval",
+    "--await-exhaustion-decision",
+    "--max-traversals",
+    "2",
+  ];
+  const first = reportOf((await run.launch(start).done).stdout);
+  assert.ok(first.pending?.kind === "approve-plan");
+  const { runId } = first;
+  const revised = reportOf((await run.resume(runId, `revise:${first.pending.token}`).done).stdout);
+  assert.ok(revised.pending?.kind === "approve-plan");
+  const result = await run.resume(runId, `approve:${revised.pending.token}`).done;
+  const report = reportOf(result.stdout);
+  assert.equal(report.status, "unverified");
+  assert.equal(report.attempts.length, 2);
+  assert.equal(report.attempts[1]?.review?.result?.decision, "changes_requested");
+  assert.equal(report.repairs, 1);
+  assert.equal(report.traversals.run.used, 2);
+  assert.equal(report.traversals.replan?.used, 1);
+  assert.equal(report.pending, undefined);
+  assert.deepEqual(report.replan?.previousPlan, first.plan);
+  assert.deepEqual(report.plan, revised.plan);
+  assert.equal((await run.resume(runId).done).stdout, result.stdout);
+  assert.equal(run.provider.arrivals.length, 12);
+});
