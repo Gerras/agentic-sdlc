@@ -45,6 +45,52 @@ test("a checked prerequisite alone cannot release its dependent", async (t) => {
   const result = await run.startRun().done;
   assert.equal(result.code, 1);
   assert.match(result.stderr, /approved dependencies/u);
+  const args = ["--project", run.target.project, "--change", change, "--revision", run.target.base];
+  for (const id of ["1.1", "1.2", "unknown"]) {
+    const denied = await run.launch([...args, "--task", id]).done;
+    assert.match(denied.stderr, /approved dependencies/u);
+  }
+  assert.equal(run.provider.arrivals.length, 0);
+});
+
+test("an explicit local task pins one eligible mapping and its retained start", async (t) => {
+  const run = await recoveryProject(t, "approve");
+  addTask(run.target, [], false);
+  const args = ["--project", run.target.project, "--change", change, "--revision", run.target.base];
+  assert.match((await run.launch(args).done).stderr, /Select one with --task/u);
+  const selected = [...args, "--request-key", "second", "--task", "1.2"];
+  const result = await run.launch(selected).done;
+  assert.equal(result.code, 0, result.stderr);
+  const report = reportOf(result.stdout);
+  assert.equal(report.task, "1.2");
+  assert.equal(report.plan?.accepted.binding.taskId, report.task);
+  assert.equal(report.base, run.target.base);
+  assert.equal((await run.launch(selected).done).stdout, result.stdout);
+  assert.match(
+    (await run.launch([...args, "--request-key", "second", "--task", "1.1"]).done).stderr,
+    /Conflicting start request key/u,
+  );
+  assert.match(
+    (await run.launch(["--resume", report.runId, "--task", "1.1"]).done).stderr,
+    /local delivery start/u,
+  );
+  assert.equal((await run.resume(report.runId).done).stdout, result.stdout);
+  assert.equal(run.provider.arrivals.length, 6);
+});
+
+test("explicit selection still refuses a blocked task and ambiguous or nonlocal input", async (t) => {
+  const run = await recoveryProject(t, "approve");
+  addTask(run.target, ["1.1"], false);
+  const args = ["--project", run.target.project, "--change", change, "--revision", run.target.base];
+  assert.match((await run.launch([...args, "--task", "1.2"]).done).stderr, /dependencies/u);
+  assert.match(
+    (await run.launch([...args, "--task", "1.1", "--task", "1.2"]).done).stderr,
+    /exactly one/u,
+  );
+  assert.match(
+    (await run.launch([...args, "--task", "1.1", "--subscription-delivery"]).done).stderr,
+    /local delivery start/u,
+  );
   assert.equal(run.provider.arrivals.length, 0);
 });
 

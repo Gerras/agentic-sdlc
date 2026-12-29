@@ -86,15 +86,16 @@ async function prepareStart(
     throw new Error("The approved OpenSpec task must have complete mappings");
   }
   const tasks = intake.tasks.filter((task) => !task.checked);
-  const task = tasks[0];
-  if (
-    tasks.length !== 1 ||
-    !task ||
-    !intake.initialTaskIds.includes(task.id) ||
-    task.checks.length === 0 ||
-    task.writeScope.length === 0
-  ) {
-    throw new Error("Start requires one outstanding task eligible under the approved dependencies");
+  if (request.taskId === undefined && tasks.length > 1) {
+    throw new Error("Multiple outstanding tasks. Select one with --task <id>");
+  }
+  const task =
+    request.taskId === undefined ? tasks[0] : tasks.find((item) => item.id === request.taskId);
+  if (!task || !intake.initialTaskIds.includes(task.id)) {
+    throw new Error("Select an outstanding task eligible under the approved dependencies");
+  }
+  if (task.checks.length === 0 || task.writeScope.length === 0) {
+    throw new Error("Selected task requires a named check and write scope");
   }
   const { risk, checks, protectedChecks } = readTaskProfile(intake.specRoot, task, intake.tasks);
   if (
