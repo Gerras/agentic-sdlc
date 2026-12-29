@@ -23,10 +23,11 @@ export function operatorInput(decision?: string, feedback?: string) {
 
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>, taskCount: number) {
-  if (values["review-plan"]) {
-    const allowed = ["resume", "state-dir", "review-plan"];
+  if (values["review-plan"] || values["review-exhaustion"]) {
+    const prompt = values["review-plan"] ? "review-plan" : "review-exhaustion";
+    const allowed = ["resume", "state-dir", prompt];
     if (!values.resume || Object.keys(values).some((key) => !allowed.includes(key))) {
-      throw new Error("--review-plan requires a local run UUID and state directory");
+      throw new Error(`--${prompt} requires a local run UUID and state directory`);
     }
   }
   if (

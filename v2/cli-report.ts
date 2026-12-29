@@ -33,6 +33,9 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 
 const safeDiagnostics = new Set([
   "--review-plan requires a terminal. Use --decision for unattended responses",
+  "--review-exhaustion requires a terminal. Use --decision for unattended responses",
+  "No pending Review B to inspect. Inspect the local report",
+  "Conflicting Review decision",
   "No pending Plan to review. Inspect the local report",
   "No initially eligible tasks. Inspect dependencies with --list-tasks",
   "Selected revision changed. Inspect the change again",
