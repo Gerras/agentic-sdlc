@@ -34,6 +34,8 @@ import { recordRepairFailure } from "./repeated-failure.js";
 import { proposeReplan } from "./replan.js";
 import { ReviewDecision } from "./review.js";
 import { cancelledState } from "./run-control.js";
+import { afterReview } from "./split-handoff.js";
+import { reviewChecks } from "./split-scope.js";
 import { chargeRepair, traversalBudget } from "./traversals.js";
 import { RunStatus, readRun, readTransactionalRun, writeRun } from "./workflow-state.js";
 
@@ -42,7 +44,7 @@ export type DeliveryPhase =
   | { phase: "critical"; pending: CriticalRequest }
   | { phase: "plan"; architectureInvocationId?: string; criticalKey?: string }
   | { phase: "plan-decision"; pending: PlanRequest }
-  | { phase: "implement" }
+  | { phase: "implement"; prerequisiteDigest?: string }
   | { phase: "review-a" }
   | { phase: "accept-a" }
   | { phase: "review-b" }
@@ -97,9 +99,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
       if (!state.plan || !first) {
         throw new Error("Missing accepted Plan or candidate A");
       }
-      const preReview = state.admission.checks.filter(
-        (check) => check.phase === CheckPhase.PreReview,
-      );
+      const preReview = reviewChecks(state);
       await verifyChecks(state, first, preReview, runtime, context);
       const plan = state.plan.accepted;
       if (checksPass(first, preReview)) {
@@ -111,7 +111,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         }
       }
       const approved = first.review?.result?.decision === ReviewDecision.Approved;
-      const cause = deriveRepairCause(state);
+      const cause = plan.revision ? undefined : deriveRepairCause(state);
       await runtime.commit(async (tx) => {
         if (cause) {
           requireCandidate(first);
@@ -141,8 +141,9 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
           };
         }
         if (approved) {
+          const next = afterReview(state);
           await writeRun(tx, runtime.conversationId, state);
-          return { status: TaskStatus.Running, checkpoint: { phase: "accept-a" } };
+          return next;
         }
         const terminal = finished(
           state,

@@ -11,3 +11,7 @@ The coordinator reproduced a refusal of Stop when a version-one request from #12
 ## Step identities
 
 The writer, named check and Review now carry the selected step ID on a split. A prerequisite sees its mapped requirements. A child reviewer receives the full original requirements and checks for the cumulative diff. The existing terminal evidence tests rejected an unrelated task ID on each receipt. Five terminal and split tests passed, and the compiled decision imports remained one-way.
+
+## Prerequisite handoff
+
+The native Review transition now distinguishes the prerequisite from final acceptance. It verifies the scoped producer, checks and fresh Review before preserving the prerequisite in the Run and committing an Implement checkpoint with its receipt digest. The cumulative step requires all original checks and fresh review. Failed splits cannot enter Repair. Five existing CLI cases passed with the split approval still disabled.

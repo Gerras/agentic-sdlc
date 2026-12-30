@@ -1,4 +1,4 @@
-import { verifyReview } from "./acceptance-review.js";
+import { requireIndependentEvidence, verifyReview } from "./acceptance-review.js";
 import { checksPass } from "./assess.js";
 import { type Attempt, candidatePatchPath, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requireBinding } from "./bindings.js";
@@ -11,7 +11,7 @@ import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
 import { requireAdmissionRisk, requiresArchitecture, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
-import { roleScope } from "./split-scope.js";
+import { roleScope, splitScopes } from "./split-scope.js";
 import {
   type RunState,
   RunStatus,
@@ -134,6 +134,17 @@ export function verifyDelivery(state: RunState) {
     throw new Error("Acceptance contains conflicting Repair evidence");
   }
   requireCandidate(first);
+  if (plan.revision) {
+    const { prerequisite } = verifiedPrerequisite(state);
+    if (
+      !prerequisite ||
+      first.candidate.binding.taskId !== plan.revision.child.id ||
+      first.root === prerequisite.root ||
+      first.candidate.digest === prerequisite.candidate.digest
+    ) {
+      throw new Error("Missing or stale split child");
+    }
+  }
   verifyProducer(state, first, plan, state.implementations.at(-1));
   const preReview = admission.checks.filter((check) => check.phase === CheckPhase.PreReview);
   if (state.repairs === 1) {
@@ -151,7 +162,7 @@ export function verifyDelivery(state: RunState) {
     state,
     final,
     plan,
-    state.repairs === 1 ? admission.checks : preReview,
+    state.repairs === 1 || plan.revision ? admission.checks : preReview,
     ReviewDecision.Approved,
   );
   requireIndependentEvidence(state);
@@ -167,32 +178,29 @@ export function acceptanceBinding(state: RunState): Acceptance {
   return committedAcceptanceBinding(state);
 }
 
-/** Rejects reused role sessions or invocation identities across both candidates and all checks. */
-export function requireIndependentEvidence(state: RunState) {
-  const roles = [
-    ...(state.architecture ? [state.architecture.receipt] : []),
-    ...(state.replan?.previousPlan ? [state.replan.previousPlan.receipt] : []),
-    state.plan?.receipt,
-    ...state.attempts.flatMap((attempt) => [
-      attempt.implementation,
-      ...(attempt.review ? [attempt.review.receipt] : []),
-      ...(attempt.feature ? [attempt.feature.receipt] : []),
-    ]),
-  ];
-  const sessions = roles.map((role) => role?.sessionId);
-  const invocations = [
-    ...roles.map((role) => role?.invocationId),
-    ...state.attempts.flatMap((attempt) =>
-      attempt.checks.map((check) => check.binding.invocationId),
-    ),
-  ];
+/** Rechecks the scoped, verified prerequisite before the child can use its evidence. */
+export function verifiedPrerequisite(state: RunState) {
+  const plan = requireCurrentPlan(state);
+  const { prerequisite } = state;
+  const split = splitScopes(state, plan);
   if (
-    sessions.some((id) => !id) ||
-    new Set(sessions).size !== sessions.length ||
-    new Set(invocations).size !== invocations.length
+    !prerequisite ||
+    !split.supported ||
+    prerequisite.candidate.binding.taskId !== split.prerequisite.task.id
   ) {
-    throw new Error("Acceptance reused a role session or invocation");
+    throw new Error("Missing or stale split prerequisite");
   }
+  const writer = state.implementations.find(
+    (entry) => entry.invocationId === prerequisite.candidate.binding.invocationId,
+  );
+  requireCandidate(prerequisite);
+  verifyProducer(state, prerequisite, plan, writer);
+  if (!checksPass(prerequisite, split.prerequisite.checks)) {
+    throw new Error("Split prerequisite lacks its passing checks");
+  }
+  verifyReview(state, prerequisite, plan, split.prerequisite.checks, ReviewDecision.Approved);
+  requireIndependentEvidence(state);
+  return { prerequisite, childId: split.child.task.id, digest: artifactDigest(prerequisite) };
 }
 
 /** Projects the original committed evidence without applying a later installed check profile or opening a workspace. */

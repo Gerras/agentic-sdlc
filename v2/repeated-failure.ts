@@ -1,5 +1,5 @@
-import { requireIndependentEvidence, verifyProducer } from "./acceptance.js";
-import { verifyReview } from "./acceptance-review.js";
+import { verifyProducer } from "./acceptance.js";
+import { requireIndependentEvidence, verifyReview } from "./acceptance-review.js";
 import { checkOutcomes } from "./assess.js";
 import { type Attempt, type CheckEvidence, requireCandidate } from "./attempt.js";
 import type { AcceptedPlan } from "./bindings.js";

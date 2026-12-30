@@ -11,6 +11,33 @@ import { roleScope } from "./split-scope.js";
 import { within } from "./worker-contract.js";
 import type { RunState } from "./workflow-state.js";
 
+/** Rejects reused role sessions or invocation identities across both candidates and all checks. */
+export function requireIndependentEvidence(state: RunState) {
+  const attempts = state.prerequisite ? [state.prerequisite, ...state.attempts] : state.attempts;
+  const roles = [
+    ...(state.architecture ? [state.architecture.receipt] : []),
+    ...(state.replan?.previousPlan ? [state.replan.previousPlan.receipt] : []),
+    state.plan?.receipt,
+    ...attempts.flatMap((attempt) => [
+      attempt.implementation,
+      ...(attempt.review ? [attempt.review.receipt] : []),
+      ...(attempt.feature ? [attempt.feature.receipt] : []),
+    ]),
+  ];
+  const sessions = roles.map((role) => role?.sessionId);
+  const invocations = [
+    ...roles.map((role) => role?.invocationId),
+    ...attempts.flatMap((attempt) => attempt.checks.map((check) => check.binding.invocationId)),
+  ];
+  if (
+    sessions.some((id) => !id) ||
+    new Set(sessions).size !== sessions.length ||
+    new Set(invocations).size !== invocations.length
+  ) {
+    throw new Error("Acceptance reused a role session or invocation");
+  }
+}
+
 /** Checks fresh read-only provenance and a successful read within the required source scope. */
 export function requireSourceRead(
   receipt: RoleReceipt,
