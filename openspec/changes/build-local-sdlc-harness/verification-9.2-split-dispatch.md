@@ -15,3 +15,7 @@ The writer, named check and Review now carry the selected step ID on a split. A 
 ## Prerequisite handoff
 
 The native Review transition now distinguishes the prerequisite from final acceptance. It verifies the scoped producer, checks and fresh Review before preserving the prerequisite in the Run and committing an Implement checkpoint with its receipt digest. The cumulative step requires all original checks and fresh review. Failed splits cannot enter Repair. Five existing CLI cases passed with the split approval still disabled.
+
+## Child workspace and grants
+
+The native Implement phase checks the prerequisite digest before reserving the child generation. The writer grant and result both revalidate the current step and prerequisite. A fresh pinned checkout receives the verified patch, and the tree and file digest must match before the child acts. The original effect memo blocks resending an interrupted split writer. The ordinary terminal and split inspection tests passed before activation.

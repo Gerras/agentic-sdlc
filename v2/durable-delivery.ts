@@ -1,7 +1,7 @@
 import { defineTask } from "@earendil-works/pi-durable";
 import type { Acceptance } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
-import { editCandidate, requireCandidate } from "./attempt.js";
+import { requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
 import { type CriticalRequest, resolveCritical } from "./critical.js";
 import { verifyChecks } from "./durable-check.js";
@@ -13,17 +13,12 @@ import {
   TaskStatus,
 } from "./durable-contract.js";
 import { featureDelivery } from "./durable-feature.js";
+import { implementDelivery } from "./durable-implement.js";
 import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
 import { finished, reviewedDelivery } from "./durable-result.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
 import type { FeatureBinding } from "./feature.js";
-import {
-  commitImplementation,
-  failImplementation,
-  implementationWorkspace,
-  prepareImplementation,
-} from "./implementation-state.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
@@ -60,39 +55,7 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
     plan: planDelivery,
     "plan-decision": resolvePlan,
     critical: resolveCritical,
-    implement: async (task, runtime, context) => {
-      const state = await readRun(runtime, runtime.conversationId, context);
-      if (!state.plan) {
-        throw new Error("Missing accepted Plan");
-      }
-      const execution = await prepareImplementation(state, runtime, context, task.restarts ?? 0);
-      if (!execution) {
-        await runtime.commit(() => stoppedOutcome, context);
-        return;
-      }
-      const plan = state.plan.accepted;
-      const implemented = await pilotBudgetedRole(
-        state,
-        runtime,
-        context,
-        async (inputs) => {
-          const root = await implementationWorkspace(state, execution, runtime, context);
-          return editCandidate(inputs, root, plan, execution);
-        },
-        (tx) => failImplementation(tx, runtime.conversationId, execution),
-      );
-      if (implemented.kind === RoleCompletion.Stopped) {
-        await runtime.commit(() => stoppedOutcome, context);
-        return;
-      }
-      if (implemented.kind !== RoleCompletion.Completed) {
-        return;
-      }
-      await runtime.commit(async (tx) => {
-        await commitImplementation(tx, runtime.conversationId, execution, implemented.value);
-        return { status: TaskStatus.Running, checkpoint: { phase: "review-a" } };
-      }, context);
-    },
+    implement: implementDelivery,
     "review-a": async (task, runtime, context) => {
       const state = await readRun(runtime, runtime.conversationId, context);
       const first = state.attempts[0];

@@ -76,6 +76,7 @@ export function verifyProducer(
       requirementsDigest: admission.requirementsDigest,
       invocationId: writer.invocationId,
       ...(scope && { taskId: scope.task.id }),
+      ...(writer.prerequisiteDigest && { prerequisiteDigest: writer.prerequisiteDigest }),
       planInvocationId: plan.binding.invocationId,
       planDigest: plan.digest,
       ...(parent
@@ -135,9 +136,9 @@ export function verifyDelivery(state: RunState) {
   }
   requireCandidate(first);
   if (plan.revision) {
-    const { prerequisite } = verifiedPrerequisite(state);
+    const { prerequisite, digest } = verifiedPrerequisite(state);
     if (
-      !prerequisite ||
+      first.candidate.binding.prerequisiteDigest !== digest ||
       first.candidate.binding.taskId !== plan.revision.child.id ||
       first.root === prerequisite.root ||
       first.candidate.digest === prerequisite.candidate.digest
@@ -200,7 +201,8 @@ export function verifiedPrerequisite(state: RunState) {
   }
   verifyReview(state, prerequisite, plan, split.prerequisite.checks, ReviewDecision.Approved);
   requireIndependentEvidence(state);
-  return { prerequisite, childId: split.child.task.id, digest: artifactDigest(prerequisite) };
+  const digest = artifactDigest({ prerequisite, writer });
+  return { prerequisite, childId: split.child.task.id, digest };
 }
 
 /** Projects the original committed evidence without applying a later installed check profile or opening a workspace. */

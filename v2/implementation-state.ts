@@ -3,12 +3,14 @@ import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, DocumentReader, Tx } from "@earendil-works/pi-durable";
+import { verifiedPrerequisite } from "./acceptance.js";
 import type { Attempt } from "./attempt.js";
-import { checkout, digest } from "./candidate.js";
+import { applyPatch, checkout, digest, git, patchBytes } from "./candidate.js";
 import { requireCurrentPlan } from "./delivery.js";
 import { exhaustedReason } from "./durable-report.js";
 import type { BudgetWriter } from "./inference-access.js";
 import { readBudget } from "./inference-budget.js";
+import { splitScopes } from "./split-scope.js";
 import {
   type RunState,
   RunStatus,
@@ -26,6 +28,29 @@ type ImplementRuntime = BudgetWriter &
     memo<T extends boolean>(key: string, candidate: T, context: Context): Promise<T>;
   };
 
+/** Resolves the selected task from the approved Plan and the verified native handoff. */
+function writerScope(state: RunState, prerequisiteDigest: string | undefined) {
+  const plan = requireCurrentPlan(state);
+  if (state.prerequisite) {
+    const verified = verifiedPrerequisite(state);
+    if (verified.digest !== prerequisiteDigest) {
+      throw new Error("Stale split prerequisite checkpoint");
+    }
+    return { taskId: verified.childId, prerequisiteDigest: verified.digest };
+  }
+  if (prerequisiteDigest !== undefined) {
+    throw new Error("Missing split prerequisite");
+  }
+  if (!plan.revision) {
+    return {};
+  }
+  const split = splitScopes(state, plan);
+  if (!split.supported) {
+    throw new Error("Split delivery is outside the approved policy");
+  }
+  return { taskId: split.prerequisite.task.id };
+}
+
 /** Rejects stale initial-writer grants and receipts against the current native Run document. */
 async function currentImplementation(
   tx: Tx,
@@ -34,7 +59,10 @@ async function currentImplementation(
   result?: Attempt,
 ) {
   const state = await readTransactionalRun(tx, id);
-  requireCurrentPlan(state);
+  const scope = writerScope(state, execution.prerequisiteDigest);
+  if (execution.taskId !== scope.taskId) {
+    throw new Error("Stale Implement task identity");
+  }
   const current = state.implementations.at(-1);
   requireWriter(current, execution, "Implement", result);
   if (!current || state.attempts.length > 0) {
@@ -91,22 +119,29 @@ export async function prepareImplementation(
   runtime: ImplementRuntime,
   context: Context,
   restarts: number,
+  prerequisiteDigest?: string,
 ): Promise<WriterExecution | undefined> {
   if (state.escalation || state.status === RunStatus.BudgetBlocked) {
     return undefined;
   }
-  requireCurrentPlan(state);
+  const scope = writerScope(state, prerequisiteDigest);
   const last = state.implementations.at(-1);
   if (last?.status === WriterExecutionStatus.Running) {
+    if (last.taskId !== scope.taskId || last.prerequisiteDigest !== scope.prerequisiteDigest) {
+      throw new Error("Stale Implement task identity");
+    }
     const started = await runtime.memo<boolean>(`sdk-effect:${last.invocationId}`, context);
     if (started === undefined) {
       return last;
     }
     retireImplementation(last, started, restarts);
     const budget = await readBudget(runtime, runtime.conversationId, context);
-    if (budget.remaining === 0) {
-      state.status = RunStatus.BudgetBlocked;
-      state.reason = exhaustedReason(budget);
+    if (budget.remaining === 0 || scope.taskId) {
+      state.status = budget.remaining === 0 ? RunStatus.BudgetBlocked : RunStatus.Unverified;
+      state.reason =
+        budget.remaining === 0
+          ? exhaustedReason(budget)
+          : "Interrupted split writer requires developer review.";
       await runtime.commit(async (tx) => {
         await writeRun(tx, runtime.conversationId, state);
         return undefined;
@@ -114,8 +149,12 @@ export async function prepareImplementation(
       return undefined;
     }
   }
+  if (scope.taskId && last?.taskId === scope.taskId) {
+    throw new Error("Split writer already started");
+  }
   const generation = (last?.generation ?? 0) + 1;
   const execution: WriterExecution = {
+    ...scope,
     generation,
     invocationId: randomUUID(),
     root:
@@ -149,6 +188,13 @@ export async function implementationWorkspace(
   const root = realpathSync(execution.root);
   if (root !== execution.root || digest(root) !== state.admission.original) {
     throw new Error("Implementation workspace does not reproduce the original pinned tree");
+  }
+  if (state.prerequisite) {
+    const { candidate } = state.prerequisite;
+    applyPatch(root, patchBytes(candidate));
+    if (git(root, "write-tree").trim() !== candidate.tree || digest(root) !== candidate.digest) {
+      throw new Error("Split workspace does not reproduce the prerequisite");
+    }
   }
   return root;
 }

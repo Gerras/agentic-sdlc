@@ -72,6 +72,7 @@ export const WriterExecutionStatus = {
 export type WriterExecution = {
   generation: number;
   taskId?: string;
+  prerequisiteDigest?: string;
   invocationId: string;
   root: string;
   status: (typeof WriterExecutionStatus)[keyof typeof WriterExecutionStatus];
@@ -228,11 +229,13 @@ export function requireWriter(
     current?.status !== WriterExecutionStatus.Running ||
     current.generation !== execution.generation ||
     current.taskId !== execution.taskId ||
+    current.prerequisiteDigest !== execution.prerequisiteDigest ||
     current.invocationId !== execution.invocationId ||
     current.root !== execution.root ||
     (result &&
       (result.root !== execution.root ||
         result.candidate.binding.taskId !== execution.taskId ||
+        result.candidate.binding.prerequisiteDigest !== execution.prerequisiteDigest ||
         result.candidate.binding.invocationId !== execution.invocationId ||
         result.implementation.invocationId !== execution.invocationId))
   ) {

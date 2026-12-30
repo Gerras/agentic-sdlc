@@ -20,6 +20,7 @@ import type { WriterExecution } from "./workflow-state.js";
 /** Identifies the accepted Plan used by a candidate-producing role and, for repair, its predecessor. */
 export interface CandidateBinding extends Invocation {
   taskId?: string;
+  prerequisiteDigest?: string;
   planInvocationId: string;
   planDigest: string;
   parentDigest?: string;
@@ -110,6 +111,7 @@ export async function editCandidate(
     ...invocation(inputs),
     invocationId: execution.invocationId,
     ...(scope && { taskId: scope.task.id }),
+    ...(execution.prerequisiteDigest && { prerequisiteDigest: execution.prerequisiteDigest }),
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     ...(repair
