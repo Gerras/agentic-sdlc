@@ -13,3 +13,19 @@ This preview supports task 9.2. Routine installation, route qualification for ad
 ## Interactive inspection
 
 The picker reuses the existing Pi terminal, SelectList, prompt cleanup and eligibility checks. The scratch checkout stays pinned while the menu is open. Two command cases and all five task picker regressions passed on Node 24.22.3 with frozen Bun 1.4.5. Enter displayed the selected task, Escape dismissed it, and neither action admitted a run. An independent Windows pseudoterminal showed all three changes in this repository and reported missing task mappings for the development plan.
+
+## Combined qualification for 9.2
+
+The seven drafts from #132 through #138 passed GitHub Harness checks. [The combined run on b024ade](https://github.com/Gerras/agentic-sdlc/actions/runs/52788826561) passed 272/272 without skips or cancellations. All three active OpenSpec changes passed strict validation.
+
+The locally installed preview used that same build and Node 24.22.3 in a separate Git project. Bare inspection and explicit task listing agreed on the base and the eligible task. With a controlled loopback provider, `--workflow plan` returned `planned` after two requests. Delivery with `--from-plan` accepted after four more requests, carried the original Plan and two reservations, and left the adopter clean. Both replays matched their original reports without another request. No live inference was used.
+
+### Windows regression suite
+
+| Source | Passed | Observed failure |
+| --- | --- | --- |
+| Before the hidden Git window setting | 271/272 | Docker could not create the isolated check in the correct-first terminal replay test. |
+| Combined CLI code with the hidden window setting | 270/272 | The synthetic repair stopped after sealing B. The retained-start test received incomplete or empty JSON. |
+| Same code with two logical processors | 271/272 | The earlier three cases passed. The contract-repair test received incomplete or empty JSON. |
+
+All four affected cases passed separately on the combined code with unchanged assertions. The logs do not establish a common cause. A clean full Windows run remains unconfirmed.
