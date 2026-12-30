@@ -28,6 +28,11 @@ test("a local split binds both tasks to the reviewed source and stays inspection
   assert.deepEqual(split.child.dependsOn, [pending.task]);
   assert.deepEqual(split.child.writeScope, pending.scope);
   assert.equal(report.pending.planDigest, report.plan?.accepted.digest);
+  assert.deepEqual(report.pending.split, {
+    prerequisiteId: "1.1",
+    childId: "1.2",
+    supported: true,
+  });
   assert.deepEqual(report.pending.choices, ["stop"]);
   assert.equal(report.traversals.run.used, 1);
   const refused = await run.resume(runId, `approve:${report.pending.token}`).done;
@@ -37,6 +42,26 @@ test("a local split binds both tasks to the reviewed source and stays inspection
   assert.equal(stopped.status, "unverified");
   assert.deepEqual(stopped.plan, report.plan);
   assert.deepEqual(stopped.implementations, []);
+  assert.equal(run.provider.arrivals.length, 4);
+});
+
+test("a split cannot borrow the Repair route", async (t) => {
+  const run = await recoveryProject(t, "split-proposal");
+  const start = await run.launch([
+    "--project",
+    run.target.project,
+    "--change",
+    change,
+    "--await-plan-approval",
+    "--await-repair-approval",
+  ]).done;
+  const first = reportOf(start.stdout);
+  assert.ok(first.pending?.kind === "approve-plan");
+  const result = await run.resume(first.runId, `revise:${first.pending.token}`).done;
+  const { pending } = reportOf(result.stdout);
+  assert.ok(pending?.kind === "approve-plan");
+  assert.equal(pending.split?.supported, false);
+  assert.deepEqual(pending.choices, ["stop"]);
   assert.equal(run.provider.arrivals.length, 4);
 });
 
