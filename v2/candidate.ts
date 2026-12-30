@@ -22,13 +22,14 @@ const gitEnvironmentNames = new Set([
   "LC_ALL",
 ]);
 
-/** Runs local Git with a restricted environment and optional committed patch bytes on stdin. */
+/** Runs local Git without a new console, with a restricted environment and optional patch input. */
 function gitBytes(cwd: string, args: readonly string[], input?: Buffer) {
   return execFileSync(
     "git",
     ["-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", ...args],
     {
       cwd,
+      windowsHide: true,
       maxBuffer: gitOutputLimitBytes,
       timeout: gitTimeoutMs,
       env: {
