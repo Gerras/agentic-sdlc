@@ -3,7 +3,7 @@ import "./pi-process-signal.js";
 
 // Fixture-only terminal attributes on the real CLI's own piped standard streams.
 // Rendering, native session events, Durable and check execution remain production code.
-if (/[\\/]dist[\\/]v2[\\/]cli\.js$/u.test(process.argv[1] ?? "")) {
+if (/[\\/]dist[\\/]v2[\\/](?:cli|command)\.js$/u.test(process.argv[1] ?? "")) {
   Object.defineProperty(process.stderr, "isTTY", { value: true });
   Object.defineProperty(process.stderr, "columns", {
     value: Number(process.env.PI_TEST_TTY_WIDTH ?? 160),

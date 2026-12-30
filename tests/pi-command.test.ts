@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -71,4 +72,43 @@ test("start finds the enclosing committed OpenSpec project and forwards task ins
   assert.equal(tasks.status, 0, tasks.stderr);
   assert.match(tasks.stdout, /"eligible": true/u);
   assert.equal(execFileSync("git", ["status", "--porcelain"], options), before);
+});
+
+test("Enter inspects a change and Escape dismisses without a model or admission", async (t) => {
+  const { project } = fixture(t, "approve");
+  const preload = new URL("./fixtures/pi-progress-tty.js", import.meta.url);
+  for (const key of ["\x1b", "\r"]) {
+    const child = spawn(process.execPath, [entry, "start"], {
+      cwd: project,
+      windowsHide: true,
+      timeout: commandTimeoutMs,
+      env: {
+        ...process.env,
+        NODE_OPTIONS: `--import=${preload.href}`,
+        PI_TEST_STDIN_TTY: "1",
+        PI_TEST_STDOUT_TTY: "1",
+        AGENTIC_SDLC_PI_PROFILE: "",
+        AGENTIC_SDLC_PI_MODEL: "",
+      },
+    });
+    let output = "";
+    let diagnostic = "";
+    let selected = false;
+    child.stderr.on("data", (chunk) => {
+      diagnostic += String(chunk);
+    });
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+      if (!selected && output.includes("Enter inspects")) {
+        selected = true;
+        child.stdin.write(key);
+      }
+    });
+    const [code] = await once(child, "close");
+    assert.equal(code, 0, diagnostic);
+    assert.match(output, /fix-quantity/u);
+    assert.match(output, /read-only/u);
+    assert.doesNotMatch(diagnostic, /Run admitted/u);
+    assert.equal(output.includes("eligible | Render stored zero"), key === "\r");
+  }
 });
