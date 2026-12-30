@@ -21,3 +21,9 @@ The existing read-only history path now also reads a planning source by its rese
 The local CLI now accepts `--from-plan <run UUID>` on a new delivery start. It checks the fresh committed inputs and preserves the original Plan and reservations in the native admission transaction. The existing Plan phase releases Implement without opening another planner. The original receipt retains its source UUID. Writer, check and reviewer evidence belong to the new run.
 
 Three focused cases passed. The combined ceiling of six covered two original Plan submissions and four fresh Implement and Review submissions. The destination's inherited budget matched the original exactly. The independent reviewer and named check verified the new candidate. Start replay and resume were byte-identical with no additional sends. The source report stayed unchanged.
+
+## Recovery and refusal
+
+Seven focused planning and import cases passed on the combined source. After process loss at the native admission commit, a retained start showed the original Plan, two charged submissions and no writer. Explicit resume accepted once at six total submissions. A five-submission ceiling blocked completion without overspending. A changed producer stopped both reopens at two calls. A changed base, configured model, limit, incompatible gate or mixed workflow also stopped before any new submission.
+
+The first implementation added a cyclic import through a new saved Plan module. Keeping the validation with the existing Plan receipt and the result type with the terminal outcome restored the original compiled components of 17 and two modules. The coordinator runs the combined Windows suite with the CLI preview on top of this stack.
