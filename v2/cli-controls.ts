@@ -32,12 +32,21 @@ export function operatorInput(decision?: string, feedback?: string) {
 }
 
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
-export function validateControls(values: Record<string, unknown>, taskCount: number) {
+export function validateControls(values: Record<string, unknown>, tokens: readonly object[]) {
+  const taskCount = tokens.filter((token) => "name" in token && token.name === "task").length;
+  for (const option of ["workflow", "from-plan"]) {
+    if (tokens.filter((token) => "name" in token && token.name === option).length > 1) {
+      throw new Error(`Select exactly one --${option}`);
+    }
+  }
   if (
-    values.workflow !== undefined &&
-    (values.resume || values["subscription-delivery"] || values["qualify-subscription"])
+    (values.workflow !== undefined || values["from-plan"] !== undefined) &&
+    (values.resume ||
+      values.history ||
+      values["subscription-delivery"] ||
+      values["qualify-subscription"])
   ) {
-    throw new Error("--workflow requires a local start");
+    throw new Error("--workflow and --from-plan require a local start");
   }
   if (values["review-plan"] || values["review-exhaustion"]) {
     const prompt = values["review-plan"] ? "review-plan" : "review-exhaustion";

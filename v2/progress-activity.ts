@@ -31,7 +31,7 @@ export function planProgress(state: RunState) {
     return "Plan pending";
   }
   if (state.admission.planningOnly) {
-    return "Plan saved. Delivery remains open.";
+    return "Plan saved. Inspect the private report before delivery with --from-plan <run UUID>.";
   }
   if (!state.admission.awaitPlanApproval) {
     return "Plan accepted";

@@ -32,8 +32,15 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 }
 
 const safeDiagnostics = new Set([
+  "Expected a Pi run UUID",
+  "Saved Plan reservations changed",
+  "--workflow and --from-plan require a local start",
   "Saved Plans require local low or medium risk without delivery gates",
-  "Planning only requires a local start without delivery gates",
+  "Saved Plans require a local start without delivery gates",
+  "Saved Plan inputs do not match this delivery",
+  "Expected a completed planning-only run",
+  "Saved Plan has incompatible spend or no remaining submissions",
+  "Saved Plan store is unavailable",
   "Native saved Plan binding changed",
   "--review-plan requires a terminal. Use --decision for unattended responses",
   "--review-exhaustion requires a terminal. Use --decision for unattended responses",

@@ -2,7 +2,7 @@ import type { PhaseHandler } from "@earendil-works/pi-durable";
 import { RiskLevel } from "../src/controller/policy/contracts.js";
 import { architectureApproved, requireArchitecture, reviewArchitecture } from "./architecture.js";
 import { parkCritical, requireCriticalApproval } from "./critical.js";
-import { plannedResult, planTask, requirePlanningScope } from "./delivery.js";
+import { plannedResult, planTask, requireCurrentPlan, requirePlanningScope } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
 import type { DeliveryResult } from "./durable-result.js";
@@ -23,8 +23,16 @@ export const planDelivery: PhaseHandler<
 > = async (task, runtime, context) => {
   const state = await readRun(runtime, runtime.conversationId, context);
   const { risk, pilot } = state.admission;
-  if (state.admission.planningOnly) {
+  if (state.admission.planningOnly || state.admission.planSource) {
     requirePlanningScope(state.admission);
+  }
+  if (state.admission.planSource) {
+    requireCurrentPlan(state);
+    await runtime.commit(
+      () => ({ status: TaskStatus.Running, checkpoint: { phase: "implement" } }),
+      context,
+    );
+    return;
   }
   const { architectureInvocationId, criticalKey } = task.state.checkpoint;
   const critical = risk.level === RiskLevel.Critical && !pilot;

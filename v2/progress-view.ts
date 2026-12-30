@@ -192,11 +192,10 @@ function remainingWork(value: ReturnType<typeof report>) {
   if (value.pending?.kind === DecisionKind.Critical) {
     return "Critical edit decision after resume";
   }
-  if (!value.plan) {
-    return "Plan, implementation, checks and review";
-  }
   if (value.attempts.length === 0) {
-    return "Implementation, checks and review";
+    return value.plan
+      ? "Implementation, checks and review"
+      : "Plan, implementation, checks and review";
   }
   if (value.repairs > 0 && value.attempts.length === 1) {
     return "Repair, fresh checks and independent review";
@@ -208,7 +207,6 @@ function remainingWork(value: ReturnType<typeof report>) {
 export function interactiveReport(value: ReturnType<typeof report>) {
   const candidate = value.attempts.at(-1)?.candidate;
   const repeat = value.repeatedFailure && repeatReason(value.repeatedFailure);
-  const resumeHint = value.resumeRequired ? "Explicitly resume this run." : undefined;
   return {
     runId: value.runId,
     change: safeLabel(value.change),
@@ -222,6 +220,7 @@ export function interactiveReport(value: ReturnType<typeof report>) {
     ...(value.status === RunStatus.Accepted ? { integration: "awaiting developer review" } : {}),
     budget: {
       maximum: value.budget.maximumSubmissions,
+      ...(value.inheritedBudget && { inherited: value.inheritedBudget.settled }),
       settled: value.budget.settled,
       held: value.budget.held,
       remaining: value.budget.remaining,
@@ -245,6 +244,6 @@ export function interactiveReport(value: ReturnType<typeof report>) {
           value.reviewHandoff?.reason ??
           repeat ??
           action(value) ??
-          resumeHint),
+          (value.resumeRequired ? "Explicitly resume this run." : undefined)),
   };
 }

@@ -17,7 +17,7 @@ import {
 } from "./durable-report.js";
 import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { durableActivity } from "./durable-wake.js";
-import { readBudget } from "./inference-budget.js";
+import { readBudget, requireBudget } from "./inference-budget.js";
 import { type OperatorInput, replayScopedDecision } from "./operator-response.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
@@ -108,9 +108,7 @@ export async function ownRun(
     }
     await bindReservedRun(state.admission);
     const initialBudget = await readBudget(harness, root.id, context);
-    if (initialBudget.maximumSubmissions !== state.admission.maximumSubmissions) {
-      throw new Error("Invalid admitted inference budget");
-    }
+    requireBudget(state.admission, initialBudget);
     if (!inspectOnly) {
       process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
     }

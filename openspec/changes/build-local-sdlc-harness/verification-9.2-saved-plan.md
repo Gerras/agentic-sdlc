@@ -15,3 +15,9 @@ An early preview added a workflow field to ordinary start fingerprints. Restorin
 ## Source evidence
 
 The existing read-only history path now also reads a planning source by its reserved UUID. It checks the terminal task, sealed Run, producer and original Budget against the catalog. It returns the exact receipt, immutable input digest and original reservations. Replacing the derived report with stale text left it untouched on lookup. The source returned its original Plan and spend, then refused a substituted native session. Seven focused planning, history and start recovery cases passed.
+
+## Delivery from a saved Plan
+
+The local CLI now accepts `--from-plan <run UUID>` on a new delivery start. It checks the fresh committed inputs and preserves the original Plan and reservations in the native admission transaction. The existing Plan phase releases Implement without opening another planner. The original receipt retains its source UUID. Writer, check and reviewer evidence belong to the new run.
+
+Three focused cases passed. The combined ceiling of six covered two original Plan submissions and four fresh Implement and Review submissions. The destination's inherited budget matched the original exactly. The independent reviewer and named check verified the new candidate. Start replay and resume were byte-identical with no additional sends. The source report stayed unchanged.

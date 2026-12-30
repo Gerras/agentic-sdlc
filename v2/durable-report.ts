@@ -7,7 +7,7 @@ import { editHandoff } from "./critical.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryResult } from "./durable-result.js";
 import { completedResult } from "./durable-result.js";
-import { ReservationStatus, type readBudget } from "./inference-budget.js";
+import { budgetSummary, ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { splitStatus } from "./plan-choice.js";
 import { publishFile, publishPatches } from "./publication.js";
@@ -125,6 +125,13 @@ export function report(
     status,
     acceptance,
     budget,
+    ...(admission.planSource && {
+      planSource: admission.planSource,
+      inheritedBudget: budgetSummary({
+        maximumSubmissions: budget.maximumSubmissions,
+        reservations: budget.reservations.slice(0, admission.planSource.inheritedCount),
+      }),
+    }),
     budgetBlocker: blocked,
     fault: failure,
     ...(state.architecture ? { architecture: state.architecture } : {}),

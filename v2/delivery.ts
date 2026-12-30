@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { requireSourceRead } from "./acceptance-review.js";
 import { requireArchitecture } from "./architecture.js";
 import { type Attempt, requireCandidate } from "./attempt.js";
-import { acceptPlan, artifactDigest, requirementsIdentity, requirePlan } from "./bindings.js";
+import {
+  acceptPlan,
+  artifactDigest,
+  planInputs,
+  requirementsIdentity,
+  requirePlan,
+} from "./bindings.js";
 import {
   applyPatch,
   checkout,
@@ -118,11 +124,22 @@ function validateReceipt(
   authority?: RevisionAuthority,
 ) {
   const { admission } = state;
+  const source = admission.planSource;
+  if (
+    source &&
+    (source.runId === admission.runId ||
+      source.inputsDigest !== planInputs(admission) ||
+      source.planDigest !== plan.accepted.digest ||
+      source.invocationId !== plan.receipt.invocationId ||
+      source.receiptDigest !== artifactDigest(plan))
+  ) {
+    throw new Error("Saved Plan inputs do not match this delivery");
+  }
   if (admission.requirementsDigest !== requirementsIdentity(admission)) {
     throw new Error("Acceptance governing inputs changed");
   }
   requirePlan(plan.accepted, {
-    runId: admission.runId,
+    runId: source?.runId ?? admission.runId,
     requirementsDigest: admission.requirementsDigest,
     taskId: admission.task.id,
   });

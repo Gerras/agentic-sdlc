@@ -15,6 +15,7 @@ const catalogRetryMs = 25;
 /** Immutable caller identity and fingerprint; the native catalog records no workflow outcomes. */
 export type StartIdentity = {
   planningOnly?: true;
+  fromPlan?: string;
   requestKey: string;
   fingerprint: string;
   /** Present only for local starts that explicitly selected the Review exhaustion gate. */
