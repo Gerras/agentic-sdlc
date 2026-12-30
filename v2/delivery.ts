@@ -62,7 +62,7 @@ export async function planTask(
   let revision = "";
   if (replan?.authority) {
     revision =
-      " To propose a split, include revision with parentInvocationId, parentPlanDigest, prerequisite {scenarios, checks} and child {id, sourceTaskId, dependsOn, scenarios, checks, writeScope, steps}. Copy the prior Plan identity and source task exactly. Partition all scenarios and checks, keep the same scope and make the new child depend only on the source. Top-level steps describe the prerequisite. A split is for inspection only.";
+      " To propose a split, include revision with parentInvocationId, parentPlanDigest, prerequisite {scenarios, checks} and child {id, sourceTaskId, dependsOn, scenarios, checks, writeScope, steps}. Copy the prior Plan identity and source task exactly. Partition all scenarios and checks, keep the same scope and make the new child depend only on the source. Top-level steps describe the prerequisite. A split requires separate developer approval before implementation.";
   } else if (replan) {
     revision =
       " Propose revised steps using the supplied evidence. The original task, checks and scope remain fixed.";

@@ -120,7 +120,11 @@ export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
         return terminal;
       }, context);
       if (approved) {
-        process.stderr.write(`Review approved ${state.admission.runId} PID ${process.pid}\n`);
+        const milestone =
+          state.prerequisite && state.attempts.length === 0
+            ? "Prerequisite committed"
+            : "Review approved";
+        process.stderr.write(`${milestone} ${state.admission.runId} PID ${process.pid}\n`);
       }
       if (cause && state.repairTask) {
         // A committed boundary visible to an operator and a process-supervised recovery test.

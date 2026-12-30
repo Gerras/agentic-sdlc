@@ -127,7 +127,9 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
     reviewFinding.observation = "Recheck how the renderer preserves stored zero.";
   }
   let result: Record<string, unknown> = { binding, decision: "approved" };
-  if (needsRepair || (repaired && (mode === "repair-reject" || mode === "new-finding"))) {
+  if (mode === "split-proposal" && finding && binding.taskId === "1.2") {
+    result = { binding, decision: "changes_requested", finding: reviewFinding };
+  } else if (needsRepair || (repaired && (mode === "repair-reject" || mode === "new-finding"))) {
     result = { binding, decision: "changes_requested", finding: reviewFinding };
   } else if (mode === "reject") {
     result = { binding, decision: "changes_requested" };

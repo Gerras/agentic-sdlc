@@ -158,13 +158,15 @@ process.stderr.write = new Proxy(process.stderr.write, {
     const chunk: unknown = args[0];
     const marker =
       typeof chunk === "string" &&
-      /^(Acceptance committed|Architecture approved|Review approved|Replan committed|Plan revision committed)(?: [0-9a-f-]+)? PID (\d+)\n$/u.exec(
+      /^(Acceptance committed|Architecture approved|Review approved|Replan committed|Plan revision committed|Split approved|Prerequisite committed)(?: [0-9a-f-]+)? PID (\d+)\n$/u.exec(
         chunk,
       );
     if (
       typeof chunk === "string" &&
       marker &&
-      marker[1] === boundary &&
+      (marker[1] === boundary ||
+        (boundary === "Split handoff" &&
+          (marker[1] === "Split approved" || marker[1] === "Prerequisite committed"))) &&
       Number(marker[2]) === process.pid
     ) {
       writeSync(process.stderr.fd, chunk);
