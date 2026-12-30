@@ -11,3 +11,7 @@ The native task now distinguishes a planning result from delivery acceptance and
 `--workflow plan` now commits the validated read-only Plan, producer and spend as a versioned terminal result with status `planned`. A disposable external repository and controlled endpoint on Node 24.22.3 with frozen Bun 1.4.5 recorded two settled submissions of six. Start replay, resume and history preserved the status and evidence without new calls, writers, attempts or acceptance. An altered producer failed validation. A delivery gate and high risk both stopped before dispatch. The high-risk fixture initially lacked the committed risk rule. After adding it, both focused cases passed. The two ordinary acceptance replay cases also passed.
 
 An early preview added a workflow field to ordinary start fingerprints. Restoring the original shape preserved a retained #131 delivery key. Both the default and explicit `--workflow delivery` replayed the exact original report at six total submissions. Direct Node 24 source help passed.
+
+## Source evidence
+
+The existing read-only history path now also reads a planning source by its reserved UUID. It checks the terminal task, sealed Run, producer and original Budget against the catalog. It returns the exact receipt, immutable input digest and original reservations. Replacing the derived report with stale text left it untouched on lookup. The source returned its original Plan and spend, then refused a substituted native session. Seven focused planning, history and start recovery cases passed.
