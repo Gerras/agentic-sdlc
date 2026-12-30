@@ -15,7 +15,7 @@ export async function deliveryCommand(
   const result = await withProgress(action);
   releaseInput?.();
   console.log(JSON.stringify(deliveryOutput(result, subscription), null, 2));
-  if (result.status !== RunStatus.Accepted) {
+  if (result.status !== RunStatus.Accepted && result.status !== RunStatus.Planned) {
     process.exitCode = 1;
   }
 }
@@ -32,6 +32,9 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 }
 
 const safeDiagnostics = new Set([
+  "Saved Plans require local low or medium risk without delivery gates",
+  "Planning only requires a local start without delivery gates",
+  "Native saved Plan binding changed",
   "--review-plan requires a terminal. Use --decision for unattended responses",
   "--review-exhaustion requires a terminal. Use --decision for unattended responses",
   "No pending Review B to inspect. Inspect the local report",

@@ -1,6 +1,16 @@
 import { createInterface } from "node:readline";
 import { isKeyRelease, isKeyRepeat, matchesKey, ProcessTerminal } from "@earendil-works/pi-tui";
 import { ControlAction, OperatorRequest } from "./control.js";
+import { Workflow } from "./durable-contract.js";
+
+/** Keeps the explicit workflow selection local to new starts. */
+export function selectedWorkflow(value?: string) {
+  const workflow = value ?? Workflow.Delivery;
+  if (workflow !== Workflow.Delivery && workflow !== Workflow.Plan) {
+    throw new Error("Unknown workflow");
+  }
+  return workflow;
+}
 
 /** Addresses a dormant run without selecting a new task or waking its ordinary delivery phases. */
 export async function cancelDelivery(directory: string | undefined, runId: string, live: boolean) {
@@ -23,6 +33,12 @@ export function operatorInput(decision?: string, feedback?: string) {
 
 /** Keeps start-only policy and dormant cancellation separate from resume and qualification. */
 export function validateControls(values: Record<string, unknown>, taskCount: number) {
+  if (
+    values.workflow !== undefined &&
+    (values.resume || values["subscription-delivery"] || values["qualify-subscription"])
+  ) {
+    throw new Error("--workflow requires a local start");
+  }
   if (values["review-plan"] || values["review-exhaustion"]) {
     const prompt = values["review-plan"] ? "review-plan" : "review-exhaustion";
     const allowed = ["resume", "state-dir", prompt];

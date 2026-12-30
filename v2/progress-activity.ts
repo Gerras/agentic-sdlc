@@ -30,6 +30,9 @@ export function planProgress(state: RunState) {
   if (!state.plan) {
     return "Plan pending";
   }
+  if (state.admission.planningOnly) {
+    return "Plan saved. Delivery remains open.";
+  }
   if (!state.admission.awaitPlanApproval) {
     return "Plan accepted";
   }

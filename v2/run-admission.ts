@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { requirePlanningScope } from "./delivery.js";
 import { TaskOwner } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { Budget } from "./inference-budget.js";
@@ -21,6 +22,7 @@ export function requireReservation(admission: Admission, reservation: StartReser
     throw new Error("Invalid admitted traversal limits");
   }
   if (
+    admission.planningOnly !== reservation.planningOnly ||
     (admission.awaitPlanApproval ? admission.traversalLimits?.run : undefined) !==
       reservation.planTraversalLimit ||
     admission.runId !== reservation.runId ||
@@ -68,6 +70,9 @@ export async function admitRun(
   }
   const admission = await start.prepare();
   requireReservation(admission, start.reservation);
+  if (admission.planningOnly) {
+    requirePlanningScope(admission);
+  }
   await root.commit(async (tx) => {
     const doc = await tx.doc(Run, root.id);
     if (doc.state !== null) {

@@ -26,6 +26,8 @@ node --run start -- --project /path/to/project --change approved-change --revisi
 
 Inspect the committed task graph with `node --run start -- --list-tasks --project /path/to/project --change approved-change --revision HEAD`. This prints JSON with the resolved base, dependencies, checked state and initial eligibility without opening a run or model profile.
 
+For local low- or medium-risk work, add `--workflow plan` to the start command to save a read-only Plan. Inspect the private report for the original steps, scope and checks. A successful run reports `planned` and leaves implementation and verification open. It uses the normal submission limit and accepts no delivery gates. Keep its run UUID and state directory.
+
 For local delivery, use `--task <id>` to select one initially eligible task from the pinned change. Omit it only when a single task is outstanding. A checked prerequisite alone cannot release its dependent. Selection belongs to the start request and cannot be changed on resume.
 
 On a terminal, use `--pick-task` instead of `--task` with an explicit `--change`. Use Up and Down to inspect tasks, Enter to confirm an eligible task, or Escape to leave without starting a run. If the selected revision moves during selection, inspect the change again. Redirected starts require an explicit ID when multiple tasks are outstanding.

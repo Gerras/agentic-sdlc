@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
+import { Workflow } from "./durable-contract.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import type { OperatorInput } from "./operator-response.js";
@@ -133,6 +134,7 @@ async function prepareStart(
     requestKey: request.requestKey,
     startFingerprint: identity.fingerprint,
     storeIdentity: randomUUID(),
+    ...(request.workflow === Workflow.Plan ? { planningOnly: true as const } : {}),
     change: request.change,
     directory,
     project,
