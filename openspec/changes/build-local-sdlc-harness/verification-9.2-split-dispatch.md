@@ -19,3 +19,11 @@ The native Review transition now distinguishes the prerequisite from final accep
 ## Child workspace and grants
 
 The native Implement phase checks the prerequisite digest before reserving the child generation. The writer grant and result both revalidate the current step and prerequisite. A fresh pinned checkout receives the verified patch, and the tree and file digest must match before the child acts. The original effect memo blocks resending an interrupted split writer. The ordinary terminal and split inspection tests passed before activation.
+
+## Scoped approval and cumulative delivery
+
+The local low- or medium-risk route now accepts explicit approval of both steps under the original limits. It excludes Repair and exhaustion gates. The private report identifies the approved revision and dependency. The native terminal distinguishes the child's wait from verified prerequisite evidence.
+
+The controlled CLI delivered 1.1 then 1.2 in 12 requests. Four fresh writer and reviewer sessions and three checks had seven distinct invocation IDs. The child bound the digest of the full prerequisite receipt and writer. The first test compared this with the file digest alone. Correcting that assertion passed without a production change. Separate clean clones reproduced both exports and trees. The pinned Docker checks passed zero on both and reported a real blank assertion failure only on the prerequisite. Terminal replay added no requests.
+
+Independent coordinator probes confirmed that version-1 Stop-only requests from #125 and the intermediate scoped build still refused approval and accepted Stop at four requests. The interactive run displayed the dependency and restored both damaged exports and the identical report on replay. An induced cumulative zero failure with a spare traversal stopped at ten requests with no child Review or Repair. The private failure now directs the developer to review the failed split.

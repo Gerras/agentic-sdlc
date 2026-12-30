@@ -2,6 +2,7 @@ import { Input, ProcessTerminal, SelectList, Text, TuiMainScreen } from "@earend
 import { operatorInput } from "./cli-controls.js";
 import { runPrompt } from "./cli-prompt.js";
 import type { OperatorInput } from "./operator-response.js";
+import { PlanAction } from "./plan-choice.js";
 import type { PlanRevision } from "./plan-revision.js";
 import { safeLabel } from "./progress-activity.js";
 import { attemptProgress } from "./progress-view.js";
@@ -21,11 +22,12 @@ type LocalReport = Awaited<ReturnType<typeof inspectLocalRun>>;
 function splitDetails(
   { prerequisite, child }: PlanRevision,
   steps: readonly string[],
-  supported: boolean,
+  canApprove: boolean,
 ) {
   return [
-    "Split proposal for inspection only. Stop is the only available decision.",
-    ...(supported ? [] : ["This split is outside the supported local delivery policy."]),
+    canApprove
+      ? "Approve both tasks in order. A failed step stops delivery without Repair."
+      : "Split proposal for inspection only. Stop is the only available decision.",
     `Prerequisite: ${detail(prerequisite.id)}`,
     ...prerequisite.checks.map((check) => `Check: ${detail(check)}`),
     ...prerequisite.scenarios.map((scenario) => `Scenario: ${detail(scenario)}`),
@@ -62,7 +64,8 @@ function planDetails(report: LocalReport) {
       ? splitDetails(
           accepted.revision,
           accepted.steps,
-          report.pending?.kind === DecisionKind.Plan && report.pending.split?.supported === true,
+          report.pending?.kind === DecisionKind.Plan &&
+            report.pending.choices.includes(PlanAction.Approve),
         )
       : [
           ...accepted.checks.map((check) => `Check: ${detail(check)}`),

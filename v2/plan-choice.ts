@@ -7,17 +7,19 @@ export const PlanAction = { Approve: "approve", Stop: "stop", Revise: "revise" }
 /** The developer can release the Plan, stop or request one bounded revision. */
 export type PlanAction = (typeof PlanAction)[keyof typeof PlanAction];
 
-/** Keeps a version-one split request issued before the scoped fields existed Stop-only. */
-function originalStop(state: RunState, token: string): boolean {
+/** Preserves the exact choices and shape of a split already parked for inspection only. */
+function originalStop(state: RunState, token: string): { scoped: boolean } | undefined {
   const pending = state.pending;
-  return (
+  if (
     pending?.kind === DecisionKind.Plan &&
     pending.token === token &&
     pending.version === decisionVersion &&
     pending.choices.length === 1 &&
-    pending.choices[0] === PlanAction.Stop &&
-    !pending.split
-  );
+    pending.choices[0] === PlanAction.Stop
+  ) {
+    return { scoped: Boolean(pending.split) };
+  }
+  return undefined;
 }
 
 /** Binds the private signal to the exact Plan producer and admitted edit. */
@@ -31,8 +33,9 @@ export function planRequest(
   if (!admission.awaitPlanApproval || admission.pilot || !workflowTask || !token) {
     throw new Error("Invalid Plan approval request");
   }
-  const runnable = canApprove && !plan.revision;
   const split = plan.revision ? splitScopes(state, plan) : undefined;
+  const original = split && originalStop(state, token);
+  const runnable = canApprove && (!split || (split.supported && !original));
   const choices: PlanAction[] = runnable
     ? [PlanAction.Approve, PlanAction.Stop]
     : [PlanAction.Stop];
@@ -56,7 +59,7 @@ export function planRequest(
     invocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     ...(split &&
-      !originalStop(state, token) && {
+      original?.scoped !== false && {
         split: {
           prerequisiteId: split.prerequisite.task.id,
           childId: split.child.task.id,
@@ -69,6 +72,29 @@ export function planRequest(
 
 /** The native sleeping checkpoint and the private Run share this request. */
 export type PlanRequest = ReturnType<typeof planRequest>;
+
+/** Shows the committed approval and the dependency still waiting for its verified source. */
+export function splitStatus(state: RunState) {
+  const plan = state.plan?.accepted;
+  if (!plan?.revision) {
+    return {};
+  }
+  return {
+    split: {
+      planDigest: plan.digest,
+      prerequisiteId: plan.revision.prerequisite.id,
+      childId: plan.revision.child.id,
+      prerequisiteVerified: Boolean(state.prerequisite),
+      approved: state.decisions.some(
+        (item) =>
+          item.kind === DecisionKind.Plan &&
+          item.action === PlanAction.Approve &&
+          item.planDigest === plan.digest &&
+          item.invocationId === plan.binding.invocationId,
+      ),
+    },
+  };
+}
 
 /** Binds the decision to its exact Plan, even after a later revision. */
 export function requirePlanChoice(state: RunState, plan: AcceptedPlan, action: PlanAction) {

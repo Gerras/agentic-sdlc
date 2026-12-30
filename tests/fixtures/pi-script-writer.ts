@@ -87,13 +87,19 @@ export function implementScript(metadata: readonly object[]) {
         binding.invocationId === originalImplementation ? "retired-effect" : "current-effect";
       edits.push(markerEdit("initial_marker", marker));
     }
+    const child = mode === "split-proposal" && binding.taskId === "1.2";
     edits.push(
       tool(
         "edit_1",
         "edit",
         {
           path: "src/quantity.mjs",
-          edits: [{ oldText: 'return "wrong";', newText: implementationText(mode) }],
+          edits: [
+            {
+              oldText: child ? implementationText(mode) : 'return "wrong";',
+              newText: child ? repairText(mode) : implementationText(mode),
+            },
+          ],
         },
         edits.length,
       ),

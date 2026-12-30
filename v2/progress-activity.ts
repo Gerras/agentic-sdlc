@@ -40,8 +40,15 @@ export function planProgress(state: RunState) {
   if (decision?.action === PlanAction.Stop) {
     return "Plan declined by developer";
   }
-  if (state.plan.accepted.revision) {
-    return "Split proposal ready for inspection. Stop only.";
+  const split = state.plan.accepted.revision;
+  if (split && decision?.action === PlanAction.Approve) {
+    const child = safeLabel(split.child.id);
+    return state.prerequisite
+      ? `Prerequisite verified. Child ${child} uses its sealed patch.`
+      : `Split approved. Child ${child} waits for ${safeLabel(split.prerequisite.id)}.`;
+  }
+  if (split) {
+    return "Split proposal ready for inspection.";
   }
   if (decision?.action === PlanAction.Revise) {
     return "Plan revision requested";

@@ -6,8 +6,9 @@ import { artifactDigest } from "../v2/bindings.js";
 import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+import { verifyExport } from "./fixtures/pi-verify-export.js";
 
-test("a local split binds both tasks to the reviewed source and stays inspection-only", async (t) => {
+test("a local split binds both tasks to the reviewed source and verifies cumulative delivery", async (t) => {
   const run = await recoveryProject(t, "split-proposal");
   const args = ["--project", run.target.project, "--change", change, "--await-plan-approval"];
   const first = reportOf((await run.launch(args).done).stdout);
@@ -33,16 +34,67 @@ test("a local split binds both tasks to the reviewed source and stays inspection
     childId: "1.2",
     supported: true,
   });
-  assert.deepEqual(report.pending.choices, ["stop"]);
+  assert.deepEqual(report.pending.choices, ["approve", "stop"]);
   assert.equal(report.traversals.run.used, 1);
-  const refused = await run.resume(runId, `approve:${report.pending.token}`).done;
-  assert.match(refused.stderr, /Incompatible or stale Plan decision/u);
+  const refused = await run.resume(runId, `approve:${pending.token}`).done;
+  assert.match(refused.stderr, /Conflicting Plan decision/u);
   assert.equal((await run.resume(runId).done).stdout, revised.stdout);
-  const stopped = reportOf((await run.resume(runId, `stop:${report.pending.token}`).done).stdout);
-  assert.equal(stopped.status, "unverified");
-  assert.deepEqual(stopped.plan, report.plan);
-  assert.deepEqual(stopped.implementations, []);
-  assert.equal(run.provider.arrivals.length, 4);
+  const approved = await run.resume(runId, `approve:${report.pending.token}`).done;
+  assert.equal(approved.code, 0, approved.stderr);
+  const final = reportOf(approved.stdout);
+  const { prerequisite, attempts } = final;
+  const child = attempts[0];
+  assert.ok(prerequisite && child && final.acceptance);
+  assert.deepEqual(final.plan, report.plan);
+  assert.deepEqual(final.traversals, report.traversals);
+  assert.equal(final.repairs, 0);
+  assert.equal(final.implementations.length, 2);
+  assert.notEqual(prerequisite.root, child.root);
+  assert.deepEqual(
+    prerequisite.checks.map(({ name }) => name),
+    ["quantity"],
+  );
+  assert.deepEqual(
+    child.checks.map(({ name }) => name),
+    ["quantity", "blank"],
+  );
+  for (const [attempt, id] of [
+    [prerequisite, "1.1"],
+    [child, "1.2"],
+  ] as const) {
+    assert.equal(attempt.candidate.binding.taskId, id);
+    assert.equal(attempt.review?.binding.taskId, id);
+    assert.equal(attempt.review?.result?.decision, "approved");
+    assert.ok(attempt.checks.every((check) => check.passed && check.binding.taskId === id));
+  }
+  assert.equal(final.acceptance.candidateDigest, child.candidate.digest);
+  assert.equal(
+    child.candidate.binding.prerequisiteDigest,
+    artifactDigest({ prerequisite, writer: final.implementations[0] }),
+  );
+  const roles = [prerequisite, child].flatMap(({ implementation, review }) => [
+    implementation,
+    review?.receipt,
+  ]);
+  assert.equal(new Set(roles.map((role) => role?.sessionId)).size, 4);
+  const invocations = [
+    ...roles.map((role) => role?.invocationId),
+    ...[...prerequisite.checks, ...child.checks].map(({ binding }) => binding.invocationId),
+  ];
+  assert.equal(new Set(invocations).size, 7);
+  const checks = child.checks.map(({ name, file, phase, expectedTests }) => ({
+    name,
+    file,
+    phase,
+    tests: expectedTests,
+  }));
+  const { project, state } = run.target;
+  verifyExport(project, final.base, prerequisite, checks, join(state, "parent-export"), "blank");
+  verifyExport(project, final.base, child, checks, join(state, "child-export"));
+  assert.deepEqual(final.acceptance.verifiedScenarios, first.plan.accepted.scenarios);
+  assert.equal(run.provider.arrivals.length, 12);
+  assert.equal((await run.resume(runId).done).stdout, approved.stdout);
+  assert.equal(run.provider.arrivals.length, 12);
 });
 
 test("a split cannot borrow the Repair route", async (t) => {
@@ -84,7 +136,7 @@ test("the terminal checks the parent before showing a split or accepting Stop", 
   const first = reportOf(readFileSync(path, "utf8"));
   assert.ok(first.pending?.kind === "approve-plan" && first.plan);
   const revised = await run.resume(runId, `revise:${first.pending.token}`).done;
-  assert.match(revised.stdout, /Inspect split only/u);
+  assert.match(revised.stdout, /Split decision/u);
   const bytes = readFileSync(path, "utf8");
   const { pending } = reportOf(bytes);
   assert.ok(pending?.kind === "approve-plan");
@@ -99,7 +151,7 @@ test("the terminal checks the parent before showing a split or accepting Stop", 
   assert.match(stdout, /Check: quantity/u);
   assert.match(stdout, /Check: blank/u);
   assert.match(stdout, /Render a missing quantity as a blank cell/u);
-  assert.match(stdout, /Stop is the only available decision/u);
+  assert.match(stdout, /Approve both tasks in order/u);
   assert.ok(!stdout.includes(pending.token));
 
   for (const field of ["steps", "producer"] as const) {
@@ -132,7 +184,7 @@ test("the terminal checks the parent before showing a split or accepting Stop", 
   }
   const confirm = run.launch(args);
   await event(confirm.picker);
-  confirm.input("\r\r");
+  confirm.input("\x1b[B\r\r");
   await confirm.done;
   const final = reportOf(readFileSync(path, "utf8"));
   assert.equal(final.status, "unverified");
