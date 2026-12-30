@@ -6,6 +6,7 @@ import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { pilotChecks } from "./pilot-prompt.js";
 import { parseReview, type ReviewBinding } from "./review.js";
 import { Role } from "./roles.js";
+import { roleScope } from "./split-scope.js";
 /** Revalidates every required receipt and derives its outcome from the actual runner observations. */
 export function checkOutcomes(attempt: Attempt, required: readonly NamedCheck[]) {
   if (attempt.checks.length !== required.length) {
@@ -40,6 +41,7 @@ export function checkOutcomes(attempt: Attempt, required: readonly NamedCheck[])
       item.digest === attempt.candidate.digest &&
       item.binding.candidateDigest === attempt.candidate.digest &&
       item.binding.candidateInvocationId === attempt.candidate.binding.invocationId &&
+      item.binding.taskId === attempt.candidate.binding.taskId &&
       item.binding.planDigest === attempt.candidate.binding.planDigest &&
       item.binding.planInvocationId === attempt.candidate.binding.planInvocationId &&
       item.phase === check.phase &&
@@ -84,9 +86,11 @@ export async function reviewCandidate(
   ) {
     throw new Error("Review candidate belongs to another Plan");
   }
+  const scope = roleScope(inputs, plan, attempt.candidate.binding.taskId);
   const checks = [...attempt.checks];
   const binding: ReviewBinding = {
     ...invocation(inputs),
+    ...(scope && { taskId: scope.task.id }),
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     candidateInvocationId: attempt.candidate.binding.invocationId,
@@ -95,8 +99,12 @@ export async function reviewCandidate(
   };
   const request = {
     binding,
-    task: inputs.task,
-    requirements: inputs.requirements,
+    task: scope?.task ?? inputs.task,
+    requirements: scope?.reviewRequirements ?? inputs.requirements,
+    ...(scope && {
+      taskSteps: scope.steps,
+      ...(scope.cumulative && { cumulativeTask: inputs.task }),
+    }),
     artifacts: inputs.artifacts,
     plan,
     candidate: attempt.candidate,
@@ -118,7 +126,7 @@ export async function reviewCandidate(
     if (!receipt.toolEvents.some((event) => event.name === "read" && !event.error)) {
       throw new Error("Pi reviewer made no successful candidate read");
     }
-    const result = parseReview(receipt.response, binding, plan.scenarios);
+    const result = parseReview(receipt.response, binding, scope?.reviewScenarios ?? plan.scenarios);
     attempt.review = { binding, receipt, checks, result };
   } catch (error) {
     attempt.review = {

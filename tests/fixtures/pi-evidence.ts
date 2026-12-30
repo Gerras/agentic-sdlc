@@ -121,6 +121,16 @@ export function challengeReceipts(original: RunState) {
 
   const check = attempt.checks[0];
   assert.ok(check?.passed);
+  // A step identity cannot be grafted onto an ordinary candidate or its receipts.
+  attempt.candidate.binding.taskId = "other";
+  assert.throws(() => acceptanceBinding(state), /Acceptance candidate binding/u);
+  delete attempt.candidate.binding.taskId;
+  attempt.review.binding = { ...binding, taskId: "other" };
+  assert.throws(() => acceptanceBinding(state), /Acceptance Review binding/u);
+  attempt.review.binding = binding;
+  check.binding.taskId = "other";
+  assert.throws(() => acceptanceBinding(state), /lacks current passing check evidence/u);
+  delete check.binding.taskId;
   const global = check.observations?.find((item) => item.kind === "summary" && item.file === null);
   assert.ok(global);
   // Leave the earlier passing flag and TAP intact while removing registered observations.

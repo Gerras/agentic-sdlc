@@ -71,6 +71,7 @@ export const WriterExecutionStatus = {
 /** A durable candidate writer generation, including its private workspace and producer identity. */
 export type WriterExecution = {
   generation: number;
+  taskId?: string;
   invocationId: string;
   root: string;
   status: (typeof WriterExecutionStatus)[keyof typeof WriterExecutionStatus];

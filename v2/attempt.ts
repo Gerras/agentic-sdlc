@@ -14,10 +14,12 @@ import { repairDiagnostics } from "./repair-diagnostic.js";
 import { type ReviewBinding, ReviewDecision, type ReviewResult } from "./review.js";
 import { RiskStopped, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
+import { roleScope } from "./split-scope.js";
 import type { WriterExecution } from "./workflow-state.js";
 
 /** Identifies the accepted Plan used by a candidate-producing role and, for repair, its predecessor. */
 export interface CandidateBinding extends Invocation {
+  taskId?: string;
   planInvocationId: string;
   planDigest: string;
   parentDigest?: string;
@@ -38,6 +40,7 @@ export type CheckEvidence = ReturnType<typeof checkResult> & {
   container: string;
   profile: ReturnType<typeof inspectCheck>;
   binding: Invocation & {
+    taskId?: string;
     planDigest: string;
     planInvocationId: string;
     candidateInvocationId: string;
@@ -95,6 +98,7 @@ export async function editCandidate(
     requirementsDigest: inputs.requirementsDigest,
     taskId: inputs.task.id,
   });
+  const scope = roleScope(inputs, plan, execution.taskId);
   const review = repair?.previous.review?.result;
   if (
     repair?.cause.kind === RepairCauseKind.Review &&
@@ -105,6 +109,7 @@ export async function editCandidate(
   const binding: CandidateBinding = {
     ...invocation(inputs),
     invocationId: execution.invocationId,
+    ...(scope && { taskId: scope.task.id }),
     planInvocationId: plan.binding.invocationId,
     planDigest: plan.digest,
     ...(repair
@@ -132,8 +137,9 @@ export async function editCandidate(
   }
   const request = {
     binding,
-    task: inputs.task,
-    requirements: inputs.requirements,
+    task: scope?.task ?? inputs.task,
+    requirements: scope?.requirements ?? inputs.requirements,
+    ...(scope && { taskSteps: scope.steps }),
     artifacts: inputs.artifacts,
     plan,
     ...(repair && { repairCause: repair.cause }),

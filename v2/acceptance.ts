@@ -11,6 +11,7 @@ import { type RepairCause, requireRepairCause } from "./repair-cause.js";
 import { ReviewDecision } from "./review.js";
 import { requireAdmissionRisk, requiresArchitecture, sealedRisk } from "./risk.js";
 import { Role } from "./roles.js";
+import { roleScope } from "./split-scope.js";
 import {
   type RunState,
   RunStatus,
@@ -67,12 +68,14 @@ export function verifyProducer(
   ) {
     throw new Error("Acceptance candidate writer changed");
   }
+  const scope = roleScope(admission, plan, writer.taskId);
   requireBinding(
     attempt.candidate.binding,
     {
       runId: admission.runId,
       requirementsDigest: admission.requirementsDigest,
       invocationId: writer.invocationId,
+      ...(scope && { taskId: scope.task.id }),
       planInvocationId: plan.binding.invocationId,
       planDigest: plan.digest,
       ...(parent
