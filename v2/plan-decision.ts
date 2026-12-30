@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { PhaseHandler } from "@earendil-works/pi-durable";
-import type { Acceptance } from "./acceptance.js";
 import { artifactDigest } from "./bindings.js";
 import { requireWorkspaceDigest } from "./candidate.js";
 import { requirePlanReceipt } from "./delivery.js";
 import { SignalKind, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { finished } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { recordedResponse } from "./operator-response.js";
@@ -65,7 +65,7 @@ export const resolvePlan: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "plan-decision" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const { pending } = task.state.checkpoint;

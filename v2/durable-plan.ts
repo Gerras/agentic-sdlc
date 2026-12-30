@@ -1,11 +1,11 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import { RiskLevel } from "../src/controller/policy/contracts.js";
-import type { Acceptance } from "./acceptance.js";
 import { architectureApproved, requireArchitecture, reviewArchitecture } from "./architecture.js";
 import { parkCritical, requireCriticalApproval } from "./critical.js";
-import { planTask } from "./delivery.js";
+import { plannedResult, planTask, requirePlanningScope } from "./delivery.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
 import { pilotBudgetedRole } from "./pilot-auth.js";
@@ -18,11 +18,14 @@ export const planDelivery: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "plan" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const state = await readRun(runtime, runtime.conversationId, context);
   const { risk, pilot } = state.admission;
+  if (state.admission.planningOnly) {
+    requirePlanningScope(state.admission);
+  }
   const { architectureInvocationId, criticalKey } = task.state.checkpoint;
   const critical = risk.level === RiskLevel.Critical && !pilot;
   if (critical && !criticalKey && state.decisions.length === 0) {
@@ -93,6 +96,15 @@ export const planDelivery: PhaseHandler<
   }
   state.plan = planned.value;
   await runtime.commit(async (tx) => {
+    if (state.admission.planningOnly) {
+      state.status = RunStatus.Planned;
+      const result = plannedResult(state, await tx.doc(Budget, runtime.conversationId));
+      await writeRun(tx, runtime.conversationId, state);
+      return {
+        status: TaskStatus.Terminal,
+        outcome: { status: TaskOutcomeStatus.Completed, result },
+      };
+    }
     const next = state.admission.awaitPlanApproval
       ? parkPlan(state, budgetSummary(await tx.doc(Budget, runtime.conversationId)).remaining)
       : ({ status: TaskStatus.Running, checkpoint: { phase: "implement" } } as const);

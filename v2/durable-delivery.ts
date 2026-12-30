@@ -1,5 +1,4 @@
 import { defineTask } from "@earendil-works/pi-durable";
-import type { Acceptance } from "./acceptance.js";
 import { checksPass, reviewCandidate } from "./assess.js";
 import { requireCandidate } from "./attempt.js";
 import { CheckPhase } from "./check.js";
@@ -16,6 +15,7 @@ import { featureDelivery } from "./durable-feature.js";
 import { implementDelivery } from "./durable-implement.js";
 import { planDelivery } from "./durable-plan.js";
 import { RepairTask } from "./durable-repair.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { finished, reviewedDelivery } from "./durable-result.js";
 import { type ExhaustionRequest, parkExhaustion, resolveExhaustion } from "./exhaustion.js";
 import type { FeatureBinding } from "./feature.js";
@@ -47,7 +47,7 @@ export type DeliveryPhase =
   | { phase: "exhaustion"; pending: ExhaustionRequest }
   | { phase: "replan"; invocationId: string };
 
-export const DeliveryTask = defineTask<null, DeliveryPhase, Acceptance | null>({
+export const DeliveryTask = defineTask<null, DeliveryPhase, DeliveryResult>({
   name: DeliveryTaskKind,
   version: 1,
   initial: () => ({ phase: "plan" }),

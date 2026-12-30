@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import { requireSourceRead } from "./acceptance-review.js";
 import { requireArchitecture } from "./architecture.js";
 import { type Attempt, requireCandidate } from "./attempt.js";
 import { acceptPlan, artifactDigest, requirementsIdentity, requirePlan } from "./bindings.js";
@@ -11,12 +12,15 @@ import {
   patchBytes,
   requireWorkspaceDigest,
 } from "./candidate.js";
+import type { BudgetState } from "./inference-budget.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { requirePilotReceipt } from "./pilot-admission.js";
 import { PlanAction, requirePlanChoice } from "./plan-choice.js";
 import type { RevisionAuthority } from "./plan-revision.js";
+import { requireAdmissionRisk, requiresArchitecture } from "./risk.js";
 import { Role } from "./roles.js";
-import type { RunState } from "./workflow-state.js";
+import { requireTraversalLimits } from "./traversals.js";
+import type { Admission, RunState } from "./workflow-state.js";
 
 /** Restores A from committed patch bytes in a separate checkout and verifies its exact digest and tree. */
 export function repairWorkspace(inputs: DeliveryInputs, previous: Attempt, generation: number) {
@@ -156,8 +160,63 @@ export function requirePlanReceipt(state: RunState) {
   );
 }
 
+/** Limits reusable planning to local admissions with no delivery decisions or elevated grants. */
+export function requirePlanningScope(admission: Admission) {
+  requireAdmissionRisk(admission);
+  requireTraversalLimits(admission);
+  if (
+    admission.pilot ||
+    admission.awaitPlanApproval ||
+    admission.awaitRepairApproval ||
+    admission.awaitExhaustionDecision ||
+    requiresArchitecture(admission.risk.level)
+  ) {
+    throw new Error("Saved Plans require local low or medium risk without delivery gates");
+  }
+}
+
+/** Seals the precise native Plan and its spend, distinct from verified delivery evidence. */
+export function plannedResult(state: RunState, budget: BudgetState) {
+  const { admission, plan } = state;
+  requirePlanningScope(admission);
+  if (
+    !admission.planningOnly ||
+    !state.workflowTask ||
+    !plan ||
+    state.implementations.length > 0 ||
+    state.attempts.length > 0 ||
+    state.decisions.length > 0 ||
+    state.pending ||
+    state.replan ||
+    state.repairs ||
+    state.repairTask ||
+    state.activeCheck ||
+    state.architecture ||
+    state.prerequisite ||
+    state.escalation
+  ) {
+    throw new Error("Invalid planning-only evidence");
+  }
+  const accepted = requirePlanReceipt(state);
+  requireSourceRead(plan.receipt, Role.Planner, admission.root, admission.protectedPaths, ["."]);
+  return {
+    version: 1,
+    runId: admission.runId,
+    planDigest: accepted.digest,
+    invocationId: accepted.binding.invocationId,
+    evidenceDigest: artifactDigest({
+      state,
+      maximumSubmissions: budget.maximumSubmissions,
+      reservations: budget.reservations,
+    }),
+  };
+}
+
 /** Rechecks approval before a writer, Repair or acceptance can rely on this Plan. */
 export function requireCurrentPlan(state: RunState) {
+  if (state.admission.planningOnly) {
+    throw new Error("Planning-only runs cannot release a writer");
+  }
   const plan = requirePlanReceipt(state);
   if (state.admission.awaitPlanApproval) {
     requirePlanChoice(state, plan, PlanAction.Approve);

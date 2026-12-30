@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { TaskRuntime } from "@earendil-works/pi-durable";
-import { type Acceptance, verifyProducer } from "./acceptance.js";
+import { verifyProducer } from "./acceptance.js";
 import { artifactDigest } from "./bindings.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { recordedResponse } from "./operator-response.js";
 import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
@@ -151,7 +152,7 @@ export function requireExhaustionEvidence(
 
 /** Consumes the committed response and charges any replan with its successor checkpoint. */
 export async function resolveExhaustion(
-  runtime: TaskRuntime<null, DeliveryPhase, Acceptance | null, object>,
+  runtime: TaskRuntime<null, DeliveryPhase, DeliveryResult, object>,
   checkpoint: Extract<DeliveryPhase, { phase: "exhaustion" }>,
   context: Context,
 ) {

@@ -1,10 +1,10 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
-import type { Acceptance } from "./acceptance.js";
 import { requireArchitecture } from "./architecture.js";
 import { artifactDigest } from "./bindings.js";
 import { planTask, requirePlanReceipt, revisionAuthority } from "./delivery.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { requireExhaustionEvidence } from "./exhaustion.js";
 import { Budget, budgetSummary, ReservationStatus, readBudget } from "./inference-budget.js";
 import { RoleCompletion } from "./inference-denial.js";
@@ -91,7 +91,7 @@ export const proposeReplan: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "replan" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const { invocationId } = task.state.checkpoint;
