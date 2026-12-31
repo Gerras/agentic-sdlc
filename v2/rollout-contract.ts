@@ -23,6 +23,9 @@ export type Rollout = {
   observed: boolean | null;
 };
 
+export const Site = { Primary: "primary", Confirm: "confirm" } as const;
+/** The two declared call sites use one common Judge contract. */
+export type Site = (typeof Site)[keyof typeof Site];
 export const watch = { id: "watch", version: 1 };
 export const rollback = { id: "rollback", version: 1 };
 export const RollbackOutcome = { Recorded: "recorded", Denied: "denied" } as const;
@@ -98,7 +101,7 @@ const workflow = validateWorkflow(
     },
   ],
 );
-const pin = artifactDigest(workflow);
+export const pin = artifactDigest(workflow);
 
 /** Validates the selected release before binding its immutable native task input. */
 function observationInput(target: Rollout) {
