@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { defineTask } from "@earendil-works/pi-durable";
 import {
   BindingSourceKind,
@@ -25,13 +26,22 @@ export type Rollout = {
 };
 
 const watch = { id: "watch", version: 1 };
+const rollback = { id: "rollback", version: 1 };
+const RollbackOutcome = { Recorded: "recorded", Denied: "denied" } as const;
+/** Authorizes a simulated rollback for one release and destination only. */
+export type RollbackGrant = Pick<Rollout, "release" | "rollout" | "environment"> & {
+  action: typeof rollback.id;
+};
 const inputs = { rollout: { type: "rollout@1" } };
+const grantPort = { type: "rollback-grant@1", required: false } as const;
 const result = { outputs: { observation: { type: "observation@1" } } };
+const blocked = { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Blocked };
+const completed = { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Completed };
 const workflow = validateWorkflow(
   {
     id: "simulated-rollout",
     version: 1,
-    runInputs: inputs,
+    runInputs: { ...inputs, grant: grantPort },
     entries: [
       {
         id: watch.id,
@@ -42,18 +52,31 @@ const workflow = validateWorkflow(
         ],
       },
     ],
-    nodes: [{ id: watch.id, stage: watch }],
-    transitions: Object.values(Health).map((outcome) => ({
-      from: watch.id,
-      outcome,
-      route: {
-        kind: WorkflowRouteKind.Terminal,
-        status:
-          outcome === Health.Healthy
-            ? WorkflowTerminalStatus.Completed
-            : WorkflowTerminalStatus.Blocked,
+    nodes: [
+      { id: watch.id, stage: watch },
+      { id: rollback.id, stage: rollback },
+    ],
+    transitions: [
+      { from: watch.id, outcome: Health.Healthy, route: completed },
+      { from: watch.id, outcome: Health.Inconclusive, route: blocked },
+      {
+        from: watch.id,
+        outcome: Health.Unhealthy,
+        route: {
+          kind: WorkflowRouteKind.Stage,
+          to: rollback.id,
+          bindings: [
+            {
+              port: "observation",
+              source: { kind: BindingSourceKind.ResultOutput, port: "observation" },
+            },
+            { port: "grant", source: { kind: BindingSourceKind.RunInput, port: "grant" } },
+          ],
+        },
       },
-    })),
+      { from: rollback.id, outcome: RollbackOutcome.Recorded, route: completed },
+      { from: rollback.id, outcome: RollbackOutcome.Denied, route: blocked },
+    ],
   },
   [
     {
@@ -66,12 +89,21 @@ const workflow = validateWorkflow(
         [Health.Inconclusive]: result,
       },
     },
+    {
+      ...rollback,
+      inputs: { ...result.outputs, grant: grantPort },
+      capabilities: [],
+      outcomes: {
+        [RollbackOutcome.Recorded]: { outputs: { receipt: { type: "rollback@1" } } },
+        [RollbackOutcome.Denied]: { outputs: {} },
+      },
+    },
   ],
 );
 const pin = artifactDigest(workflow);
 
 /** Validates the selected release before binding its immutable native task input. */
-export function rolloutInput(target: Rollout) {
+function observationInput(target: Rollout) {
   if (
     !target.release.trim() ||
     !target.rollout.trim() ||
@@ -80,36 +112,71 @@ export function rolloutInput(target: Rollout) {
   ) {
     throw new Error("Invalid simulated rollout");
   }
-  return { pin, target };
+  const { release, rollout, environment, observed } = target;
+  return { release, rollout, environment, observed };
+}
+
+/** Assigns a unique run identity once and keeps rollback authority separate from the sample. */
+export function rolloutInput(target: Rollout, grant?: RollbackGrant) {
+  return { pin, runId: randomUUID(), target: observationInput(target), ...(grant && { grant }) };
 }
 
 /** Classifies only the supplied observation and takes the declared route for that outcome. */
-function observe(input: ReturnType<typeof rolloutInput>, runId: number, invocationId: number) {
+function observe(input: ReturnType<typeof rolloutInput>, invocationId: number) {
   if (input.pin !== pin) {
     throw new Error("Unsupported simulated rollout pin");
   }
-  const { target } = rolloutInput(input.target);
+  const target = observationInput(input.target);
   let outcome: Health = Health.Inconclusive;
   if (target.observed !== null) {
     outcome = target.observed ? Health.Healthy : Health.Unhealthy;
   }
-  const route = workflow.graph.transitions.find((edge) => edge.outcome === outcome)?.route;
-  if (route?.kind !== WorkflowRouteKind.Terminal) {
-    throw new Error("Missing watcher disposition");
-  }
   return {
-    runId,
+    runId: input.runId,
     invocationId,
     observation: { ...target, outcome },
-    status: route.status,
   };
 }
+
+/** Resolves only a route declared by the validated simulation. */
+function route(from: string, outcome: string) {
+  const edge = workflow.graph.transitions.find(
+    (item) => item.from === from && item.outcome === outcome,
+  );
+  if (!edge) {
+    throw new Error("Missing simulated rollout disposition");
+  }
+  return edge.route;
+}
+
+/** Returns the watcher evidence and the only permitted effect, a simulated rollback receipt. */
+function finish(
+  watched: ReturnType<typeof observe>,
+  terminal: ReturnType<typeof route>,
+  grant?: RollbackGrant,
+) {
+  if (terminal.kind !== WorkflowRouteKind.Terminal) {
+    throw new Error("Expected a terminal rollout disposition");
+  }
+  const result = {
+    ...watched,
+    status: terminal.status,
+    ...(grant && { rollback: { grant, observationDigest: artifactDigest(watched) } }),
+  };
+  return {
+    status: TaskStatus.Terminal,
+    outcome: { status: TaskOutcomeStatus.Completed, result },
+  } as const;
+}
+
+/** Carries the exact observation into the separate rollback decision. */
+type RolloutPhase = { phase: "watch" } | { phase: "rollback"; watched: ReturnType<typeof observe> };
 
 /** Runs the registered read-only watcher in the native owner, without a provider or release adapter. */
 export const RolloutTask = defineTask<
   ReturnType<typeof rolloutInput>,
-  { phase: "watch" },
-  ReturnType<typeof observe>
+  RolloutPhase,
+  ReturnType<typeof finish>["outcome"]["result"]
 >({
   name: "sdlc.simulated-rollout",
   version: 1,
@@ -122,14 +189,35 @@ export const RolloutTask = defineTask<
   },
   phases: {
     watch: async (task, runtime, context) => {
-      const result = observe(task.input, runtime.conversationId, task.id);
+      const result = observe(task.input, task.id);
+      const { outcome } = result.observation;
+      const next = route(watch.id, outcome);
       await runtime.commit(
-        () => ({
-          status: TaskStatus.Terminal,
-          outcome: { status: TaskOutcomeStatus.Completed, result },
-        }),
+        () =>
+          next.kind === WorkflowRouteKind.Stage
+            ? { status: TaskStatus.Running, checkpoint: { phase: "rollback", watched: result } }
+            : finish(result, next),
         context,
       );
+    },
+    rollback: async (task, runtime, context) => {
+      const { watched } = task.state.checkpoint;
+      const { grant } = task.input;
+      const { release, rollout, environment, outcome } = watched.observation;
+      const expected = observe(task.input, task.id);
+      if (outcome !== Health.Unhealthy || artifactDigest(watched) !== artifactDigest(expected)) {
+        throw new Error("Stale rollout observation");
+      }
+      const permitted =
+        grant?.action === rollback.id &&
+        grant.release === release &&
+        grant.rollout === rollout &&
+        grant.environment === environment;
+      const next = route(
+        rollback.id,
+        permitted ? RollbackOutcome.Recorded : RollbackOutcome.Denied,
+      );
+      await runtime.commit(() => finish(watched, next, permitted ? grant : undefined), context);
     },
   },
 });
