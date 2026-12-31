@@ -1,10 +1,14 @@
 import { mkdtempDisposableSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
+import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { listChanges } from "../src/controller/intake/openspec.js";
+import { startIntake } from "../src/controller/intake/start.js";
 import { checkout, git } from "./candidate.js";
+import { pickRow, taskItems } from "./cli-picker.js";
 import { safeLabel } from "./progress-activity.js";
 import { outside } from "./start-inputs.js";
+import { taskRows } from "./task-view.js";
 
 const shortCommitLength = 12;
 
@@ -49,21 +53,48 @@ export async function browse() {
       console.log(JSON.stringify({ repository, base, specRoot, changes }, null, 2));
       return;
     }
-    console.log(
-      `${safeLabel(repository)} | ${safeLabel(specRoot)} | ${base.slice(0, shortCommitLength)} | read-only`,
-    );
+    const title = `${safeLabel(repository)} | ${safeLabel(specRoot)} | ${base.slice(0, shortCommitLength)} | read-only`;
     if (changes.length === 0) {
-      console.log("No active OpenSpec changes in HEAD.");
+      console.log(`${title}\nNo active OpenSpec changes in HEAD.`);
       return;
     }
-    for (const change of changes) {
-      console.log(
-        `${safeLabel(change.name)}  ${change.completedTasks}/${change.totalTasks} tasks complete`,
-      );
+    const rows = changes.map(({ name, completedTasks, totalTasks }) => ({
+      value: name,
+      label: safeLabel(name),
+      description: `${completedTasks}/${totalTasks} tasks complete`,
+    }));
+    if (!process.stdin.isTTY || !process.stderr.isTTY) {
+      console.log(title);
+      for (const row of rows) {
+        console.log(row.label, row.description);
+      }
+      return;
     }
-    console.log(
-      "From the Git root, use agentic-sdlc start --list-tasks --spec-root <root> --change <change>.",
-    );
+    const choices = new Set(rows.map((row) => row.value));
+    const change = await pickRow(title, rows, choices, "inspects");
+    if (!change) {
+      return;
+    }
+    hint =
+      "Check the selected OpenSpec artifacts, harness-tasks mappings and named checks in harness.json.";
+    const intake = await startIntake({ project: root, specRoot, change });
+    console.log(`${title}\n${safeLabel(change)}`);
+    if (intake.status === IntakeStatus.PlanningRequired) {
+      console.log("Planning required before delivery");
+      for (const task of intake.tasks) {
+        const marker = task.checked ? "[x]" : "[ ]";
+        console.log(`  ${marker} ${safeLabel(task.id)}  ${safeLabel(task.description)}`);
+      }
+      const [next] = intake.planning;
+      if (next) {
+        console.log(`Next step: ${safeLabel(next)}`);
+      }
+      return;
+    }
+    for (const item of taskItems(taskRows(intake))) {
+      console.log(`  ${item.value}  ${item.description}`);
+    }
+    console.log("Inspection complete. No run started.");
   } catch {
     console.error(hint);
     process.exitCode = 1;

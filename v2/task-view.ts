@@ -2,7 +2,11 @@ import { mkdtempDisposableSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
-import { type IntakeRequest, startIntake } from "../src/controller/intake/start.js";
+import {
+  type IntakeRequest,
+  type IntakeResult,
+  startIntake,
+} from "../src/controller/intake/start.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import { checkout } from "./candidate.js";
 import { CheckPhase, readTaskProfiles } from "./check.js";
@@ -10,7 +14,11 @@ import { outside, resolveTarget, type StartRequest } from "./start-inputs.js";
 
 /** Requires a fully mapped change for both inspection and admission. */
 export async function readyChange(request: IntakeRequest) {
-  const intake = await startIntake(request);
+  return mappedChange(await startIntake(request));
+}
+
+/** Requires all scenario and check references before identifying runnable tasks. */
+function mappedChange(intake: IntakeResult) {
   if (intake.status !== IntakeStatus.Ready) {
     throw new Error("The approved OpenSpec task must have complete mappings");
   }
@@ -51,8 +59,14 @@ export async function taskView(
   const root = join(scratch.path, "candidate");
   checkout(project, root, base);
   const { change } = request;
-  const intake = await readyChange({ project: root, specRoot, change });
-  const tasks = intake.tasks.map((task) => {
+  const tasks = taskRows(await startIntake({ project: root, specRoot, change }));
+  return { project, specRoot, change, base, tasks };
+}
+
+/** Reuses an existing inspection checkout without pinning the repository a second time. */
+export function taskRows(result: IntakeResult) {
+  const intake = mappedChange(result);
+  return intake.tasks.map((task) => {
     const { id, description, checked, dependsOn } = task;
     const eligible = intake.initialTaskIds.includes(id);
     if (eligible) {
@@ -60,5 +74,4 @@ export async function taskView(
     }
     return { id, description, checked, dependsOn, eligible };
   });
-  return { project, specRoot, change, base, tasks };
 }
