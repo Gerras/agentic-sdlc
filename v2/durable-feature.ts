@@ -1,7 +1,8 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
-import { type Acceptance, acceptanceBinding, verifyDelivery } from "./acceptance.js";
+import { acceptanceBinding, verifyDelivery } from "./acceptance.js";
 import { requireBinding } from "./bindings.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { finished } from "./durable-result.js";
 import { assessFeature, featureBinding } from "./feature.js";
 import { RoleCompletion } from "./inference-denial.js";
@@ -35,7 +36,7 @@ export const featureDelivery: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "feature" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const { binding } = task.state.checkpoint;

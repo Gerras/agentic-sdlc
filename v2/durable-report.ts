@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, TaskOutcome } from "@earendil-works/pi-durable";
-import { type Acceptance, committedAcceptanceBinding } from "./acceptance.js";
+import type { Acceptance } from "./acceptance.js";
 import { architectureApproved } from "./architecture.js";
-import { artifactDigest } from "./bindings.js";
 import { editHandoff } from "./critical.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import type { DeliveryResult } from "./durable-result.js";
+import { completedResult } from "./durable-result.js";
 import { ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { splitStatus } from "./plan-choice.js";
@@ -197,7 +198,7 @@ export async function terminalEvidence(
   harness: Harness,
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
-  outcome: TaskOutcome<Acceptance | null>,
+  outcome: TaskOutcome<DeliveryResult>,
   context: Context,
 ) {
   if (outcome.status === TaskOutcomeStatus.Aborted && state.status === RunStatus.Cancelled) {
@@ -206,24 +207,12 @@ export async function terminalEvidence(
   if (outcome.status !== TaskOutcomeStatus.Completed) {
     return failedEvidence(harness, state, budget, outcome, context);
   }
-  if (state.status === RunStatus.Accepted) {
-    const expected = committedAcceptanceBinding(state);
-    if (!outcome.result || artifactDigest(outcome.result) !== artifactDigest(expected)) {
-      throw new Error("Native terminal acceptance binding changed");
-    }
-    return { blocked: undefined, failure: undefined, acceptance: outcome.result };
-  }
-  if (
-    outcome.result !== null ||
-    (state.status !== RunStatus.Unverified && state.status !== RunStatus.BudgetBlocked)
-  ) {
-    throw new Error("Native terminal outcome conflicts with workflow state");
-  }
+  const acceptance = completedResult(state, budget, outcome.result);
   const blocked =
     state.status === RunStatus.BudgetBlocked && budget.remaining === 0
       ? exhaustedReason(budget)
       : undefined;
-  return { blocked, failure: undefined, acceptance: undefined };
+  return { blocked, failure: undefined, acceptance };
 }
 
 /** Publishes only from the committed terminal task result, without any completed effect replay. */
@@ -231,7 +220,7 @@ export async function terminalReport(
   harness: Harness,
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
-  outcome: TaskOutcome<Acceptance | null>,
+  outcome: TaskOutcome<DeliveryResult>,
   context: Context,
 ) {
   const { blocked, failure, acceptance } = await terminalEvidence(

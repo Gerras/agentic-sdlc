@@ -40,7 +40,7 @@ async function committedRun(directory: string) {
     assert.equal(task?.state.status, "terminal");
     assert.ok(task?.state.status === "terminal" && task.state.outcome.status === "completed");
     const acceptance = task.state.outcome.result;
-    assert.ok(acceptance);
+    assert.ok(acceptance && "candidateDigest" in acceptance);
     const budget = await readBudget(harness, root.id, ctx);
     return { state, acceptance, budget, task };
   } finally {

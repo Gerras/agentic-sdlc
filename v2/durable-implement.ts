@@ -1,8 +1,8 @@
 import type { PhaseHandler } from "@earendil-works/pi-durable";
-import type { Acceptance } from "./acceptance.js";
 import { editCandidate } from "./attempt.js";
 import { stoppedOutcome, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import {
   commitImplementation,
   failImplementation,
@@ -18,7 +18,7 @@ export const implementDelivery: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "implement" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const state = await readRun(runtime, runtime.conversationId, context);

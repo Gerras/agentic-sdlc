@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { PhaseHandler } from "@earendil-works/pi-durable";
 import { PolicyAction, projectPolicy, RiskLevel } from "../src/controller/policy/routing.js";
-import type { Acceptance } from "./acceptance.js";
 import { artifactDigest } from "./bindings.js";
 import { digest } from "./candidate.js";
 import { SignalKind, TaskStatus } from "./durable-contract.js";
 import type { DeliveryPhase } from "./durable-delivery.js";
+import type { DeliveryResult } from "./durable-result.js";
 import { finished } from "./durable-result.js";
 import { requireAdmissionRisk } from "./risk.js";
 import {
@@ -141,7 +141,7 @@ export const resolveCritical: PhaseHandler<
   null,
   Extract<DeliveryPhase, { phase: "critical" }>,
   DeliveryPhase,
-  Acceptance | null,
+  DeliveryResult,
   object
 > = async (task, runtime, context) => {
   const { pending } = task.state.checkpoint;

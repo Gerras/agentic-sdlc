@@ -9,7 +9,6 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
-import type { Acceptance } from "./acceptance.js";
 import { requireArchitecture, type reviewArchitecture } from "./architecture.js";
 import type { Attempt } from "./attempt.js";
 import type { PauseRecord } from "./control.js";
@@ -21,6 +20,7 @@ import {
   DeliveryDocumentKind,
   type ExhaustionAction,
 } from "./durable-contract.js";
+import type { DeliveryResult } from "./durable-result.js";
 import type { ExhaustionRequest } from "./exhaustion.js";
 import type { DeliveryInputs } from "./invoke.js";
 import type { PendingAuthentication } from "./pilot-auth.js";
@@ -43,6 +43,7 @@ export type Admission = Omit<
   model: string;
   awaitRepairApproval: boolean;
   awaitPlanApproval?: true;
+  planningOnly?: true;
   awaitExhaustionDecision: boolean;
   maximumSubmissions: number;
   traversalLimits: { repair: number; run: number; replan?: number };
@@ -58,6 +59,7 @@ export const RunStatus = {
   Interrupted: "interrupted",
   BudgetBlocked: "budget_blocked",
   Accepted: "accepted",
+  Planned: "planned",
   Unverified: "unverified",
 } as const;
 
@@ -99,7 +101,7 @@ export type PendingDecision = CandidateDecision | CriticalRequest | PlanRequest 
 /** The native Run owns admission, writer generations, checks and evidence. Replan records a single charge before a proposal exists. */
 export type RunState = {
   admission: Admission;
-  workflowTask?: TaskId<Acceptance | null>;
+  workflowTask?: TaskId<DeliveryResult>;
   status: (typeof RunStatus)[keyof typeof RunStatus];
   architecture?: Awaited<ReturnType<typeof reviewArchitecture>>;
   plan?: Awaited<ReturnType<typeof planTask>>;
