@@ -134,7 +134,7 @@ async function prepareStart(
     requestKey: request.requestKey,
     startFingerprint: identity.fingerprint,
     storeIdentity: randomUUID(),
-    ...(request.workflow === Workflow.Plan ? { planningOnly: true as const } : {}),
+    ...(request.workflow === Workflow.Plan ? { planningOnly: true as const, modelDigest } : {}),
     change: request.change,
     directory,
     project,
