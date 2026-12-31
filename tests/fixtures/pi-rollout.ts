@@ -8,7 +8,8 @@ import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-dur
 import { TaskOwner, TaskStatus } from "../../v2/durable-contract.js";
 import { openRunStorage } from "../../v2/durable-storage.js";
 import { durableActivity } from "../../v2/durable-wake.js";
-import { type RollbackGrant, type Rollout, RolloutTask, rolloutInput } from "../../v2/rollout.js";
+import { RolloutTask } from "../../v2/rollout.js";
+import { type RollbackGrant, type Rollout, rolloutInput } from "../../v2/rollout-contract.js";
 
 /** Opens a disposable native store with just the simulated workflow and no providers. */
 export async function simulate(t: TestContext, target: Rollout, grant?: RollbackGrant) {
