@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { bytesPerMebibyte } from "../bytes.js";
-import { containedExisting, hasCode, readOptionalText } from "./paths.js";
+import { containedExisting, hasCode, isActiveChangeId, readOptionalText } from "./paths.js";
 
 const exec = promisify(execFile);
 const openSpecOutputLimitBytes = 16 * bytesPerMebibyte;
@@ -73,6 +73,34 @@ async function verifyRoot(payload: Record<string, unknown>, specRoot: string) {
   ) {
     throw new Error(`OpenSpec did not select the requested repository-local root: ${specRoot}`);
   }
+}
+
+/** Lists progress from the pinned OpenSpec CLI only when it used the requested local root. */
+export async function listChanges(specRoot: string) {
+  const result = await openSpec(dirname(specRoot), ["list"]);
+  await verifyRoot(result, specRoot);
+  if (!Array.isArray(result.changes)) {
+    throw new Error("OpenSpec returned no change list");
+  }
+  return result.changes.map((change: unknown) => {
+    if (!isRecord(change)) {
+      throw new Error("Invalid OpenSpec change");
+    }
+    const { name, completedTasks, totalTasks } = change;
+    if (
+      typeof name !== "string" ||
+      !isActiveChangeId(name) ||
+      typeof completedTasks !== "number" ||
+      !Number.isSafeInteger(completedTasks) ||
+      typeof totalTasks !== "number" ||
+      !Number.isSafeInteger(totalTasks) ||
+      completedTasks < 0 ||
+      completedTasks > totalTasks
+    ) {
+      throw new Error("Invalid OpenSpec change progress");
+    }
+    return { name, completedTasks, totalTasks };
+  });
 }
 
 export async function requireStockSchema(specRoot: string) {
