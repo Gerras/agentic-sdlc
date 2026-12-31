@@ -9,12 +9,12 @@ import { TaskOwner, TaskStatus } from "../../v2/durable-contract.js";
 import { openRunStorage } from "../../v2/durable-storage.js";
 import { durableActivity } from "../../v2/durable-wake.js";
 import { RolloutTask } from "../../v2/rollout.js";
-import { type RollbackGrant, type Rollout, rolloutInput } from "../../v2/rollout-contract.js";
+import { rolloutInput } from "../../v2/rollout-contract.js";
 import { JudgeTask } from "../../v2/rollout-judge.js";
 
 /** Opens a disposable native store with just the simulated workflow and no providers. */
-export async function simulate(t: TestContext, target: Rollout, grant?: RollbackGrant) {
-  const input = rolloutInput(target, grant);
+export async function simulate(t: TestContext, ...args: Parameters<typeof rolloutInput>) {
+  const input = rolloutInput(...args);
   const directory = mkdtempSync(join(tmpdir(), "pi-rollout-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const registry = createRegistry();

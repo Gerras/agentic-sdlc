@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { artifactDigest } from "../v2/bindings.js";
 import { requireJudgments } from "../v2/rollout-judge.js";
 import { simulate } from "./fixtures/pi-rollout.js";
 
@@ -26,8 +27,8 @@ test("the simulated watcher preserves the release and routes every health observ
     assert.notEqual(first.invocation, second.invocation);
     assert.notEqual(first.callId, second.callId);
     assert.notEqual(first.binding, second.binding);
-    const { runId, invocationId, observation } = result.result;
-    const watched = { runId, invocationId, observation };
+    const { runId, owner, invocationId, observation, spent } = result.result;
+    const watched = { runId, owner, invocationId, observation, spent };
     assert.throws(() => requireJudgments(watched, [], ["primary"]), /Missing earlier/u);
     assert.throws(
       () => requireJudgments(watched, [second, first], ["primary", "confirm"]),
@@ -70,4 +71,40 @@ test("only the matching unhealthy rollout records a simulated rollback", async (
   assert.equal(result.result?.status, "completed");
   assert.notEqual(result.result?.runId, injected.result?.runId);
   assert.deepEqual(result.result?.rollback?.grant, grant);
+});
+
+test("a new outer entry renews only the inner allowance, retaining all prior calls", async (t) => {
+  const result = await simulate(t, { ...release, observed: null }, undefined, [null, null, true]);
+  assert.ok(result.result);
+  const { traversals, judgments, status, observation } = result.result;
+  assert.equal(status, "completed");
+  assert.equal(observation.outcome, "healthy");
+  assert.deepEqual(
+    traversals.map(({ loop, activation }) => [loop, activation]),
+    [
+      ["recheck", 1],
+      ["observe-again", 1],
+      ["recheck", 2],
+    ],
+  );
+  const calls = [...traversals.flatMap((item) => item.judgments), ...judgments];
+  assert.deepEqual(
+    calls.map(({ site }) => site),
+    ["primary", "primary", "confirm", "primary", "primary", "confirm"],
+  );
+  assert.equal(new Set(calls.map(({ callId }) => callId)).size, calls.length);
+  assert.equal(new Set(calls.map(({ invocation }) => invocation)).size, calls.length);
+  const [first] = traversals;
+  assert.ok(first);
+  const observations = [...traversals.map(({ watched }) => watched), result.result];
+  assert.equal(new Set(observations.map((item) => item.invocationId)).size, observations.length);
+  assert.deepEqual(
+    observations.map((item) => item.invocationId.split(":")[1]),
+    ["watch", "primary", "watch", "primary"],
+  );
+  assert.equal(observations[1]?.priorObservation, artifactDigest(first.watched));
+  assert.throws(
+    () => requireJudgments(first.watched, first.judgments, ["primary"]),
+    /Stale earlier/u,
+  );
 });
