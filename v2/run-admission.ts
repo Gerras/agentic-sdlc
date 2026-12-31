@@ -1,10 +1,12 @@
 import { dirname } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { planInputs } from "./bindings.js";
 import { requirePlanningScope } from "./delivery.js";
 import { TaskOwner } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
 import { Budget } from "./inference-budget.js";
+import type { readSavedPlan } from "./plan-source.js";
 import { attachStart, findStart, type StartReservation } from "./start-catalog.js";
 import { type Admission, Run, RunStatus, writeRun } from "./workflow-state.js";
 
@@ -12,7 +14,10 @@ import { type Admission, Run, RunStatus, writeRun } from "./workflow-state.js";
 export interface ReservedStart {
   reservation: StartReservation;
   directory: string;
-  prepare: () => Promise<Admission>;
+  prepare: () => Promise<{
+    admission: Admission;
+    saved?: Awaited<ReturnType<typeof readSavedPlan>> | undefined;
+  }>;
 }
 
 /** Checks the catalog's immutable identity against the authoritative run admission. */
@@ -23,6 +28,7 @@ export function requireReservation(admission: Admission, reservation: StartReser
   }
   if (
     admission.planningOnly !== reservation.planningOnly ||
+    admission.planSource?.runId !== reservation.fromPlan ||
     (admission.awaitPlanApproval ? admission.traversalLimits?.run : undefined) !==
       reservation.planTraversalLimit ||
     admission.runId !== reservation.runId ||
@@ -68,10 +74,13 @@ export async function admitRun(
   if (current.storeIdentity !== null || current.fingerprint !== start.reservation.fingerprint) {
     throw new Error("Reserved run store identity changed");
   }
-  const admission = await start.prepare();
+  const { admission, saved } = await start.prepare();
   requireReservation(admission, start.reservation);
-  if (admission.planningOnly) {
+  if (admission.planningOnly || saved) {
     requirePlanningScope(admission);
+  }
+  if (saved && saved.source.inputsDigest !== planInputs(admission)) {
+    throw new Error("Saved Plan inputs do not match this delivery");
   }
   await root.commit(async (tx) => {
     const doc = await tx.doc(Run, root.id);
@@ -80,11 +89,15 @@ export async function admitRun(
     }
     const budget = await tx.doc(Budget, root.id);
     budget.maximumSubmissions = admission.maximumSubmissions;
+    if (saved) {
+      budget.reservations = saved.reservations;
+    }
     const workflowTask = await tx.createTask(DeliveryTask, null, {
       ownership: { kind: TaskOwner.Conversation },
     });
     await writeRun(tx, root.id, {
       admission,
+      ...(saved && { plan: saved.plan }),
       workflowTask,
       status: RunStatus.Running,
       attempts: [],

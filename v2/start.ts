@@ -9,11 +9,18 @@ import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import type { OperatorInput } from "./operator-response.js";
 import { requirePilotTask } from "./pilot-admission.js";
+import { readSavedPlan } from "./plan-source.js";
 import { initializePi } from "./roles.js";
 import type { ReservedStart } from "./run-admission.js";
 import { reserveStart } from "./start-catalog.js";
-import { initializationFailure, resolveStart, type StartRequest } from "./start-inputs.js";
+import {
+  initializationFailure,
+  requireRunId,
+  resolveStart,
+  type StartRequest,
+} from "./start-inputs.js";
 import { readyChange, taskProfile } from "./task-view.js";
+import type { Admission } from "./workflow-state.js";
 
 export type { StartRequest } from "./start-inputs.js";
 export { RunStatus as DeliveryStatus } from "./workflow-state.js";
@@ -129,12 +136,16 @@ async function prepareStart(
     artifacts,
     checks,
   });
-  return {
+  const saved = request.fromPlan
+    ? await readSavedPlan(resolved.stateDir, request.fromPlan)
+    : undefined;
+  const admission: Admission = {
     runId,
     requestKey: request.requestKey,
     startFingerprint: identity.fingerprint,
     storeIdentity: randomUUID(),
     ...(request.workflow === Workflow.Plan ? { planningOnly: true as const, modelDigest } : {}),
+    ...(saved && { planSource: saved.source, modelDigest }),
     change: request.change,
     directory,
     project,
@@ -159,6 +170,7 @@ async function prepareStart(
     ...(request.awaitPlanApproval ? { awaitPlanApproval: true as const } : {}),
     awaitExhaustionDecision: request.awaitExhaustionDecision ?? false,
   };
+  return { admission, saved };
 }
 
 /** Claims the same UUID once, then admits or inspects it through the existing native run owner. */
@@ -201,9 +213,7 @@ export async function start(request: StartRequest, context?: Context) {
 
 /** Resolves an existing run without allowing an operator-supplied path segment. */
 function runDirectory(stateDir: string, runId: string) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
-    throw new Error("Expected a Pi run UUID");
-  }
+  requireRunId(runId);
   return join(realpathSync(stateDir), runId);
 }
 

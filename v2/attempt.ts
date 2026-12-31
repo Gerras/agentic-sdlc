@@ -95,7 +95,7 @@ export async function editCandidate(
   },
 ): Promise<Attempt> {
   requirePlan(plan, {
-    runId: inputs.runId,
+    runId: inputs.planSource?.runId ?? inputs.runId,
     requirementsDigest: inputs.requirementsDigest,
     taskId: inputs.task.id,
   });

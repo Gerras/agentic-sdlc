@@ -4,6 +4,7 @@ import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import type { NamedCheck } from "./check.js";
 import { type PlanRevision, type RevisionAuthority, validateRevision } from "./plan-revision.js";
 import type { TaskRisk } from "./risk.js";
+import type { Admission } from "./workflow-state.js";
 
 /** Computes a reproducible digest for a trusted, serialized workflow artifact. */
 export function artifactDigest(value: unknown) {
@@ -31,6 +32,23 @@ export function requirementsIdentity(inputs: {
     checks,
     risk,
     occupiedTaskIds: inputs.occupiedTaskIds,
+  });
+}
+
+/** Compares the immutable authority for two runs, excluding their distinct workspaces and keys. */
+export function planInputs(admission: Admission) {
+  return artifactDigest({
+    project: admission.project,
+    base: admission.base,
+    original: admission.original,
+    requirementsDigest: admission.requirementsDigest,
+    protectedPaths: admission.protectedPaths,
+    profile: admission.profile,
+    model: admission.model,
+    modelDigest: admission.modelDigest,
+    endpoint: admission.endpoint,
+    maximumSubmissions: admission.maximumSubmissions,
+    traversalLimits: admission.traversalLimits,
   });
 }
 

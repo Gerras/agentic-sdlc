@@ -37,6 +37,7 @@ async function main() {
       "state-dir": { type: "string" },
       "request-key": { type: "string" },
       workflow: { type: "string" },
+      "from-plan": { type: "string" },
       help: { type: "boolean", short: "h" },
       history: { type: "boolean" },
     },
@@ -45,9 +46,7 @@ async function main() {
     console.log(usage);
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
-    console.log(
-      "Local start: --workflow plan saves a Plan without implementation or verification.",
-    );
+    console.log("--workflow plan saves a Plan. Use --from-plan <run UUID> to deliver it.");
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
     console.log("Resume on a terminal with --review-plan or --review-exhaustion.");
     console.log(
@@ -85,11 +84,8 @@ async function main() {
     );
     return;
   }
-  const { cliControls, operatorInput, validateControls, selectedWorkflow } = await import(
-    "./cli-controls.js"
-  );
-  const taskCount = tokens.filter((token) => "name" in token && token.name === "task").length;
-  validateControls(values, taskCount);
+  const controls = await import("./cli-controls.js");
+  controls.validateControls(values, tokens);
   const target = {
     project: values.project ?? process.cwd(),
     specRoot: values["spec-root"] ?? "openspec",
@@ -105,7 +101,7 @@ async function main() {
     Object.assign(target, { revision: selection.base, project: selection.project });
     values.task = selection.taskId;
   }
-  const controller = cliControls(Boolean(values.controls), Boolean(values["close-on-input"]));
+  const controller = controls.cliControls(!!values.controls, !!values["close-on-input"]);
   try {
     if (values.history && values["state-dir"] && values.change) {
       const { history } = await import("./run-history.js");
@@ -171,7 +167,7 @@ async function main() {
       const { resume } = await import("./start.js");
       const { deliveryCommand } = await import("./cli-report.js");
       const { "state-dir": stateDir, resume: runId } = values;
-      let decision = operatorInput(values.decision, values.feedback);
+      let decision = controls.operatorInput(values.decision, values.feedback);
       if (values["review-plan"] || values["review-exhaustion"]) {
         const { reviewDecision } = await import("./cli-plan.js");
         decision = await reviewDecision(stateDir, runId, Boolean(values["review-exhaustion"]));
@@ -206,7 +202,8 @@ async function main() {
     const { "max-traversals": maxTraversals, "max-submissions": maxSubmissions } = values;
     const request = {
       ...target,
-      workflow: selectedWorkflow(values.workflow),
+      workflow: controls.selectedWorkflow(values.workflow),
+      ...(values["from-plan"] === undefined ? {} : { fromPlan: values["from-plan"] }),
       change: values.change,
       ...(values.task === undefined ? {} : { taskId: values.task }),
       requestKey: values["request-key"] ?? randomUUID(),

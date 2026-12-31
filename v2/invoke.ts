@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
-import type { Invocation } from "./bindings.js";
+import { artifactDigest, type Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
@@ -13,6 +13,7 @@ import {
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
+import type { PlanSource } from "./plan-source.js";
 import { RiskStopped, type TaskRisk, writeRisk } from "./risk.js";
 import { stopWriter } from "./risk-stop.js";
 import { type RoleActivitySink, type RoleObservation, roleActivityKey } from "./role-activity.js";
@@ -21,6 +22,7 @@ import { dispatch, initializePi, MessageRole, openRole, Role } from "./roles.js"
 import { type Admission, grantRepairWrite, type WriterExecution } from "./workflow-state.js";
 /** The approved immutable context shared by every role and independent check in one run. */
 export interface DeliveryInputs {
+  planSource?: PlanSource;
   runId: string;
   directory: string;
   project: string;
@@ -63,6 +65,10 @@ export async function deliveryInputs(
     );
   }
   const activity = context.value(roleActivityKey);
+  const pi = prepared ?? (await initializePi(admission.profile, admission.model));
+  if (admission.modelDigest && artifactDigest(pi.model) !== admission.modelDigest) {
+    throw new Error("Admitted qualification model route changed");
+  }
   return {
     ...admission,
     ...(activity ? { activity } : {}),
@@ -89,7 +95,7 @@ export async function deliveryInputs(
       }, context);
       runtime.signal.throwIfAborted();
     },
-    pi: prepared ?? (await initializePi(admission.profile, admission.model)),
+    pi,
   };
 }
 /** Evidence from a native Pi session, its worker grant and distinct invocation identity. */

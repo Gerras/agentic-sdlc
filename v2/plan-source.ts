@@ -1,27 +1,10 @@
-import { artifactDigest } from "./bindings.js";
+import { artifactDigest, planInputs } from "./bindings.js";
 import { DeliveryTaskKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus } from "./inference-budget.js";
 import { Role } from "./roles.js";
 import { HistoryStatus, readStoredRun } from "./run-history.js";
 import { findStart } from "./start-catalog.js";
-import { type Admission, RunStatus } from "./workflow-state.js";
-
-/** Compares the immutable authority for two runs, excluding their distinct workspaces and keys. */
-export function planInputs(admission: Admission) {
-  return artifactDigest({
-    project: admission.project,
-    base: admission.base,
-    original: admission.original,
-    requirementsDigest: admission.requirementsDigest,
-    protectedPaths: admission.protectedPaths,
-    profile: admission.profile,
-    model: admission.model,
-    modelDigest: admission.modelDigest,
-    endpoint: admission.endpoint,
-    maximumSubmissions: admission.maximumSubmissions,
-    traversalLimits: admission.traversalLimits,
-  });
-}
+import { RunStatus } from "./workflow-state.js";
 
 /** Imports only a completed planning task from the same trusted state root, never a report. */
 export async function readSavedPlan(directory: string, runId: string) {

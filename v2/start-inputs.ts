@@ -14,6 +14,7 @@ import { resolveTraversalLimits } from "./traversals.js";
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
   workflow?: Workflow;
+  fromPlan?: string;
   project: string;
   specRoot: string;
   change: string;
@@ -71,17 +72,33 @@ export function resolveTarget(request: Pick<StartRequest, "project" | "specRoot"
   return { project, base, specRoot };
 }
 
+/** Accepts only a native run UUID before lookup or directory access. */
+export function requireRunId(runId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(runId)) {
+    throw new Error("Expected a Pi run UUID");
+  }
+}
+
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
+  if (request.fromPlan !== undefined) {
+    requireRunId(request.fromPlan);
+  }
   if (
-    request.workflow === Workflow.Plan &&
+    request.fromPlan !== undefined &&
+    (request.workflow === Workflow.Plan || !request.fromPlan.trim())
+  ) {
+    throw new Error("--from-plan requires a planning run UUID on delivery");
+  }
+  if (
+    (request.workflow === Workflow.Plan || request.fromPlan !== undefined) &&
     (request.subscriptionDelivery ||
       request.awaitPlanApproval ||
       request.awaitRepairApproval ||
       request.awaitExhaustionDecision ||
       request.maximumTraversals !== undefined)
   ) {
-    throw new Error("Planning only requires a local start without delivery gates");
+    throw new Error("Saved Plans require a local start without delivery gates");
   }
   if (request.workflow !== undefined && !Object.values(Workflow).includes(request.workflow)) {
     throw new Error("Unknown workflow");
@@ -140,6 +157,7 @@ export async function resolveStart(request: StartRequest) {
     throw new Error("Expected a positive maximum submission count");
   }
   const identity = {
+    ...(request.fromPlan && { fromPlan: request.fromPlan }),
     ...(request.workflow === Workflow.Plan ? { planningOnly: true as const } : {}),
     project,
     specRoot,
@@ -148,6 +166,7 @@ export async function resolveStart(request: StartRequest) {
     ...(request.awaitPlanApproval ? { planTraversalLimit: traversalLimits.run } : {}),
     ...(request.awaitExhaustionDecision ? { exhaustionTraversalLimit: traversalLimits.run } : {}),
     fingerprint: artifactDigest({
+      ...(request.fromPlan && { fromPlan: request.fromPlan }),
       ...(request.workflow === Workflow.Plan && { workflow: Workflow.Plan }),
       project,
       specRoot,

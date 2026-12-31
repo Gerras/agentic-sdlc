@@ -8,7 +8,7 @@ import { TaskStatus } from "./durable-contract.js";
 import { databaseFile } from "./durable-host.js";
 import { pendingBlocker, reportStatus, terminalEvidence } from "./durable-report.js";
 import { openRunStorage, sqliteBusy } from "./durable-storage.js";
-import { readBudget } from "./inference-budget.js";
+import { readBudget, requireBudget } from "./inference-budget.js";
 import { requireReservation } from "./run-admission.js";
 import { requirePauseIdentity } from "./run-control.js";
 import { type StartReservation, startHistory } from "./start-catalog.js";
@@ -97,9 +97,7 @@ export async function readStoredRun(directory: string, reservation: StartReserva
       throw new Error("Missing native delivery task record");
     }
     const budget = await readBudget(harness, root.id, context);
-    if (budget.maximumSubmissions !== state.admission.maximumSubmissions) {
-      throw new Error("Invalid admitted inference budget");
-    }
+    requireBudget(state.admission, budget);
     const evidence =
       task.state.status === TaskStatus.Terminal
         ? await terminalEvidence(harness, state, budget, task.state.outcome, context)

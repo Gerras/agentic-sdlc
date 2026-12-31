@@ -6,8 +6,10 @@ import {
   defineDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
+import { artifactDigest } from "./bindings.js";
 import { InferenceDenial } from "./inference-denial.js";
 import type { Role } from "./roles.js";
+import type { Admission } from "./workflow-state.js";
 
 export const SendAdmission = { Reserved: "reserved", Denied: "denied" } as const;
 
@@ -93,6 +95,22 @@ export function budgetSummary(state: Readonly<BudgetState>) {
     observedResponses,
     observedUsage,
   };
+}
+
+/** Rechecks the original ceiling and inherited reservations before an owner resumes work. */
+export function requireBudget(admission: Admission, budget: BudgetState) {
+  if (budget.maximumSubmissions !== admission.maximumSubmissions) {
+    throw new Error("Invalid admitted inference budget");
+  }
+  const source = admission.planSource;
+  if (
+    source &&
+    (source.inheritedCount < 1 ||
+      artifactDigest(budget.reservations.slice(0, source.inheritedCount)) !==
+        source.reservationsDigest)
+  ) {
+    throw new Error("Saved Plan reservations changed");
+  }
 }
 
 /** Reads only the current native budget document. */

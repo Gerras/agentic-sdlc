@@ -76,7 +76,7 @@ export async function reviewCandidate(
 ): Promise<void> {
   requireCandidate(attempt);
   requirePlan(plan, {
-    runId: inputs.runId,
+    runId: inputs.planSource?.runId ?? inputs.runId,
     requirementsDigest: inputs.requirementsDigest,
     taskId: inputs.task.id,
   });
