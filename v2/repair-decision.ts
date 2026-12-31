@@ -4,10 +4,10 @@ import { requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
 import { requireCriticalDecision } from "./critical.js";
 import { exhaustedReason, report } from "./durable-report.js";
-import { requireExhaustion } from "./exhaustion.js";
+import { requireExhaustion, requireExhaustionRequest } from "./exhaustion.js";
 import type { readBudget } from "./inference-budget.js";
 import { deliverScopedDecision, type OperatorInput } from "./operator-response.js";
-import { requirePlanDecision } from "./plan-decision.js";
+import { requirePlanDecision, requirePlanRequest } from "./plan-decision.js";
 import { requireRepairCause } from "./repair-cause.js";
 import {
   type CandidateDecision,
@@ -17,6 +17,16 @@ import {
   RunStatus,
   WriterExecutionStatus,
 } from "./workflow-state.js";
+
+/** Validates the evidence and choices before the owner releases a local operator prompt. */
+export function requireReviewableRequest(state: RunState, checkpoint: unknown, remaining: number) {
+  const { pending } = state;
+  if (pending?.kind === DecisionKind.Plan) {
+    requirePlanRequest(state, pending, checkpoint, remaining);
+  } else if (pending?.kind === DecisionKind.Exhaustion) {
+    requireExhaustionRequest(state, pending, checkpoint, remaining);
+  }
+}
 
 /** Commits the validated decision before the owner resumes native scheduling. */
 export async function deliverDecision(

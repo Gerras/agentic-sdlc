@@ -31,17 +31,14 @@ export function parkPlan(state: RunState, remaining: number) {
   } as const;
 }
 
-/** Checks the request before signaling and again in the transaction consuming it. */
-export function requirePlanDecision(
+/** Checks the evidence and choices against the saved checkpoint before inspection or release. */
+export function requirePlanRequest(
   state: RunState,
   pending: PlanRequest,
-  decision: string,
   checkpoint: unknown,
   remaining: number,
 ) {
-  const action = pending.choices.find((choice) => decision === `${choice}:${pending.token}`);
   if (
-    !action ||
     state.status !== RunStatus.Waiting ||
     state.implementations.length > 0 ||
     state.attempts.length > 0 ||
@@ -57,6 +54,21 @@ export function requirePlanDecision(
     state.admission.original,
     "Plan approval inputs changed",
   );
+}
+
+/** Checks the action and the same request before signaling or consuming the decision. */
+export function requirePlanDecision(
+  state: RunState,
+  pending: PlanRequest,
+  decision: string,
+  checkpoint: unknown,
+  remaining: number,
+) {
+  const action = pending.choices.find((choice) => decision === `${choice}:${pending.token}`);
+  if (!action) {
+    throw new Error("Incompatible or stale Plan decision");
+  }
+  requirePlanRequest(state, pending, checkpoint, remaining);
   return action;
 }
 

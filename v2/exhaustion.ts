@@ -108,7 +108,25 @@ function canOfferReplan(state: RunState, remaining: number) {
   return remaining > 0 && run.remaining > 0 && Boolean(replan?.remaining);
 }
 
-/** Rechecks the original charged cause and current rejection before signaling or consuming a decision. */
+/** Checks the evidence and choices against the saved checkpoint before inspection or release. */
+export function requireExhaustionRequest(
+  state: RunState,
+  pending: ExhaustionRequest,
+  checkpoint: unknown,
+  remaining: number,
+) {
+  if (
+    state.status !== RunStatus.Waiting ||
+    state.replan ||
+    artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
+    artifactDigest(checkpoint) !== artifactDigest({ phase: "exhaustion", pending })
+  ) {
+    throw new Error("Incompatible or stale operator decision");
+  }
+  requireExhaustionEvidence(state, pending, canOfferReplan(state, remaining));
+}
+
+/** Checks the action and the same request before signaling or consuming the decision. */
 export function requireExhaustion(
   state: RunState,
   pending: ExhaustionRequest,
@@ -119,16 +137,10 @@ export function requireExhaustion(
   const action = Object.values(ExhaustionAction).find(
     (value) => decision === `${value}:${pending.token}`,
   );
-  if (
-    state.status !== RunStatus.Waiting ||
-    state.replan ||
-    !action ||
-    artifactDigest(state.pending ?? null) !== artifactDigest(pending) ||
-    artifactDigest(checkpoint) !== artifactDigest({ phase: "exhaustion", pending })
-  ) {
+  if (!action) {
     throw new Error("Incompatible or stale operator decision");
   }
-  requireExhaustionEvidence(state, pending, canOfferReplan(state, remaining));
+  requireExhaustionRequest(state, pending, checkpoint, remaining);
   return action;
 }
 

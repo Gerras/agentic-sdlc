@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inspectLocalRun } from "../v2/start.js";
 import { candidateTools } from "../v2/tools.js";
+import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { commitFixture } from "./fixtures/pi-risk.js";
@@ -32,6 +34,24 @@ test("the terminal shows B's evidence, dismisses without a decision and submits 
   const { pending, attempts } = reportOf(bytes);
   assert.ok(pending?.kind === "review-exhausted");
   const args = ["--resume", runId, "--review-exhaustion"];
+  const directory = join(run.target.state, runId);
+  await alterEvidence(
+    directory,
+    (state) => {
+      assert.ok(state.pending?.kind === "review-exhausted");
+      state.pending = { ...state.pending, candidateDigest: "other candidate" };
+    },
+    "waiting",
+  );
+  await assert.rejects(inspectLocalRun(run.target.state, runId), /stale operator decision/u);
+  assert.equal(readFileSync(path, "utf8"), bytes);
+  await alterEvidence(
+    directory,
+    (state) => {
+      state.pending = pending;
+    },
+    "waiting",
+  );
   const prompt = run.launch(args);
   await event(prompt.picker);
   prompt.input("\x1b");
