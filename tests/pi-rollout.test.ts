@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { requireJudgments } from "../v2/rollout-judge.js";
 import { simulate } from "./fixtures/pi-rollout.js";
 
 const release = { release: "r1", rollout: "canary", environment: "fixture" };
@@ -16,6 +18,25 @@ test("the simulated watcher preserves the release and routes every health observ
     assert.ok(result.result);
     assert.deepEqual(result.result.observation, { ...target, outcome });
     assert.equal(result.result.status, status);
+    const [first, second] = result.result.judgments;
+    assert.equal(result.result.judgments.length, 2);
+    assert.ok(first && second);
+    assert.equal(first.outcome, second.outcome);
+    assert.deepEqual([first.site, second.site], ["primary", "confirm"]);
+    assert.notEqual(first.invocation, second.invocation);
+    assert.notEqual(first.callId, second.callId);
+    assert.notEqual(first.binding, second.binding);
+    const { runId, invocationId, observation } = result.result;
+    const watched = { runId, invocationId, observation };
+    assert.throws(() => requireJudgments(watched, [], ["primary"]), /Missing earlier/u);
+    assert.throws(
+      () => requireJudgments(watched, [second, first], ["primary", "confirm"]),
+      /Stale earlier/u,
+    );
+    assert.throws(
+      () => requireJudgments({ ...watched, runId: randomUUID() }, [first], ["primary"]),
+      /Stale earlier/u,
+    );
   }
 });
 

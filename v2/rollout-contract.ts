@@ -26,7 +26,9 @@ export type Rollout = {
 export const Site = { Primary: "primary", Confirm: "confirm" } as const;
 /** The two declared call sites use one common Judge contract. */
 export type Site = (typeof Site)[keyof typeof Site];
+const judge = { id: "judge", version: 1 };
 export const watch = { id: "watch", version: 1 };
+export const WatchOutcome = { Observed: "observed" } as const;
 export const rollback = { id: "rollback", version: 1 };
 export const RollbackOutcome = { Recorded: "recorded", Denied: "denied" } as const;
 /** Authorizes a simulated rollback for one release and destination only. */
@@ -38,6 +40,11 @@ const grantPort = { type: "rollback-grant@1", required: false } as const;
 const result = { outputs: { observation: { type: "observation@1" } } };
 const blocked = { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Blocked };
 const completed = { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Completed };
+const observed = {
+  port: "observation",
+  source: { kind: BindingSourceKind.ResultOutput, port: "observation" },
+};
+const judgment = { outputs: { ...result.outputs, decision: { type: "judgment@1" } } };
 const workflow = validateWorkflow(
   {
     id: "simulated-rollout",
@@ -55,13 +62,25 @@ const workflow = validateWorkflow(
     ],
     nodes: [
       { id: watch.id, stage: watch },
+      { id: Site.Primary, stage: judge },
+      { id: Site.Confirm, stage: judge },
       { id: rollback.id, stage: rollback },
     ],
     transitions: [
-      { from: watch.id, outcome: Health.Healthy, route: completed },
-      { from: watch.id, outcome: Health.Inconclusive, route: blocked },
       {
         from: watch.id,
+        outcome: WatchOutcome.Observed,
+        route: { kind: WorkflowRouteKind.Stage, to: Site.Primary, bindings: [observed] },
+      },
+      ...Object.values(Health).map((outcome) => ({
+        from: Site.Primary,
+        outcome,
+        route: { kind: WorkflowRouteKind.Stage, to: Site.Confirm, bindings: [observed] },
+      })),
+      { from: Site.Confirm, outcome: Health.Healthy, route: completed },
+      { from: Site.Confirm, outcome: Health.Inconclusive, route: blocked },
+      {
+        from: Site.Confirm,
         outcome: Health.Unhealthy,
         route: {
           kind: WorkflowRouteKind.Stage,
@@ -85,9 +104,17 @@ const workflow = validateWorkflow(
       inputs,
       capabilities: [],
       outcomes: {
-        [Health.Healthy]: result,
-        [Health.Unhealthy]: result,
-        [Health.Inconclusive]: result,
+        [WatchOutcome.Observed]: result,
+      },
+    },
+    {
+      ...judge,
+      inputs: result.outputs,
+      capabilities: [],
+      outcomes: {
+        [Health.Healthy]: judgment,
+        [Health.Unhealthy]: judgment,
+        [Health.Inconclusive]: judgment,
       },
     },
     {

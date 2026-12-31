@@ -11,3 +11,7 @@ The fixture now admits a read-only simulated watcher through the existing workfl
 ## Simulated rollback
 
 The unhealthy route now binds the watcher's observation and the optional trusted grant as separate input ports. The native rollback checkpoint revalidates the original observation and requires an exact match on action, release, rollout and environment. Each simulation has its own UUID even when native task numbers repeat between stores. The only effect is a receipt tied to the observation digest. Three focused tests passed. An embedded grant in the sample, missing or mismatched grants, healthy observations and inconclusive observations produced no rollback receipt.
+
+## Two Judge calls
+
+The primary and confirmation sites now invoke the same two-stage native Judge. Each wait binds the original observation and the unique caller invocation to its owned child. The return checks the actual wake, producer, workflow pin, caller and result, then supplies the bound observation and decision to the next declared route. The simulated rollback requires both decisions. The three focused cases passed. Identical outcomes retained distinct invocation and task identities. Missing, swapped and cross-run earlier decisions were refused.
