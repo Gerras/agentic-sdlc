@@ -18,6 +18,7 @@ import type { CheckLaunch } from "./durable-check.js";
 import {
   type DecisionKind,
   DeliveryDocumentKind,
+  decisionVersion,
   type ExhaustionAction,
 } from "./durable-contract.js";
 import type { DeliveryResult } from "./durable-result.js";
@@ -139,7 +140,7 @@ export const Run = defineDoc<{ state: JsonValue; control: PauseRecord | null }>(
 
 export const OperatorDecision = defineSignal({
   name: "sdlc.operator-decision",
-  version: 1,
+  version: decisionVersion,
   schema: obj({ token: str() }),
 });
 
