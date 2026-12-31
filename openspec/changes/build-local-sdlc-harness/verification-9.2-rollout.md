@@ -21,3 +21,11 @@ The primary and confirmation sites now invoke the same two-stage native Judge. E
 The declared inner retry returns to Primary with a fresh sample. Confirmation can request a new Watch pass. A committed edge preserves its exact observation and Judge returns in the native successor checkpoint. The next outer pass starts a fresh inner allowance. Total spend is the number of committed edges.
 
 Four focused cases passed. Three inconclusive samples followed by a healthy sample consumed inner activation one, outer activation one and inner activation two. The six Judge calls had distinct identities. Each observation carries its own invocation for its run, header and charged sample, separate from native ownership. Primary retries preserve the digest of the prior observation.
+
+## Process recovery
+
+The fixture stopped after the native wait for confirmation committed. Against that saved call and child ID, the application rejected the primary wake and terminal record. After a second interruption at the confirmation result commit, it also rejected the primary judgment substituted into the confirmation record with the expected wake. Both challenges left the caller unchanged. Native resume produced one return per site from three tasks. Another reopen preserved the same result and task records.
+
+Stopping after the second inner charge recovered all three edges with activation numbers 1, 1 and 2. The resumed simulation finished with six Judge calls and one root. With a further sample pending, run limits of one, two and three stopped at Watch, Primary and Watch respectively. Each retained the inconclusive observation and exact charges without a rollback.
+
+The coordinator independently exercised 27 combinations of run limit, grant and final sample. Only an unhealthy final sample with the matching grant produced a receipt. Seven focused tests passed on the combined source. This is a fixture-only simulation.

@@ -59,11 +59,14 @@ type RolloutPhase = { traversals: Traversal[] } & (
   | { phase: "rollback"; watched: ReturnType<typeof observe>; judgments: Judgment[] }
 );
 
+/** Native terminal evidence for a simulated, never externally executed, rollout. */
+export type SimulatedRolloutResult = ReturnType<typeof finish>["outcome"]["result"];
+
 /** Runs the registered read-only watcher in the native owner, without a provider or release adapter. */
 export const RolloutTask = defineTask<
   ReturnType<typeof rolloutInput>,
   RolloutPhase,
-  ReturnType<typeof finish>["outcome"]["result"]
+  SimulatedRolloutResult
 >({
   name: "sdlc.simulated-rollout",
   version: 1,

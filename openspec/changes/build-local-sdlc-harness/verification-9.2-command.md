@@ -20,6 +20,10 @@ The seven drafts from #132 through #138 passed GitHub Harness checks. [The combi
 
 The locally installed preview used that same build and Node 24.22.3 in a separate Git project. Bare inspection and explicit task listing agreed on the base and the eligible task. With a controlled loopback provider, `--workflow plan` returned `planned` after two requests. Delivery with `--from-plan` accepted after four more requests, carried the original Plan and two reservations, and left the adopter clean. Both replays matched their original reports without another request. No live inference was used.
 
+### Cross-build Plan replay
+
+The proposed #133 commit `02e7bb6` saved a Plan without its model digest. Reopening it on #134 or #138 failed after the original two controlled requests. Moving the existing model pin into #133 before merge fixed this. A Plan from merged #133 (`dfe284d`) reopened on both builds with matching reports and two total submissions. Delivery from that Plan accepted at six. The final #138 sources stayed unchanged.
+
 ### Windows regression suite
 
 | Source | Passed | Observed failure |
@@ -28,4 +32,4 @@ The locally installed preview used that same build and Node 24.22.3 in a separat
 | Combined CLI code with the hidden window setting | 270/272 | The synthetic repair stopped after sealing B. The retained-start test received incomplete or empty JSON. |
 | Same code with two logical processors | 271/272 | The earlier three cases passed. The contract-repair test received incomplete or empty JSON. |
 
-All four affected cases passed separately on the combined code with unchanged assertions. The logs do not establish a common cause. A clean full Windows run remains unconfirmed.
+All four affected cases passed separately on the combined code with unchanged assertions. The logs do not establish a common cause. An initial Docker probe lacked the pinned image. After pulling it, the full Windows check on #138 (`fd8f3b4`) passed 272/272 on Node 24.22.3 with two logical processors in 2260.2 seconds, with zero failures, skips or cancellations.

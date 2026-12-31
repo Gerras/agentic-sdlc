@@ -108,3 +108,25 @@ test("a new outer entry renews only the inner allowance, retaining all prior cal
     /Stale earlier/u,
   );
 });
+
+test("a depleted run or loop stops at its own header without another charge", async (t) => {
+  for (const [limit, header] of [
+    [1, "watch"],
+    [2, "primary"],
+    [3, "watch"],
+  ] as const) {
+    const result = await simulate(
+      t,
+      { ...release, observed: null },
+      undefined,
+      [null, null, null, true],
+      limit,
+    );
+    assert.ok(result.result);
+    assert.equal(result.result.status, "escalated");
+    assert.equal(result.result.exhaustedHeader, header);
+    assert.equal(result.result.traversals.length, limit);
+    assert.equal(result.result.observation.outcome, "inconclusive");
+    assert.equal(result.result.rollback, undefined);
+  }
+});
