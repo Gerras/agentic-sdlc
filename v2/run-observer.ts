@@ -1,5 +1,6 @@
 import { type Context, createContextKey } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, TaskRecord } from "@earendil-works/pi-durable";
+import { DeliveryTaskKind, deliveryTaskVersion } from "./durable-contract.js";
 import type { RunState } from "./workflow-state.js";
 
 /** Native wall-clock boundaries include waits and survive a fresh owner. */
@@ -22,6 +23,12 @@ export async function deliveryTask(harness: Harness, state: RunState, context: C
   const task = await harness.getTask(state.workflowTask, context);
   if (!task) {
     throw new Error("Missing native delivery task record");
+  }
+  if (task.kind !== DeliveryTaskKind || task.owner !== undefined) {
+    throw new Error("Invalid native delivery task identity");
+  }
+  if (task.version !== deliveryTaskVersion) {
+    throw new Error("Unsupported delivery workflow version");
   }
   try {
     context.value(runObserverKey)?.timing?.(task);

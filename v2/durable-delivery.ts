@@ -6,6 +6,7 @@ import { type CriticalRequest, resolveCritical } from "./critical.js";
 import { verifyChecks } from "./durable-check.js";
 import {
   DeliveryTaskKind,
+  deliveryTaskVersion,
   stoppedOutcome,
   TaskOutcomeStatus,
   TaskOwner,
@@ -49,7 +50,7 @@ export type DeliveryPhase =
 
 export const DeliveryTask = defineTask<null, DeliveryPhase, DeliveryResult>({
   name: DeliveryTaskKind,
-  version: 1,
+  version: deliveryTaskVersion,
   initial: () => ({ phase: "plan" }),
   phases: {
     plan: planDelivery,

@@ -27,6 +27,7 @@ export const stoppedOutcome = {
 
 export const DeliveryDocumentKind = "sdlc.delivery";
 export const DeliveryTaskKind = "sdlc.delivery";
+export const deliveryTaskVersion = 1;
 export const Workflow = { Plan: "plan", Delivery: "delivery" } as const;
 /** Selects whether the native run ends at Plan or continues to delivery. */
 export type Workflow = (typeof Workflow)[keyof typeof Workflow];

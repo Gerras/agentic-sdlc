@@ -1,5 +1,5 @@
 import { artifactDigest, planInputs } from "./bindings.js";
-import { DeliveryTaskKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
+import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { ReservationStatus } from "./inference-budget.js";
 import { Role } from "./roles.js";
 import { HistoryStatus, readStoredRun } from "./run-history.js";
@@ -19,9 +19,6 @@ export async function readSavedPlan(directory: string, runId: string) {
   const { state, task, budget } = stored;
   const { admission, plan } = state;
   if (
-    task.kind !== DeliveryTaskKind ||
-    task.version !== 1 ||
-    task.owner !== undefined ||
     task.state.status !== TaskStatus.Terminal ||
     task.state.outcome.status !== TaskOutcomeStatus.Completed ||
     state.status !== RunStatus.Planned ||
