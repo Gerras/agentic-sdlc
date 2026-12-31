@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const deliveryWorkflow = "delivery";
 const subscriptionUsage =
   "agentic-sdlc --qualify-subscription --state-dir <dir> [--resume <run UUID>] [--close-on-input]";
 const usage =
@@ -46,6 +45,9 @@ async function main() {
     console.log(usage);
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
+    console.log(
+      "Local start: --workflow plan saves a Plan without implementation or verification.",
+    );
     console.log("Inspect tasks: --list-tasks --change <change> [--revision HEAD]");
     console.log("Resume on a terminal with --review-plan or --review-exhaustion.");
     console.log(
@@ -83,7 +85,9 @@ async function main() {
     );
     return;
   }
-  const { cliControls, operatorInput, validateControls } = await import("./cli-controls.js");
+  const { cliControls, operatorInput, validateControls, selectedWorkflow } = await import(
+    "./cli-controls.js"
+  );
   const taskCount = tokens.filter((token) => "name" in token && token.name === "task").length;
   validateControls(values, taskCount);
   const target = {
@@ -119,7 +123,6 @@ async function main() {
         values["spec-root"] !== undefined ||
         values.revision !== undefined ||
         values["request-key"] !== undefined ||
-        values.workflow !== undefined ||
         values["await-repair-approval"] !== undefined ||
         values["max-submissions"] !== undefined ||
         values.decision !== undefined
@@ -160,8 +163,7 @@ async function main() {
       (values.project !== undefined ||
         values.revision !== undefined ||
         values["spec-root"] !== undefined ||
-        values["request-key"] !== undefined ||
-        values.workflow !== undefined)
+        values["request-key"] !== undefined)
     ) {
       throw new Error("Subscription resume cannot override admitted inputs");
     }
@@ -184,8 +186,7 @@ async function main() {
       );
       return;
     }
-    const workflow = values.workflow ?? deliveryWorkflow;
-    if (!values.change || workflow !== deliveryWorkflow || values.decision) {
+    if (!values.change || values.decision) {
       throw new Error(usage);
     }
     const profile = live
@@ -205,6 +206,7 @@ async function main() {
     const { "max-traversals": maxTraversals, "max-submissions": maxSubmissions } = values;
     const request = {
       ...target,
+      workflow: selectedWorkflow(values.workflow),
       change: values.change,
       ...(values.task === undefined ? {} : { taskId: values.task }),
       requestKey: values["request-key"] ?? randomUUID(),

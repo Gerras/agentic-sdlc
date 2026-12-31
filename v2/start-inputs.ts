@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { artifactDigest } from "./bindings.js";
 import { git } from "./candidate.js";
+import { Workflow } from "./durable-contract.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { admitPilot } from "./pilot-admission.js";
 import { resolvePiModel } from "./roles.js";
@@ -12,6 +13,7 @@ import { resolveTraversalLimits } from "./traversals.js";
 
 /** Inputs explicitly selected by the operator for this single-task delivery. */
 export interface StartRequest {
+  workflow?: Workflow;
   project: string;
   specRoot: string;
   change: string;
@@ -71,6 +73,19 @@ export function resolveTarget(request: Pick<StartRequest, "project" | "specRoot"
 
 /** Resolves canonical inputs and the offline native route before claiming the caller's key. */
 export async function resolveStart(request: StartRequest) {
+  if (
+    request.workflow === Workflow.Plan &&
+    (request.subscriptionDelivery ||
+      request.awaitPlanApproval ||
+      request.awaitRepairApproval ||
+      request.awaitExhaustionDecision ||
+      request.maximumTraversals !== undefined)
+  ) {
+    throw new Error("Planning only requires a local start without delivery gates");
+  }
+  if (request.workflow !== undefined && !Object.values(Workflow).includes(request.workflow)) {
+    throw new Error("Unknown workflow");
+  }
   if (request.subscriptionDelivery && request.awaitPlanApproval) {
     throw new Error("Plan approval requires a local delivery start");
   }
@@ -125,6 +140,7 @@ export async function resolveStart(request: StartRequest) {
     throw new Error("Expected a positive maximum submission count");
   }
   const identity = {
+    ...(request.workflow === Workflow.Plan ? { planningOnly: true as const } : {}),
     project,
     specRoot,
     change: request.change,
@@ -132,6 +148,7 @@ export async function resolveStart(request: StartRequest) {
     ...(request.awaitPlanApproval ? { planTraversalLimit: traversalLimits.run } : {}),
     ...(request.awaitExhaustionDecision ? { exhaustionTraversalLimit: traversalLimits.run } : {}),
     fingerprint: artifactDigest({
+      ...(request.workflow === Workflow.Plan && { workflow: Workflow.Plan }),
       project,
       specRoot,
       change: request.change,

@@ -181,6 +181,8 @@ export function plannedResult(state: RunState, budget: BudgetState) {
   requirePlanningScope(admission);
   if (
     !admission.planningOnly ||
+    !admission.modelDigest ||
+    budget.maximumSubmissions !== admission.maximumSubmissions ||
     !state.workflowTask ||
     !plan ||
     state.implementations.length > 0 ||

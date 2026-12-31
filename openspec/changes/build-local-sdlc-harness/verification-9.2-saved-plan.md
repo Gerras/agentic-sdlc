@@ -5,3 +5,9 @@
 On #131 the ordinary CLI rejected `--workflow plan` and `--from-plan` with zero submissions. The existing Plan gate waited after two submissions and Stop ended unverified. Pi's fresh in-memory agent session produced a receipt, and the native Durable task already owned the Run and Budget documents. The missing decision was a distinct successful planning outcome.
 
 The native task now distinguishes a planning result from delivery acceptance and a stopped run. The planning result binds the versioned Plan, original producer and submission evidence. No public start option is enabled at this step. The two existing ordinary delivery replay cases passed on Node 24.22.3 with frozen Bun 1.4.5.
+
+## Planning only
+
+`--workflow plan` now commits the validated read-only Plan, producer and spend as a versioned terminal result with status `planned`. A disposable external repository and controlled endpoint on Node 24.22.3 with frozen Bun 1.4.5 recorded two settled submissions of six. Start replay, resume and history preserved the status and evidence without new calls, writers, attempts or acceptance. An altered producer failed validation. A delivery gate and high risk both stopped before dispatch. The high-risk fixture initially lacked the committed risk rule. After adding it, both focused cases passed. The two ordinary acceptance replay cases also passed.
+
+An early preview added a workflow field to ordinary start fingerprints. Restoring the original shape preserved a retained #131 delivery key. Both the default and explicit `--workflow delivery` replayed the exact original report at six total submissions. Direct Node 24 source help passed.

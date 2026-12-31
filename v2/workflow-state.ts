@@ -41,6 +41,7 @@ export type Admission = Omit<
   storeIdentity: string;
   profile: string;
   model: string;
+  modelDigest?: string;
   awaitRepairApproval: boolean;
   awaitPlanApproval?: true;
   planningOnly?: true;
