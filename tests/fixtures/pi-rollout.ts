@@ -10,6 +10,7 @@ import { openRunStorage } from "../../v2/durable-storage.js";
 import { durableActivity } from "../../v2/durable-wake.js";
 import { RolloutTask } from "../../v2/rollout.js";
 import { type RollbackGrant, type Rollout, rolloutInput } from "../../v2/rollout-contract.js";
+import { JudgeTask } from "../../v2/rollout-judge.js";
 
 /** Opens a disposable native store with just the simulated workflow and no providers. */
 export async function simulate(t: TestContext, target: Rollout, grant?: RollbackGrant) {
@@ -17,7 +18,7 @@ export async function simulate(t: TestContext, target: Rollout, grant?: Rollback
   const directory = mkdtempSync(join(tmpdir(), "pi-rollout-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const registry = createRegistry();
-  registry.install(defineExtension({ name: "sdlc", tasks: [RolloutTask] }));
+  registry.install(defineExtension({ name: "sdlc", tasks: [RolloutTask, JudgeTask] }));
   const activity = durableActivity();
   const storage = await openRunStorage(join(directory, "workflow.sqlite"));
   const harness = await Harness.open(
