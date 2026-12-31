@@ -7,11 +7,12 @@ import {
 } from "@earendil-works/pi-durable";
 import { artifactDigest } from "./bindings.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
-import { type observe, pin, Site } from "./rollout-contract.js";
+import { Health, type observe, pin, Retry, Site } from "./rollout-contract.js";
 
 /** A native call is scoped to one run, caller invocation and return point. */
 export type JudgeCall = {
   site: Site;
+  retry: boolean;
   caller: number;
   invocation: string;
   watched: ReturnType<typeof observe>;
@@ -24,7 +25,7 @@ export type Judgment = {
   site: Site;
   invocation: string;
   binding: string;
-  outcome: ReturnType<typeof observe>["observation"]["outcome"];
+  outcome: Health | typeof Retry;
 };
 
 /** Rejects a wrong owner or altered workflow before either Judge phase runs. */
@@ -71,7 +72,7 @@ export const JudgeTask = defineTask<
         site: task.input.site,
         invocation: task.input.invocation,
         binding: digest,
-        outcome: task.input.watched.observation.outcome,
+        outcome: task.input.retry ? Retry : task.input.watched.observation.outcome,
       };
       await runtime.commit(
         () => ({
@@ -117,7 +118,7 @@ export function judgeReturn(
     result.invocation !== call.invocation ||
     result.binding !== binding(call, child.owner, id) ||
     artifactDigest(call) !== artifactDigest(child.input) ||
-    result.outcome !== call.watched.observation.outcome
+    result.outcome !== (call.retry ? Retry : call.watched.observation.outcome)
   ) {
     throw new Error("Incompatible Judge result");
   }
@@ -129,6 +130,7 @@ export function requireJudgments(
   watched: JudgeCall["watched"],
   judgments: readonly Judgment[],
   sites: readonly Site[],
+  traversal = false,
 ) {
   if (judgments.length !== sites.length) {
     throw new Error("Missing earlier Judge return");
@@ -136,15 +138,19 @@ export function requireJudgments(
   for (const [index, result] of judgments.entries()) {
     const call = {
       site: result.site,
+      retry: result.outcome === Retry,
       invocation: result.invocation,
-      caller: watched.invocationId,
+      caller: watched.owner,
       watched,
       pin,
     };
     if (
       result.site !== sites[index] ||
-      result.binding !== binding(call, watched.invocationId, result.callId) ||
-      result.outcome !== watched.observation.outcome ||
+      (result.outcome === Retry && (!traversal || index !== sites.length - 1)) ||
+      result.binding !== binding(call, watched.owner, result.callId) ||
+      (result.outcome === Retry
+        ? watched.observation.outcome !== Health.Inconclusive
+        : result.outcome !== watched.observation.outcome) ||
       judgments.some((other) => other !== result && other.callId === result.callId)
     ) {
       throw new Error("Stale earlier Judge return");

@@ -31,11 +31,19 @@ export const watch = { id: "watch", version: 1 };
 export const WatchOutcome = { Observed: "observed" } as const;
 export const rollback = { id: "rollback", version: 1 };
 export const RollbackOutcome = { Recorded: "recorded", Denied: "denied" } as const;
+export const Retry = "retry" as const;
+export const Loop = { Inner: "recheck", Outer: "observe-again" } as const;
+const loopLimit = {
+  maxTraversals: 1,
+  exhausted: { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Escalated },
+};
+const runLimit = 3;
 /** Authorizes a simulated rollback for one release and destination only. */
 export type RollbackGrant = Pick<Rollout, "release" | "rollout" | "environment"> & {
   action: typeof rollback.id;
 };
 const inputs = { rollout: { type: "rollout@1" } };
+const sample = { port: "rollout", source: { kind: BindingSourceKind.RunInput, port: "rollout" } };
 const grantPort = { type: "rollback-grant@1", required: false } as const;
 const result = { outputs: { observation: { type: "observation@1" } } };
 const blocked = { kind: WorkflowRouteKind.Terminal, status: WorkflowTerminalStatus.Blocked };
@@ -45,19 +53,26 @@ const observed = {
   source: { kind: BindingSourceKind.ResultOutput, port: "observation" },
 };
 const judgment = { outputs: { ...result.outputs, decision: { type: "judgment@1" } } };
-const workflow = validateWorkflow(
+export const workflow = validateWorkflow(
   {
     id: "simulated-rollout",
     version: 1,
     runInputs: { ...inputs, grant: grantPort },
+    loops: [
+      { id: Loop.Inner, header: Site.Primary, members: [Site.Primary], limit: loopLimit },
+      {
+        id: Loop.Outer,
+        header: watch.id,
+        members: [watch.id, Site.Primary, Site.Confirm],
+        limit: loopLimit,
+      },
+    ],
     entries: [
       {
         id: watch.id,
         to: watch.id,
         inputs: {},
-        bindings: [
-          { port: "rollout", source: { kind: BindingSourceKind.RunInput, port: "rollout" } },
-        ],
+        bindings: [sample],
       },
     ],
     nodes: [
@@ -77,6 +92,26 @@ const workflow = validateWorkflow(
         outcome,
         route: { kind: WorkflowRouteKind.Stage, to: Site.Confirm, bindings: [observed] },
       })),
+      {
+        from: Site.Primary,
+        outcome: Retry,
+        route: {
+          kind: WorkflowRouteKind.Stage,
+          to: Site.Primary,
+          bindings: [observed, sample],
+          backEdge: Loop.Inner,
+        },
+      },
+      {
+        from: Site.Confirm,
+        outcome: Retry,
+        route: {
+          kind: WorkflowRouteKind.Stage,
+          to: watch.id,
+          bindings: [sample],
+          backEdge: Loop.Outer,
+        },
+      },
       { from: Site.Confirm, outcome: Health.Healthy, route: completed },
       { from: Site.Confirm, outcome: Health.Inconclusive, route: blocked },
       {
@@ -109,12 +144,13 @@ const workflow = validateWorkflow(
     },
     {
       ...judge,
-      inputs: result.outputs,
+      inputs: { ...result.outputs, rollout: { ...inputs.rollout, required: false } },
       capabilities: [],
       outcomes: {
         [Health.Healthy]: judgment,
         [Health.Unhealthy]: judgment,
         [Health.Inconclusive]: judgment,
+        [Retry]: judgment,
       },
     },
     {
@@ -128,7 +164,7 @@ const workflow = validateWorkflow(
     },
   ],
 );
-export const pin = artifactDigest(workflow);
+export const pin = artifactDigest({ workflow, runLimit });
 
 /** Validates the selected release before binding its immutable native task input. */
 function observationInput(target: Rollout) {
@@ -145,23 +181,57 @@ function observationInput(target: Rollout) {
 }
 
 /** Assigns a unique run identity once and keeps rollback authority separate from the sample. */
-export function rolloutInput(target: Rollout, grant?: RollbackGrant) {
-  return { pin, runId: randomUUID(), target: observationInput(target), ...(grant && { grant }) };
+export function rolloutInput(
+  target: Rollout,
+  grant?: RollbackGrant,
+  rechecks: Rollout["observed"][] = [],
+  maximum = runLimit,
+) {
+  if (
+    rechecks.some((value) => value !== null && typeof value !== "boolean") ||
+    !Number.isSafeInteger(maximum) ||
+    maximum < 1 ||
+    maximum > runLimit
+  ) {
+    throw new Error("Invalid simulated traversal allowance or observation");
+  }
+  return {
+    pin,
+    runId: randomUUID(),
+    target: observationInput(target),
+    rechecks,
+    maximum,
+    ...(grant && { grant }),
+  };
 }
 
 /** Classifies only the supplied observation and takes the declared route for that outcome. */
-export function observe(input: ReturnType<typeof rolloutInput>, invocationId: number) {
+export function observe(
+  input: ReturnType<typeof rolloutInput>,
+  owner: number,
+  history: readonly { loop: string; watched: { invocationId: string } }[],
+) {
   if (input.pin !== pin) {
     throw new Error("Unsupported simulated rollout pin");
   }
-  const target = observationInput(input.target);
+  const spent = history.length;
+  const prior = history.at(-1);
+  const header = prior?.loop === Loop.Inner ? Site.Primary : watch.id;
+  const observed = spent === 0 ? input.target.observed : input.rechecks[spent - 1];
+  if (observed === undefined) {
+    throw new Error("Missing simulated observation");
+  }
+  const target = observationInput({ ...input.target, observed });
   let outcome: Health = Health.Inconclusive;
   if (target.observed !== null) {
     outcome = target.observed ? Health.Healthy : Health.Unhealthy;
   }
   return {
     runId: input.runId,
-    invocationId,
+    owner,
+    invocationId: `${input.runId}:${header}:${spent}`,
+    ...(header === Site.Primary && prior && { priorObservation: artifactDigest(prior.watched) }),
+    spent,
     observation: { ...target, outcome },
   };
 }

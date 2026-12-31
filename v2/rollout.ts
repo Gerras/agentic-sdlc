@@ -6,6 +6,7 @@ import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js"
 import {
   Health,
   observe,
+  Retry,
   type RollbackGrant,
   RollbackOutcome,
   rollback,
@@ -22,13 +23,16 @@ import {
   judgeReturn,
   requireJudgments,
 } from "./rollout-judge.js";
+import { requireTraversals, retry, shouldRetry, type Traversal } from "./rollout-loop.js";
 
 /** Returns the watcher evidence and the only permitted effect, a simulated rollback receipt. */
 function finish(
   watched: ReturnType<typeof observe>,
   terminal: ReturnType<typeof route>,
   judgments: Judgment[],
+  traversals: Traversal[],
   grant?: RollbackGrant,
+  exhaustedHeader?: string,
 ) {
   if (terminal.kind !== WorkflowRouteKind.Terminal) {
     throw new Error("Expected a terminal rollout disposition");
@@ -36,6 +40,8 @@ function finish(
   const result = {
     ...watched,
     judgments,
+    traversals,
+    ...(exhaustedHeader && { exhaustedHeader }),
     status: terminal.status,
     ...(grant && { rollback: { grant, observationDigest: artifactDigest(watched) } }),
   };
@@ -46,11 +52,12 @@ function finish(
 }
 
 /** The root waits on a concrete child, preserving earlier returns across later call sites. */
-type RolloutPhase =
+type RolloutPhase = { traversals: Traversal[] } & (
   | { phase: "watch" }
   | { phase: "judge"; site: Site; watched: ReturnType<typeof observe>; judgments: Judgment[] }
   | { phase: "return"; call: JudgeCall; id: TaskId<Judgment>; judgments: Judgment[] }
-  | { phase: "rollback"; watched: ReturnType<typeof observe>; judgments: Judgment[] };
+  | { phase: "rollback"; watched: ReturnType<typeof observe>; judgments: Judgment[] }
+);
 
 /** Runs the registered read-only watcher in the native owner, without a provider or release adapter. */
 export const RolloutTask = defineTask<
@@ -60,7 +67,7 @@ export const RolloutTask = defineTask<
 >({
   name: "sdlc.simulated-rollout",
   version: 1,
-  initial: () => ({ phase: "watch" }),
+  initial: () => ({ phase: "watch", traversals: [] }),
   abort: async (_task, runtime, context) => {
     await runtime.commit(
       () => ({ status: TaskStatus.Terminal, outcome: { status: TaskOutcomeStatus.Aborted } }),
@@ -69,7 +76,9 @@ export const RolloutTask = defineTask<
   },
   phases: {
     watch: async (task, runtime, context) => {
-      const watched = observe(task.input, task.id);
+      const { traversals } = task.state.checkpoint;
+      requireTraversals(task.input, task.id, traversals);
+      const watched = observe(task.input, task.id, traversals);
       const next = route(watch.id, WatchOutcome.Observed);
       if (next.kind !== WorkflowRouteKind.Stage || next.to !== Site.Primary) {
         throw new Error("Invalid watcher route");
@@ -77,19 +86,21 @@ export const RolloutTask = defineTask<
       await runtime.commit(
         () => ({
           status: TaskStatus.Running,
-          checkpoint: { phase: "judge", site: Site.Primary, watched, judgments: [] },
+          checkpoint: { phase: "judge", site: Site.Primary, watched, judgments: [], traversals },
         }),
         context,
       );
     },
     judge: async (task, runtime, context) => {
-      const { site, judgments, watched } = task.state.checkpoint;
+      const { site, judgments, watched, traversals } = task.state.checkpoint;
+      requireTraversals(task.input, task.id, traversals);
       requireJudgments(watched, judgments, site === Site.Primary ? [] : [Site.Primary]);
-      if (artifactDigest(watched) !== artifactDigest(observe(task.input, task.id))) {
+      if (artifactDigest(watched) !== artifactDigest(observe(task.input, task.id, traversals))) {
         throw new Error("Stale watcher output");
       }
       const call = {
         site,
+        retry: shouldRetry(task.input, traversals, site, watched),
         invocation: randomUUID(),
         caller: task.id,
         watched,
@@ -103,16 +114,18 @@ export const RolloutTask = defineTask<
           status: TaskStatus.Waiting,
           on: [id],
           policy: "allSettled",
-          checkpoint: { phase: "return", call, id, judgments },
+          checkpoint: { phase: "return", call, id, judgments, traversals },
         };
       }, context);
     },
     return: async (task, runtime, context) => {
-      const { call, id, judgments } = task.state.checkpoint;
-      const expected = observe(task.input, task.id);
+      const { call, id, judgments, traversals } = task.state.checkpoint;
+      requireTraversals(task.input, task.id, traversals);
+      const expected = observe(task.input, task.id, traversals);
       requireJudgments(expected, judgments, call.site === Site.Primary ? [] : [Site.Primary]);
       if (
         call.caller !== task.id ||
+        call.retry !== shouldRetry(task.input, traversals, call.site, expected) ||
         artifactDigest(expected) !== artifactDigest(call.watched) ||
         judgments.some((item) => item.callId === id)
       ) {
@@ -127,13 +140,44 @@ export const RolloutTask = defineTask<
       const next = route(call.site, decision.outcome);
       const history = [...judgments, decision];
       await runtime.commit(() => {
+        if (decision.outcome === Retry) {
+          const pass = retry(task.input, traversals, call.site, watched, history);
+          if (pass.exhausted) {
+            return finish(watched, pass.exhausted, history, traversals, undefined, pass.header);
+          }
+          if (pass.header === watch.id) {
+            return {
+              status: TaskStatus.Running,
+              checkpoint: { phase: "watch", traversals: pass.history },
+            };
+          }
+          if (pass.header !== Site.Primary) {
+            throw new Error("Invalid retry header");
+          }
+          return {
+            status: TaskStatus.Running,
+            checkpoint: {
+              phase: "judge",
+              site: Site.Primary,
+              judgments: [],
+              traversals: pass.history,
+              watched: observe(task.input, task.id, pass.history),
+            },
+          };
+        }
         if (next.kind === WorkflowRouteKind.Terminal) {
-          return finish(watched, next, history);
+          return finish(watched, next, history, traversals);
         }
         if (next.to === Site.Confirm) {
           return {
             status: TaskStatus.Running,
-            checkpoint: { phase: "judge", site: Site.Confirm, watched, judgments: history },
+            checkpoint: {
+              phase: "judge",
+              site: Site.Confirm,
+              watched,
+              judgments: history,
+              traversals,
+            },
           };
         }
         if (next.to !== rollback.id) {
@@ -141,16 +185,17 @@ export const RolloutTask = defineTask<
         }
         return {
           status: TaskStatus.Running,
-          checkpoint: { phase: "rollback", watched, judgments: history },
+          checkpoint: { phase: "rollback", watched, judgments: history, traversals },
         };
       }, context);
     },
     rollback: async (task, runtime, context) => {
-      const { watched, judgments } = task.state.checkpoint;
+      const { watched, judgments, traversals } = task.state.checkpoint;
+      requireTraversals(task.input, task.id, traversals);
       requireJudgments(watched, judgments, [Site.Primary, Site.Confirm]);
       const { grant } = task.input;
       const { release, rollout, environment, outcome } = watched.observation;
-      const expected = observe(task.input, task.id);
+      const expected = observe(task.input, task.id, traversals);
       if (outcome !== Health.Unhealthy || artifactDigest(watched) !== artifactDigest(expected)) {
         throw new Error("Stale rollout observation");
       }
@@ -164,7 +209,7 @@ export const RolloutTask = defineTask<
         permitted ? RollbackOutcome.Recorded : RollbackOutcome.Denied,
       );
       await runtime.commit(
-        () => finish(watched, next, judgments, permitted ? grant : undefined),
+        () => finish(watched, next, judgments, traversals, permitted ? grant : undefined),
         context,
       );
     },
