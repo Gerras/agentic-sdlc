@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readSavedPlan } from "../v2/plan-source.js";
 import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
@@ -49,6 +50,16 @@ test("planning ends with a sealed Plan and no delivery effects", async (t) => {
   assert.equal(run.provider.arrivals.length, 2);
 
   const directory = join(run.target.state, runId);
+  const path = join(directory, "report.json");
+  writeFileSync(path, "stale derived report");
+  const source = await readSavedPlan(run.target.state, runId);
+  assert.deepEqual(source.plan, plan);
+  assert.deepEqual(source.reservations, budget.reservations);
+  assert.equal(source.source.runId, runId);
+  assert.equal(source.source.planDigest, plan.accepted.digest);
+  assert.equal(source.source.invocationId, plan.receipt.invocationId);
+  assert.equal(readFileSync(path, "utf8"), "stale derived report");
+  assert.equal((await run.resume(runId).done).stdout, result.stdout);
   await alterEvidence(
     directory,
     (state) => {
@@ -60,6 +71,10 @@ test("planning ends with a sealed Plan and no delivery effects", async (t) => {
   const refused = await run.resume(runId).done;
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /Native saved Plan binding changed/u);
+  await assert.rejects(
+    readSavedPlan(run.target.state, runId),
+    /Native saved Plan binding changed/u,
+  );
   assert.equal(readFileSync(join(directory, "report.json"), "utf8").trim(), result.stdout.trim());
   assert.equal(run.provider.arrivals.length, 2);
 });

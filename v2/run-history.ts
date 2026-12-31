@@ -15,15 +15,15 @@ import { type StartReservation, startHistory } from "./start-catalog.js";
 import { outside } from "./start-inputs.js";
 import { Run, RunStatus, stateOf } from "./workflow-state.js";
 
-const HistoryStatus = {
+export const HistoryStatus = {
   Reserved: "reserved",
   Busy: "busy",
   Admitted: "admitted",
   Missing: "missing",
 } as const;
 
-/** Projects committed identity and native task state, never trusting a derived report file's contents. */
-async function historyItem(directory: string, reservation: StartReservation) {
+/** Reads a reserved store under its native owner without dispatch, signaling or publication. */
+export async function readStoredRun(directory: string, reservation: StartReservation) {
   const common = { runId: reservation.runId, order: reservation.order };
   const runDir = join(directory, reservation.runId);
   const file = join(runDir, databaseFile);
@@ -96,8 +96,6 @@ async function historyItem(directory: string, reservation: StartReservation) {
     if (!task) {
       throw new Error("Missing native delivery task record");
     }
-    const reportPath = join(runDir, "report.json");
-    const report = lstatSync(reportPath, { throwIfNoEntry: false });
     const budget = await readBudget(harness, root.id, context);
     if (budget.maximumSubmissions !== state.admission.maximumSubmissions) {
       throw new Error("Invalid admitted inference budget");
@@ -115,26 +113,38 @@ async function historyItem(directory: string, reservation: StartReservation) {
           doc.control.status === PauseStatus.Requested ? RunStatus.Pausing : RunStatus.Paused;
       }
     }
-    return {
-      ...common,
-      status: HistoryStatus.Admitted,
-      workflowStatus: reportStatus(state, evidence.blocked, evidence.failure),
-      taskStatus: task.state.status,
-      resumeRequired: task.state.status !== TaskStatus.Terminal,
-      budget: {
-        maximumSubmissions: budget.maximumSubmissions,
-        held: budget.held,
-        settled: budget.settled,
-        remaining: budget.remaining,
-      },
-      ...(evidence.blocked ? { budgetBlocker: evidence.blocked } : {}),
-      ...(task.state.status === TaskStatus.Terminal ? { outcome: task.state.outcome.status } : {}),
-      report: `${reservation.runId}/report.json`,
-      reportAvailable: Boolean(report?.isFile() && report.nlink === 1),
-    };
+    return { ...common, status: HistoryStatus.Admitted, state, task, budget, evidence };
   } finally {
     await harness.close(context);
   }
+}
+
+/** Projects only the public history fields, never the private native document or role receipts. */
+async function historyItem(directory: string, reservation: StartReservation) {
+  const stored = await readStoredRun(directory, reservation);
+  if (stored.status !== HistoryStatus.Admitted) {
+    return stored;
+  }
+  const { runId, order, state, task, budget, evidence } = stored;
+  const report = lstatSync(join(directory, runId, "report.json"), { throwIfNoEntry: false });
+  return {
+    runId,
+    order,
+    status: HistoryStatus.Admitted,
+    workflowStatus: reportStatus(state, evidence.blocked, evidence.failure),
+    taskStatus: task.state.status,
+    resumeRequired: task.state.status !== TaskStatus.Terminal,
+    budget: {
+      maximumSubmissions: budget.maximumSubmissions,
+      held: budget.held,
+      settled: budget.settled,
+      remaining: budget.remaining,
+    },
+    ...(evidence.blocked ? { budgetBlocker: evidence.blocked } : {}),
+    ...(task.state.status === TaskStatus.Terminal ? { outcome: task.state.outcome.status } : {}),
+    report: `${reservation.runId}/report.json`,
+    reportAvailable: Boolean(report?.isFile() && report.nlink === 1),
+  };
 }
 
 /** Lists runs for an explicit selected change in committed start order, without running them. */
