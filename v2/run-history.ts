@@ -13,7 +13,7 @@ import { requireReservation } from "./run-admission.js";
 import { requirePauseIdentity } from "./run-control.js";
 import { deliveryTask } from "./run-observer.js";
 import { type StartReservation, startHistory } from "./start-catalog.js";
-import { outside } from "./start-inputs.js";
+import { outside, requireRunId } from "./start-inputs.js";
 import { Run, RunStatus, stateOf } from "./workflow-state.js";
 
 export const HistoryStatus = {
@@ -25,6 +25,7 @@ export const HistoryStatus = {
 
 /** Reads a reserved store under its native owner without dispatch, signaling or publication. */
 export async function readStoredRun(directory: string, reservation: StartReservation) {
+  requireRunId(reservation.runId);
   const common = { runId: reservation.runId, order: reservation.order };
   const runDir = join(directory, reservation.runId);
   const file = join(runDir, databaseFile);

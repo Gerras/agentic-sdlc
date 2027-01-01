@@ -5,6 +5,7 @@ import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { listChanges } from "../src/controller/intake/openspec.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { checkout, git } from "./candidate.js";
+import { showHistory } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
 import { safeLabel } from "./progress-activity.js";
 import { outside } from "./start-inputs.js";
@@ -75,10 +76,12 @@ export async function browse() {
     if (!change) {
       return;
     }
+    console.log(`${title}\n${safeLabel(change)}`);
+    hint = "Cannot read run history. Check AGENTIC_SDLC_STATE_DIR outside the project.";
+    await showHistory(project, specRoot, change);
     hint =
       "Check the selected OpenSpec artifacts, harness-tasks mappings and named checks in harness.json.";
     const intake = await startIntake({ project: root, specRoot, change });
-    console.log(`${title}\n${safeLabel(change)}`);
     if (intake.status === IntakeStatus.PlanningRequired) {
       console.log("Planning required before delivery");
       for (const task of intake.tasks) {
