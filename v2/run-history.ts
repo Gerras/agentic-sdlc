@@ -11,6 +11,7 @@ import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { readBudget, requireBudget } from "./inference-budget.js";
 import { requireReservation } from "./run-admission.js";
 import { requirePauseIdentity } from "./run-control.js";
+import { deliveryTask } from "./run-observer.js";
 import { type StartReservation, startHistory } from "./start-catalog.js";
 import { outside } from "./start-inputs.js";
 import { Run, RunStatus, stateOf } from "./workflow-state.js";
@@ -92,10 +93,7 @@ export async function readStoredRun(directory: string, reservation: StartReserva
     if (!state.workflowTask || state.admission.directory !== runDir) {
       throw new Error("Stored run does not match reserved start");
     }
-    const task = await harness.getTask(state.workflowTask, context);
-    if (!task) {
-      throw new Error("Missing native delivery task record");
-    }
+    const task = await deliveryTask(harness, state, context);
     const budget = await readBudget(harness, root.id, context);
     requireBudget(state.admission, budget);
     const evidence =

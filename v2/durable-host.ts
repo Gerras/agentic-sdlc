@@ -106,13 +106,13 @@ export async function ownRun(
     if (Boolean(state.admission.pilot) !== subscriptionDelivery) {
       throw new Error("Explicit delivery route does not match stored admission");
     }
+    const originalTask = await deliveryTask(harness, state, context);
     await bindReservedRun(state.admission);
     const initialBudget = await readBudget(harness, root.id, context);
     requireBudget(state.admission, initialBudget);
     if (!inspectOnly) {
       process.stderr.write(`Run admitted ${state.admission.runId} PID ${process.pid}\n`);
     }
-    const originalTask = await deliveryTask(harness, state, context);
     const replay = replayScopedDecision(state, decision);
     if (originalTask.state.status === TaskStatus.Terminal) {
       if (decision !== undefined && !replay) {
