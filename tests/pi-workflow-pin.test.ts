@@ -3,9 +3,52 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { BindingSourceKind } from "../src/controller/workflow/definition.js";
 import { openRunStorage } from "../v2/durable-storage.js";
+import { operatorWorkflow, validateOperatorWorkflow } from "../v2/operator-scope.js";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+
+test("each operator placement requires its own evidence and an unambiguous request", () => {
+  const { graph } = operatorWorkflow;
+  for (const entry of graph.entries) {
+    const other = graph.entries.find((item) => item !== entry);
+    assert.ok(other);
+    const fromRole = {
+      ...entry,
+      inputs: { ...entry.inputs, fromRole: { type: "operator-request@1" } },
+      bindings: entry.bindings.map((binding) =>
+        binding.port === "request"
+          ? { ...binding, source: { kind: BindingSourceKind.EntryInput, port: "fromRole" } }
+          : binding,
+      ),
+    };
+    const entries = graph.entries.map((item) => (item === entry ? fromRole : item));
+    assert.throws(
+      () => validateOperatorWorkflow({ ...graph, entries }),
+      /Invalid operator request/u,
+    );
+    const swapped = graph.entries.map((item) =>
+      item === entry ? { ...other, id: entry.id } : item,
+    );
+    assert.throws(
+      () => validateOperatorWorkflow({ ...graph, entries: swapped }),
+      /Invalid operator evidence/u,
+    );
+    for (const binding of entry.bindings) {
+      const missing = entry.bindings.filter((item) => item !== binding);
+      for (const bindings of [missing, [...entry.bindings, binding]]) {
+        const entries = graph.entries.map((item) =>
+          item === entry ? { ...item, bindings } : item,
+        );
+        assert.throws(
+          () => validateOperatorWorkflow({ ...graph, entries }),
+          new RegExp(`entry ${entry.id} .* input ${binding.port}`, "u"),
+        );
+      }
+    }
+  }
+});
 
 /** Changes only the native version on the disposable waiting task, while no owner is active. */
 async function changeVersion(path: string, version: number) {
