@@ -1,5 +1,6 @@
-import type { Context } from "@earendil-works/chord/context";
+import { type Context, createContextKey } from "@earendil-works/chord/context";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { artifactDigest } from "./bindings.js";
 import { ControlAction, type PauseRecord, PauseStatus } from "./control.js";
 import { reconcileOwnedCheck } from "./durable-check.js";
 import { TaskStatus } from "./durable-contract.js";
@@ -39,6 +40,18 @@ export async function stopOwner(
   }
 }
 
+export const selectedPauseKey = createContextKey<string>("sdlc.selected-pause");
+
+/** Binds an open picker to the original native task, admission, budget and waiting work. */
+export function pauseBinding(
+  state: RunState,
+  budget: Awaited<ReturnType<typeof readBudget>>,
+  checkpoint: unknown,
+) {
+  const { admission, workflowTask, pending } = state;
+  return artifactDigest({ admission, workflowTask, pending, budget, checkpoint });
+}
+
 /** Confirms a pause only on a newly opened owner, before any wake, authentication or decision. */
 export async function pausedReport(
   harness: Harness,
@@ -51,6 +64,14 @@ export async function pausedReport(
   context: Context,
 ) {
   const control = (await harness.snapshot(Run, root.id, context))?.control;
+  const selected = context.value(selectedPauseKey);
+  if (
+    !inspectOnly &&
+    selected &&
+    (control?.status !== PauseStatus.Paused || selected !== pauseBinding(state, budget, checkpoint))
+  ) {
+    throw new Error("The selected pause changed");
+  }
   if (!control) {
     return undefined;
   }

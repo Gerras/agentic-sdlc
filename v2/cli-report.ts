@@ -33,6 +33,8 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 
 const safeDiagnostics = new Set([
   "Expected a Pi run UUID",
+  "The selected pause changed",
+  "Check the external Pi profile and local loopback model.",
   "Saved Plan reservations changed",
   "--workflow and --from-plan require a local start",
   "Saved Plans require local low or medium risk without delivery gates",
