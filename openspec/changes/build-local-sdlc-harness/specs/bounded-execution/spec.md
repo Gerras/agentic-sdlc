@@ -30,6 +30,34 @@ The public `node --run start -- ...` command SHALL execute agent roles in Pi SDK
 - **WHEN** the real adapter starts a fresh role session for a repository containing conflicting `.pi` settings and a harmless extension that records activation
 - **THEN** controller-owned settings, resources, model, tools and call limits match the clean fixture, no extension activation is observed and the session has no prior attempt's conversation
 
+### Requirement: Choose a provider once and reuse it across projects
+
+The installed command SHALL let a developer select and change a supported provider and model without modifying the project or workflow. It SHALL reuse an authorized sign-in when available and show the effective model, provider, billing mode and submission limit before the first model call. A change of default SHALL apply only to new runs.
+
+#### Scenario: Start with a hosted provider other than Codex
+
+- **WHEN** a developer with no saved settings starts a new request and chooses a supported hosted provider
+- **THEN** the command offers that provider's supported sign-in or API key entry, lets the developer pick a model and remembers the choice outside the repository
+- **AND** the developer can proceed without a Codex account, a local model server or a hand-written configuration file
+
+#### Scenario: Use the same choice in another repository
+
+- **WHEN** the developer starts work in a second repository that permits the saved choice and the credential is still valid
+- **THEN** the developer can describe the work or pick an existing change without repeating setup
+- **AND** project settings cannot redirect credentials or change the authorized provider or billing mode
+
+#### Scenario: Change provider while an earlier run is paused
+
+- **WHEN** a developer changes the default provider and model, starts a new run and resumes the earlier run
+- **THEN** the new run uses the new choice and the earlier run retains its original provider, model, billing mode and remaining budget
+- **AND** if the earlier choice is unavailable, the command preserves its checkpoint and explains how to restore access without sending the request elsewhere
+
+#### Scenario: A provider cannot be used unattended
+
+- **WHEN** a headless start needs sign-in or the selected model lacks a required capability
+- **THEN** the command identifies the missing setup or capability without prompting, sending a model request or silently switching to another credential or billing mode
+- **AND** local discovery and saved report inspection remain available without sign-in
+
 ### Requirement: Worker operations are contained outside model control
 
 The system SHALL enforce role-specific file, process, network and tool grants outside model control. Candidate code and workers SHALL have no write access to controller state, governing policy, accepted criteria, protected checks or authoritative results. A separately authorized governance revision SHALL invalidate affected evidence.

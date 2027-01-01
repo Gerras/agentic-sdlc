@@ -35,6 +35,14 @@ For 9.3, expose `agentic-sdlc start` through the same intake, delivery and resum
 
 **Qualification.** Prove the terminal can be removed with the same workflow decisions and effects. Apply the [native capability check](#decide-what-needs-custom-code) before adding any replacement for Pi functionality. Revisit the presentation boundary only when an actual second consumer or a demonstrated limitation warrants it.
 
+## Provider choice in 9.3
+
+**Proposed first use.** Keep `agentic-sdlc start` as the entry point. Defer setup until work needs a model. Use Pi's [credential support](https://pi.dev/docs/latest/providers) and [model picker](https://pi.dev/docs/latest/models) to reuse a trusted login or guide the developer through the provider's supported method. Remember one default provider and model in Pi's operator settings. Let the developer switch models or providers when reviewing the billing mode and call limit before a run. Keep credentials out of project files, model prompts, command arguments, worker environments and reports.
+
+**Ownership.** Use `ModelRuntime` for credential lookup, sign-in and refresh, and `SettingsManager` with project trust disabled for the default. Pi continues to run every role. Claude through Anthropic and Grok through xAI are examples of model choices. Launching other coding agents or importing their private login files is outside this scope. The controller checks each role's capabilities and billing policy, then pins the resolved choices with the existing Pi Durable admission. A sign-in alone does not establish subscription coverage.
+
+**Qualification.** An offline Pi 1.7.0 probe with synthetic credentials retained Anthropic and xAI defaults across settings reloads. The current ordinary CLI refused both under its loopback restriction. Keep the supervised subscription pilot separate. Enable a provider for general use only after verifying its endpoint, billing mode, tool handling, isolation and per-submission accounting on the shared role path. This can leave some catalog entries unavailable. Explain the missing capability and add provider-specific code only for a demonstrated gap in Pi.
+
 ## Free-text intake in 9.3
 
 **Entry.** Offer “Describe a new change” in the Pi picker even when the change list is empty. Accept the same request headlessly. Resolve the repository and revision first. If an OpenSpec root is missing, offer explicit setup and keep the checkout unchanged until authorized. Ask the developer to resolve ambiguous roots. Keep existing change selection and `--workflow plan` for mapped work.
