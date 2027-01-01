@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // Keep the caller's working directory, Pi terminal, signal handlers and process identity.
-const usage =
-  "agentic-sdlc start [options]\nRun start without options to inspect committed changes and confirm a local task.";
+const usage = [
+  "agentic-sdlc start [options]",
+  "Run agentic-sdlc start in your project to inspect a change, choose a task or reopen a report.",
+  "The picker uses ~/.agentic-sdlc/runs unless you set AGENTIC_SDLC_STATE_DIR.",
+  "For explicit resumes, replace EXTERNAL_RUN_STATE with the directory used for the run.",
+].join("\n");
 const Command = { Start: "start", Help: "--help", ShortHelp: "-h" } as const;
 const [command, ...args] = process.argv.slice(2);
 if (command === Command.Start && args.length === 0) {
@@ -17,6 +21,9 @@ if (command === Command.Start && args.length === 0) {
 } else if (command === Command.Start || command.startsWith("-")) {
   // The existing CLI owns every option, including validation of repeated and conflicting flags.
   if (command === Command.Start) {
+    if (args[0] === Command.Help || args[0] === Command.ShortHelp) {
+      console.log(usage);
+    }
     process.argv.splice(2, 1);
   }
   await import("./cli.js");

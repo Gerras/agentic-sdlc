@@ -89,3 +89,16 @@ test("Enter inspects a change and Escape dismisses without a model or admission"
     assert.equal(output.includes("eligible | Render stored zero"), key === "\r");
   }
 });
+
+test("installed help gives a usable entry point from an adopter without a harness package", (t) => {
+  const result = launch(createProject(t), "--help");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /agentic-sdlc start in your project/u);
+  assert.match(result.stdout, /AGENTIC_SDLC_STATE_DIR/u);
+  const resume =
+    "agentic-sdlc start --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir EXTERNAL_RUN_STATE";
+  const lines = result.stdout.split(/\r?\n/u);
+  assert.ok(lines.includes(resume));
+  assert.ok(lines.includes(`${resume} --decision "<pending-token>"`));
+  assert.doesNotMatch(result.stdout, /node --run/u);
+});
