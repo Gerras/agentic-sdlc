@@ -7,3 +7,7 @@ The owner now checks the native task identity and version before binding the cat
 ## Operator inspection
 
 The Plan and Review B prompts accepted changed request digests when the underlying evidence and native checkpoint were intact. Both now use the same request validation as the trusted decision path before presenting choices. Changing the Plan digest or B's candidate digest in the private Run prevented inspection and left the published report unchanged. Restoring the request allowed dismissal and the original decision. All ten focused Plan, Review and split tests passed.
+
+## Shared request scope
+
+Both placements now bind the same native signal version and admitted edit to the producer's run and requirements. The local CLI exercised Plan approval, separate Repair consent and Review B in one run. The Plan and Review requests shared a version but used distinct tokens. Review B named its own producer. Twenty-six focused tests passed across the version, Plan, Review, replan, split and saved-Plan paths.

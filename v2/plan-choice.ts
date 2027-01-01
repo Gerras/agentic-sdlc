@@ -1,5 +1,6 @@
 import { type AcceptedPlan, artifactDigest } from "./bindings.js";
 import { DecisionKind, decisionVersion } from "./durable-contract.js";
+import { operatorScope } from "./operator-scope.js";
 import { splitScopes } from "./split-scope.js";
 import type { RunState } from "./workflow-state.js";
 
@@ -29,10 +30,8 @@ export function planRequest(
   token: string,
   canApprove: boolean,
 ) {
-  const { admission, workflowTask } = state;
-  if (!admission.awaitPlanApproval || admission.pilot || !workflowTask || !token) {
-    throw new Error("Invalid Plan approval request");
-  }
+  const { admission } = state;
+  const scope = operatorScope(state, DecisionKind.Plan, token, plan.binding);
   const split = plan.revision ? splitScopes(state, plan) : undefined;
   const original = split && originalStop(state, token);
   const runnable = canApprove && (!split || (split.supported && !original));
@@ -47,14 +46,7 @@ export function planRequest(
     choices.push(PlanAction.Revise);
   }
   return {
-    version: decisionVersion,
-    kind: DecisionKind.Plan,
-    token,
-    taskId: workflowTask,
-    runId: admission.runId,
-    base: admission.base,
-    task: admission.task.id,
-    scope: plan.writeScope,
+    ...scope,
     requirementsDigest: admission.requirementsDigest,
     invocationId: plan.binding.invocationId,
     planDigest: plan.digest,

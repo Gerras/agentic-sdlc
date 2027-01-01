@@ -8,6 +8,7 @@ import type { DeliveryPhase } from "./durable-delivery.js";
 import type { DeliveryResult } from "./durable-result.js";
 import { Budget, budgetSummary } from "./inference-budget.js";
 import { recordedResponse } from "./operator-response.js";
+import { operatorScope } from "./operator-scope.js";
 import { RepairCauseKind, requireRepairCause } from "./repair-cause.js";
 import {
   exhaustedReplanReason,
@@ -18,7 +19,6 @@ import { ReviewDecision } from "./review.js";
 import { traversalBudget } from "./traversals.js";
 import {
   DecisionKind,
-  decisionVersion,
   ExhaustionAction,
   OperatorDecision,
   type RunState,
@@ -48,28 +48,14 @@ function evidenceDigest(state: RunState, token: string): string {
 
 /** Binds the gate to the original scope, Plan, both attempts, their producers and the spent Repair. */
 function requestFor(state: RunState, token: string, canReplan: boolean) {
-  const { admission, workflowTask, attempts, executions } = state;
+  const { admission, attempts, executions } = state;
   const review = attempts[1]?.review?.result;
   const writer = executions.at(-1);
-  if (
-    !admission.awaitExhaustionDecision ||
-    admission.pilot ||
-    !workflowTask ||
-    attempts.length !== 2 ||
-    !writer ||
-    review?.decision !== ReviewDecision.ChangesRequested
-  ) {
+  if (attempts.length !== 2 || !writer || review?.decision !== ReviewDecision.ChangesRequested) {
     throw new Error("Missing verified Review exhaustion");
   }
   return {
-    version: decisionVersion,
-    kind: DecisionKind.Exhaustion,
-    token,
-    taskId: workflowTask,
-    runId: admission.runId,
-    base: admission.base,
-    task: admission.task.id,
-    scope: admission.task.writeScope,
+    ...operatorScope(state, DecisionKind.Exhaustion, token, review.binding),
     scenarios: admission.requirements.map(({ id, scenario }) => ({ id, scenario })),
     requirementsDigest: admission.requirementsDigest,
     invocationId: review.binding.invocationId,

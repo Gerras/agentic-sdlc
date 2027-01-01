@@ -127,6 +127,9 @@ test("a Review B response preserves earlier Plan feedback and separate Repair co
   assert.ok(reviewed.stdout, reviewed.stderr);
   const parked = reportOf(reviewed.stdout);
   assert.ok(parked.pending?.kind === "review-exhausted");
+  assert.equal(parked.pending.version, first.pending.version);
+  assert.notEqual(parked.pending.token, first.pending.token);
+  assert.equal(parked.pending.invocationId, parked.attempts[1]?.review?.receipt.invocationId);
   assert.equal(run.provider.arrivals.length, 10);
   assert.deepEqual(parked.decisions, [
     { ...first.pending, action: "approve", feedback: "Keep zero." },
