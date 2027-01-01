@@ -1,6 +1,22 @@
 # Try the local CLI
 
-With Node 24 and Bun 1.4.5, run `bun ci` and `node --run build` in the trusted harness checkout. Its package command points to `dist/v2/command.js`. Use an isolated development shell with that command linked, or run `node /absolute/path/to/agentic-sdlc/dist/v2/command.js start` from an adopting project.
+## Install from a trusted checkout
+
+Use Node 24.22.3, Bun 1.4.5 and Git. From a clean harness checkout, build and install the local archive. This keeps the build and its dependencies outside the repository you want Pi to work on.
+
+```sh
+bun ci
+node --run build
+bun pm pack --destination ..
+bun add --global ../agentic-sdlc-0.0.0-dev.tgz
+agentic-sdlc start --help
+```
+
+The package is private. The install uses Bun’s global bin directory, which must be on your PATH. The archive contains the compiled code and CLI guides. Build from a fresh checkout when upgrading so removed modules cannot remain in `dist`.
+
+## Inspect a project
+
+In an adopting Git repository, run the following commands. Inspection needs neither a model nor Docker.
 
 ```sh
 agentic-sdlc start

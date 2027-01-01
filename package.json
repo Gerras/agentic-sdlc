@@ -1,6 +1,12 @@
 {
   "name": "agentic-sdlc",
+  "version": "0.0.0-dev",
   "private": true,
+  "files": [
+    "dist",
+    "CLI.md",
+    "v2/README.md"
+  ],
   "type": "module",
   "bin": {
     "agentic-sdlc": "dist/v2/command.js"
