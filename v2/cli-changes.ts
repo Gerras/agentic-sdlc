@@ -78,7 +78,7 @@ export async function browse() {
     }
     console.log(`${title}\n${safeLabel(change)}`);
     hint = "Cannot read run history. Check AGENTIC_SDLC_STATE_DIR outside the project.";
-    await showHistory(project, specRoot, change);
+    const stored = await showHistory(project, specRoot, change);
     hint =
       "Check the selected OpenSpec artifacts, harness-tasks mappings and named checks in harness.json.";
     const intake = await startIntake({ project: root, specRoot, change });
@@ -94,10 +94,11 @@ export async function browse() {
       }
       return;
     }
-    for (const item of taskItems(taskRows(intake))) {
+    const tasks = taskRows(intake);
+    for (const item of taskItems(tasks)) {
       console.log(`  ${item.value}  ${item.description}`);
     }
-    console.log("Inspection complete. No run started.");
+    return { project, base, specRoot, change, tasks, ...stored };
   } catch {
     console.error(hint);
     process.exitCode = 1;

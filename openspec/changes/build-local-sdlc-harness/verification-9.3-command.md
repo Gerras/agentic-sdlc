@@ -49,3 +49,19 @@ controlled requests. A replaced private report did not affect either
 status and stayed untouched. The view omitted the marker, token and
 absolute state path. An in-project state setting was refused without
 creating the directory or sending a request.
+
+## Confirming one task
+
+A nested adopter with two committed changes reached the Pi task picker.
+The native Pi catalog resolved the controlled loopback model before
+confirmation, with a second check against its digest before reservation.
+Start reused the ordinary delivery command, controls, progress, isolated
+checks and Pi Durable owner. Six synthetic requests produced an accepted
+patch and report for the selected task. Progress identified the writer,
+quantity check and Review. No absolute project, profile or state paths
+or synthetic key appeared. The adopter remained clean.
+
+All seven command cases passed. Enter on the default Cancel, a moved HEAD,
+a changed model endpoint and a project-local profile left no new state
+or requests. A completed change offered no new task. Dependency sequencing
+and the remaining 9.3 checks are still open.
