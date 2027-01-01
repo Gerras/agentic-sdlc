@@ -1,5 +1,3 @@
-import { cpSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { type Attempt, type CheckEvidence, requireCandidate } from "./attempt.js";
 import { artifactDigest } from "./bindings.js";
@@ -18,6 +16,7 @@ import {
   dockerIdentity,
   reconcileCheck,
 } from "./check-docker.js";
+import { stageCheck } from "./check-input.js";
 import type { BudgetWriter } from "./inference-access.js";
 import { invocation } from "./invoke.js";
 import { type Admission, type RunState, readTransactionalRun, writeRun } from "./workflow-state.js";
@@ -37,20 +36,6 @@ export interface CheckLaunch {
 function launchOwner(launch: CheckLaunch) {
   const { container: _container, imageId: _imageId, ...admission } = launch;
   return artifactDigest(admission);
-}
-
-/** Builds a check-only tree with the exact sealed bytes and no repository metadata. */
-function stageCheck(attempt: Attempt, directory: string, id: string) {
-  const root = join(directory, `check-input-${id}`);
-  mkdirSync(root);
-  cpSync(attempt.root, root, {
-    recursive: true,
-    filter: (path) => path !== join(attempt.root, ".git"),
-  });
-  if (digest(root) !== attempt.candidate.digest) {
-    throw new Error("Check input does not reproduce the sealed candidate");
-  }
-  return root;
 }
 
 /** Proves the launch is for the currently requested candidate, Plan, and named check. */
