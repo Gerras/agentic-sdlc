@@ -1,8 +1,33 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { validateWorkflow } from "../src/controller/workflow/validate.js";
+import { planWorkflow } from "../v2/plan-binding.js";
 import { change } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
+
+test("an imported Plan cannot be replaced by a finding or compete with a second source", () => {
+  const { graph, stages } = planWorkflow;
+  const entry = graph.entries.find(({ id }) => id === "imported");
+  assert.ok(entry);
+  const replace = (changed: typeof entry) => ({
+    ...graph,
+    entries: graph.entries.map((item) => (item === entry ? changed : item)),
+  });
+  assert.throws(
+    () =>
+      validateWorkflow(replace({ ...entry, inputs: { savedPlan: { type: "finding@1" } } }), stages),
+    /entry imported .* input plan requires plan@1/u,
+  );
+  assert.throws(
+    () =>
+      validateWorkflow(
+        replace({ ...entry, bindings: [...entry.bindings, ...entry.bindings] }),
+        stages,
+      ),
+    /entry imported .* input plan has competing sources/u,
+  );
+});
 
 test("a new delivery consumes the original Plan and its spend without running another planner", async (t) => {
   const run = await recoveryProject(t, "approve");
