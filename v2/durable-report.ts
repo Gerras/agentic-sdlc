@@ -5,8 +5,7 @@ import type { Acceptance } from "./acceptance.js";
 import { architectureApproved } from "./architecture.js";
 import { editHandoff } from "./critical.js";
 import { TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
-import type { DeliveryResult } from "./durable-result.js";
-import { completedResult } from "./durable-result.js";
+import { completedResult, type DeliveryResult } from "./durable-result.js";
 import { budgetSummary, ReservationStatus, type readBudget } from "./inference-budget.js";
 import { denialMessage, recordedDenial, recordedUnresolvedSend } from "./inference-denial.js";
 import { splitStatus } from "./plan-choice.js";
@@ -74,10 +73,8 @@ export function reportStatus(state: RunState, blocked?: string, failure?: string
   }
   return state.status;
 }
-/** Publishes derived committed patches and the report by safe same-directory replacement.
- * A retained start may inspect an incomplete Run without scheduling its first phase.
- */
-export function report(
+/** Builds the private report from committed evidence without writing any artifacts. */
+export function describeReport(
   state: RunState,
   budget: Awaited<ReturnType<typeof readBudget>>,
   blocked?: string,
@@ -158,13 +155,18 @@ export function report(
     patchPath: state.attempts.at(-1)?.patchPath,
     reportPath,
   };
-  publishPatches(state);
-  publishFile(
-    admission.directory,
-    reportPath,
-    Buffer.from(JSON.stringify(output, null, 2), "utf8"),
-  );
   return observing ? { ...output, resumeRequired: true } : { ...output, resumeRequired: undefined };
+}
+
+/** Publishes derived patches and the report, keeping the observation hint local to this call. */
+export function report(...args: Parameters<typeof describeReport>) {
+  const result = describeReport(...args);
+  const [state] = args;
+  const { resumeRequired: _hint, ...published } = result;
+  publishPatches(state);
+  const bytes = Buffer.from(JSON.stringify(published, null, 2), "utf8");
+  publishFile(state.admission.directory, result.reportPath, bytes);
+  return result;
 }
 
 /** Reads the native failure and child denial without publishing or recovering any effects. */

@@ -65,3 +65,13 @@ All seven command cases passed. Enter on the default Cancel, a moved HEAD,
 a changed model endpoint and a project-local profile left no new state
 or requests. A completed change offered no new task. Dependency sequencing
 and the remaining 9.3 checks are still open.
+
+## Reading a run from the picker
+
+Report rows reuse the interactive summary and Pi Durable read-only history.
+Summary construction is separate from the existing publication step.
+Selecting either of two waiting reports in a fresh process showed the
+chosen UUID without reading or replacing the private files. No decision
+token, absolute state path or injected report marker appeared. Both runs
+remained at four controlled requests in total. All seven command tests
+passed with the new choices.
