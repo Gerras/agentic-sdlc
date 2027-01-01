@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { operatorScope } from "../v2/operator-scope.js";
 import { inspectLocalRun } from "../v2/start.js";
 import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
@@ -37,6 +38,13 @@ test("the operator inspects and dismisses a Plan, then decides with private feed
     directory,
     (state) => {
       assert.ok(state.pending?.kind === "approve-plan");
+      assert.ok(state.plan);
+      const other = structuredClone(state.plan.accepted);
+      other.binding.invocationId = "other producer";
+      assert.throws(
+        () => operatorScope(state, pending.kind, pending.token, other),
+        /Invalid operator request/u,
+      );
       state.pending = { ...state.pending, planDigest: "unrelated Plan" };
     },
     "waiting",

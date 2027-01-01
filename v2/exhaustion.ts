@@ -55,7 +55,7 @@ function requestFor(state: RunState, token: string, canReplan: boolean) {
     throw new Error("Missing verified Review exhaustion");
   }
   return {
-    ...operatorScope(state, DecisionKind.Exhaustion, token, review.binding),
+    ...operatorScope(state, DecisionKind.Exhaustion, token, review),
     scenarios: admission.requirements.map(({ id, scenario }) => ({ id, scenario })),
     requirementsDigest: admission.requirementsDigest,
     invocationId: review.binding.invocationId,

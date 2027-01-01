@@ -11,3 +11,13 @@ The Plan and Review B prompts accepted changed request digests when the underlyi
 ## Shared request scope
 
 Both placements now bind the same native signal version and admitted edit to the producer's run and requirements. The local CLI exercised Plan approval, separate Repair consent and Review B in one run. The Plan and Review requests shared a version but used distinct tokens. Review B named its own producer. Twenty-six focused tests passed across the version, Plan, Review, replan, split and saved-Plan paths.
+
+## Named gate inputs
+
+On `4254edf`, a direct probe supplied a same-run Review invocation to the Plan scope helper. Its run and requirements matched, so the helper built an approval scope. The CLI also checked the receipt separately.
+
+The existing workflow validator now checks the two paths to one operator stage. Each needs a trusted request and the correct named evidence. The application refuses missing, competing and swapped bindings, including an identically typed source at the other site. The gate verifies the full ordinary result against the selected native Run evidence. The decision version and existing signal and checkpoint formats are unchanged.
+
+The initial focused run passed 23 of 25 cases. Two interactive choices timed out after the prompts appeared. Review B returned a null exit code and the split still waited for Stop. Both passed sequentially with unchanged assertions alongside the strengthened placement check. The timeout cause remains unconfirmed.
+
+An independent probe also substituted a same-type role input for the trusted request. Both placements now require the original run input and reject that substitution.

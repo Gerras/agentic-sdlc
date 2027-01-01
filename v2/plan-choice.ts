@@ -31,7 +31,7 @@ export function planRequest(
   canApprove: boolean,
 ) {
   const { admission } = state;
-  const scope = operatorScope(state, DecisionKind.Plan, token, plan.binding);
+  const scope = operatorScope(state, DecisionKind.Plan, token, plan);
   const split = plan.revision ? splitScopes(state, plan) : undefined;
   const original = split && originalStop(state, token);
   const runnable = canApprove && (!split || (split.supported && !original));
