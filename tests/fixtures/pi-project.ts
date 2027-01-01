@@ -5,6 +5,8 @@ import type { TestContext } from "node:test";
 import { missingScenario, type ProviderMode } from "./pi-script.js";
 import { createProject, writeFixture } from "./project.js";
 export const change = "fix-quantity";
+// A plain status may refresh the index bytes a caller needs to compare.
+export const readOnlyStatus = ["--no-optional-locks", "status", "--porcelain=v1", "-z"] as const;
 const gitTimeoutMs = 30_000;
 const source = 'export function formatQuantity(quantity) { return "wrong"; }\n';
 

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { digest } from "../v2/candidate.js";
 import { candidateTools } from "../v2/tools.js";
-import { fixture } from "./fixtures/pi-project.js";
+import { fixture, readOnlyStatus } from "./fixtures/pi-project.js";
 import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { messageText, object } from "./fixtures/pi-script-input.js";
 
@@ -17,7 +17,12 @@ const gitTimeoutMs = 30_000;
 
 /** Executes a real fixture Git command, preserving raw index and worktree evidence. */
 function git(root: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: gitTimeoutMs });
+  return execFileSync("git", args, {
+    cwd: root,
+    windowsHide: true,
+    encoding: "utf8",
+    timeout: gitTimeoutMs,
+  });
 }
 
 /** Commits the test fixture's policy and checks before admitting its exact base. */
@@ -114,7 +119,7 @@ test("zero and effective check isolation", async () => {
   git(target.project, "add", "staged.txt");
   writeFileSync(join(target.project, "src", "quantity.mjs"), "unstaged");
   writeFileSync(join(target.project, "untracked.txt"), "untracked");
-  const status = git(target.project, "status", "--porcelain=v1", "-z");
+  const status = git(target.project, ...readOnlyStatus);
   const index = readFileSync(join(target.project, ".git", "index"));
   const initial = digest(target.project);
 
@@ -195,7 +200,7 @@ test("zero and effective check isolation", async () => {
   );
   assert.equal(endpointSubmissions, 1);
   assert.equal(digest(target.project), initial);
-  assert.equal(git(target.project, "status", "--porcelain=v1", "-z"), status);
+  assert.equal(git(target.project, ...readOnlyStatus), status);
   assert.deepEqual(readFileSync(join(target.project, ".git", "index")), index);
 });
 

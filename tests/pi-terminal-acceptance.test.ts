@@ -21,6 +21,7 @@ import { openRunStorage } from "../v2/durable-storage.js";
 import { readBudget } from "../v2/inference-budget.js";
 import { readRun, readTransactionalRun, writeRun } from "../v2/workflow-state.js";
 import { challengeReceipts } from "./fixtures/pi-evidence.js";
+import { readOnlyStatus } from "./fixtures/pi-project.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { verifyExport } from "./fixtures/pi-verify-export.js";
 
@@ -57,9 +58,9 @@ function effectTrace(context: TestContext) {
   return { root, trace };
 }
 
-/** Executes a real Git status read without altering the adopting fixture's staged bytes. */
+/** Stages fixture inputs and reads their Git status without opening a visible console. */
 function git(root: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  return execFileSync("git", args, { cwd: root, windowsHide: true, encoding: "utf8" });
 }
 
 /** Replaces a derived output by a real hard link to an independent non-output sentinel. */
@@ -104,7 +105,7 @@ for (const mode of ["correct-first", "durable-repair"] as const) {
     git(project, "add", "staged.txt");
     writeFileSync(join(project, "src", "quantity.mjs"), "unstaged user source");
     writeFileSync(join(project, "untracked.txt"), "untracked");
-    const status = git(project, "status", "--porcelain=v1", "-z");
+    const status = git(project, ...readOnlyStatus);
     const index = readFileSync(join(project, ".git", "index"));
     const userBytes = digest(project);
 
@@ -224,7 +225,7 @@ for (const mode of ["correct-first", "durable-repair"] as const) {
       join(dirname(project), "independent-export"),
     );
     assert.equal(digest(project), userBytes);
-    assert.equal(git(project, "status", "--porcelain=v1", "-z"), status);
+    assert.equal(git(project, ...readOnlyStatus), status);
     assert.deepEqual(readFileSync(join(project, ".git", "index")), index);
     if (mode === "durable-repair") {
       await corruptTerminal(directory);
