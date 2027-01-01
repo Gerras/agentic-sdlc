@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inspectLocalRun } from "../v2/start.js";
+import { alterEvidence } from "./fixtures/pi-evidence.js";
 import { change } from "./fixtures/pi-project.js";
 import { event, recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { commitFixture } from "./fixtures/pi-risk.js";
@@ -29,6 +31,25 @@ test("the operator inspects and dismisses a Plan, then decides with private feed
   const { pending } = reportOf(readFileSync(path, "utf8"));
   assert.ok(pending?.kind === "approve-plan");
   const review = ["--resume", runId, "--review-plan"];
+  const directory = join(run.target.state, runId);
+  const published = readFileSync(path);
+  await alterEvidence(
+    directory,
+    (state) => {
+      assert.ok(state.pending?.kind === "approve-plan");
+      state.pending = { ...state.pending, planDigest: "unrelated Plan" };
+    },
+    "waiting",
+  );
+  await assert.rejects(inspectLocalRun(run.target.state, runId), /stale Plan decision/u);
+  assert.deepEqual(readFileSync(path), published);
+  await alterEvidence(
+    directory,
+    (state) => {
+      state.pending = pending;
+    },
+    "waiting",
+  );
   const prompt = run.launch(review);
   await event(prompt.picker);
   prompt.input("\x1b");
