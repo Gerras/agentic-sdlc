@@ -1,3 +1,4 @@
+import { chatGPTHint } from "./chatgpt.js";
 import { pickRow } from "./cli-picker.js";
 import { controlledDelivery } from "./cli-project.js";
 import { displayedRoute } from "./cli-provider.js";
@@ -11,6 +12,7 @@ import { implementDraft } from "./start.js";
 const allowed = new Set([
   checkRequired,
   baselineFailed,
+  chatGPTHint,
   hostedHint,
   "Saved draft changed",
   "Draft conflicts with existing project policy, change or source",

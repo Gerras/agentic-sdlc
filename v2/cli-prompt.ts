@@ -1,4 +1,12 @@
-import { isKeyRelease, isKeyRepeat, matchesKey, type TuiMainScreen } from "@earendil-works/pi-tui";
+import {
+  Input,
+  isKeyRelease,
+  isKeyRepeat,
+  matchesKey,
+  ProcessTerminal,
+  Text,
+  TuiMainScreen,
+} from "@earendil-works/pi-tui";
 
 /** Owns the native terminal only for an explicit prompt, restoring it on every exit. */
 export async function runPrompt<T>(
@@ -29,5 +37,26 @@ export async function runPrompt<T>(
     process.off("SIGINT", cancel);
     process.off("SIGTERM", cancel);
     ui.stop();
+  }
+}
+
+/** Routes credentials through Pi's native editor without adding the secret input to the rendered tree. */
+export async function hiddenInput(label: string, signal?: AbortSignal) {
+  const ui = new TuiMainScreen(new ProcessTerminal());
+  const input = new Input();
+  const pending = Promise.withResolvers<string | undefined>();
+  input.onSubmit = (value) => pending.resolve(value.trim());
+  input.onEscape = () => pending.resolve(undefined);
+  ui.addChild(new Text(label, 0, 0));
+  ui.setFocus(input);
+  const stop = () => pending.resolve(undefined);
+  if (signal?.aborted) {
+    return;
+  }
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    return await runPrompt(ui, pending, true);
+  } finally {
+    signal?.removeEventListener("abort", stop);
   }
 }

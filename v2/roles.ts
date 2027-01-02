@@ -5,6 +5,7 @@ import {
   SettingsManager,
   VERSION,
 } from "@earendil-works/pi-coding-agent";
+import { chatGPTHint, planModel } from "./chatgpt.js";
 import { hostedApi } from "./hosted-provider.js";
 import type { initializePi } from "./pi-model.js";
 import { pilotFile } from "./pilot-admission.js";
@@ -166,6 +167,9 @@ export async function dispatch(
     }
     if (last.stopReason !== "stop") {
       if (session.model?.api === hostedApi) {
+        if (planModel(session.model.provider, session.model.id)) {
+          throw new Error(chatGPTHint);
+        }
         throw new Error("Hosted Pi request failed. Check the selected model and API key.");
       }
       throw new Error(

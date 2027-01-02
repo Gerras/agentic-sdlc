@@ -1,8 +1,9 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { chatGPTHint } from "./chatgpt.js";
 import { chooseHosted } from "./cli-login.js";
 import { pickRow } from "./cli-picker.js";
-import { hostedApi, hostedHint } from "./hosted-provider.js";
+import { chatGPTSelection, hostedApi, hostedHint } from "./hosted-provider.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { routeDigest } from "./pi-model.js";
 import { safeLabel } from "./progress-activity.js";
@@ -69,7 +70,10 @@ export async function authorizeModel(
       }
       const route = await displayedRoute(project, selected.profile, selected.model, hosted);
       const provider = hosted ? "hosted" : "local";
-      const billing = hosted ? "API key, paid usage" : "loopback";
+      const mode = chatGPTSelection(selected.model)
+        ? "ChatGPT plan | no API key fallback"
+        : "API key, paid usage";
+      const billing = hosted ? mode : "loopback";
       const prompt = `Confirm ${provider} ${title}\n${safeLabel(route.model)} | ${billing} | up to ${limit} submissions | isolated checkout`;
       const choices = hosted ? [Choice.Cancel, action, Choice.Change] : [Choice.Cancel, action];
       const rows = choices.map((value) => ({ value, label: value }));
@@ -86,7 +90,10 @@ export async function authorizeModel(
       }
       return route;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === chatGPTHint) {
+      throw error;
+    }
     throw new Error(hosted ? hostedHint : profileHint);
   }
 }
