@@ -1,11 +1,11 @@
 import { dirname } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
-import { planInputs } from "./bindings.js";
+import { artifactDigest, planInputs } from "./bindings.js";
 import { requirePlanningScope } from "./delivery.js";
 import { TaskOwner } from "./durable-contract.js";
 import { DeliveryTask } from "./durable-delivery.js";
-import { Budget } from "./inference-budget.js";
+import { Budget, type Reservation } from "./inference-budget.js";
 import type { readSavedPlan } from "./plan-source.js";
 import { attachStart, findStart, type StartReservation } from "./start-catalog.js";
 import { type Admission, Run, RunStatus, writeRun } from "./workflow-state.js";
@@ -16,6 +16,7 @@ export interface ReservedStart {
   directory: string;
   prepare: () => Promise<{
     admission: Admission;
+    inherited?: Reservation[] | undefined;
     saved?: Awaited<ReturnType<typeof readSavedPlan>> | undefined;
   }>;
 }
@@ -27,6 +28,7 @@ export function requireReservation(admission: Admission, reservation: StartReser
     throw new Error("Invalid admitted traversal limits");
   }
   if (
+    (admission.draftSource && artifactDigest(admission.draftSource)) !== reservation.draftDigest ||
     admission.planningOnly !== reservation.planningOnly ||
     admission.planSource?.runId !== reservation.fromPlan ||
     (admission.awaitPlanApproval ? admission.traversalLimits?.run : undefined) !==
@@ -74,7 +76,7 @@ export async function admitRun(
   if (current.storeIdentity !== null || current.fingerprint !== start.reservation.fingerprint) {
     throw new Error("Reserved run store identity changed");
   }
-  const { admission, saved } = await start.prepare();
+  const { admission, saved, inherited } = await start.prepare();
   requireReservation(admission, start.reservation);
   if (admission.planningOnly || saved) {
     requirePlanningScope(admission);
@@ -89,9 +91,7 @@ export async function admitRun(
     }
     const budget = await tx.doc(Budget, root.id);
     budget.maximumSubmissions = admission.maximumSubmissions;
-    if (saved) {
-      budget.reservations = saved.reservations;
-    }
+    budget.reservations = saved?.reservations ?? inherited ?? [];
     const workflowTask = await tx.createTask(DeliveryTask, null, {
       ownership: { kind: TaskOwner.Conversation },
     });

@@ -58,13 +58,16 @@ export async function planTask(
     requirements: inputs.requirements,
     artifacts: inputs.artifacts,
     checks: inputs.checks,
+    ...(inputs.draftSource && { approvedSteps: inputs.draftSource.steps }),
     ...(architecture ? { architecture } : {}),
     ...(replan ? { replan: replan.evidence } : {}),
   };
   const guidance = inputs.pilot
     ? " Read v2/cli.ts once. Copy the binding object and all mapped arrays verbatim. Return raw JSON only, without Markdown fences."
     : "";
-  let revision = "";
+  let revision = inputs.draftSource
+    ? " Copy approvedSteps verbatim into steps. Use only the exact task arrays and binding. Return raw JSON."
+    : "";
   if (replan?.authority) {
     revision =
       " To propose a split, include revision with parentInvocationId, parentPlanDigest, prerequisite {scenarios, checks} and child {id, sourceTaskId, dependsOn, scenarios, checks, writeScope, steps}. Copy the prior Plan identity and source task exactly. Partition all scenarios and checks, keep the same scope and make the new child depend only on the source. Top-level steps describe the prerequisite. A split requires separate developer approval before implementation.";
@@ -135,6 +138,8 @@ function validateReceipt(
     authority,
   );
   if (
+    (admission.draftSource &&
+      artifactDigest(reparsed.steps) !== artifactDigest(admission.draftSource.steps)) ||
     plan.receipt.role !== Role.Planner ||
     plan.receipt.invocationId !== plan.accepted.binding.invocationId ||
     plan.receipt.initialMessages !== 0 ||

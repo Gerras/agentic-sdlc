@@ -5,6 +5,7 @@ import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import { artifactDigest, type Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import type { DiscoveryInputs } from "./discovery.js";
+import type { DraftSource } from "./draft-intake.js";
 import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
 import {
@@ -25,6 +26,7 @@ import { type Admission, grantRepairWrite, type WriterExecution } from "./workfl
 /** The approved immutable context shared by every role and independent check in one run. */
 export interface DeliveryInputs {
   planSource?: PlanSource;
+  draftSource?: DraftSource;
   runId: string;
   directory: string;
   project: string;
@@ -166,6 +168,7 @@ export async function invokeRole(
         }
       : undefined,
     "discoveryFiles" in inputs ? inputs.discoveryFiles : undefined,
+    "draftSource" in inputs ? inputs.draftSource?.readScope : undefined,
   ).catch((error: unknown) => {
     throw new Error("Pi initialization failed", inputs.pilot ? undefined : { cause: error });
   });
@@ -212,6 +215,8 @@ export async function invokeRole(
         root,
         writeScope: scope,
         ...(inputs.pilot ? { readScope: [pilotFile] } : {}),
+        ...("draftSource" in inputs &&
+          inputs.draftSource && { readScope: inputs.draftSource.readScope }),
         protectedPaths: inputs.protectedPaths,
         permission: true,
         environment: process.platform === "win32" ? ["SystemRoot"] : [],

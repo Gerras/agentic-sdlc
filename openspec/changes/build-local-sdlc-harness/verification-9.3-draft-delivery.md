@@ -21,3 +21,11 @@ Three controlled tests passed including the previous clarification case. An inde
 ## Shared task selection
 
 The ordinary eligible-task lookup, protected paths, policy and governing files now come from one function alongside the existing intake projection. Selection and picker regressions passed 11/11. The first local file glob selected zero cases and was replaced with both explicit test files.
+
+## One delivery per approval
+
+Only the original native planning result can supply the source, producer and settled reservations. A stable request key reserves a separate delivery UUID and binds the reviewed source to the catalog. The existing start transaction carries over the full reservation prefix. The registered copy of the task mapping and the controller-owned test exist only in a disposable intake project. A checkout with its own harness profile or an existing change of the same name must use configured intake.
+
+Pi Plan must return the reviewed steps and exact scope. The existing role tools restrict reads to the cited and affected files, and the writer can edit one module. Both the final check and independent Review use the normal candidate evidence path. Any Repair requires a separate decision.
+
+A disposable integration probe using the controlled provider and existing Docker runner joined the three focused draft cases. The four cases passed. The new receipt linked six planning calls to a separate accepted delivery at twelve total. Repeating the decision kept that UUID and total. The following command tests retain the provider fixture.

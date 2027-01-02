@@ -9,7 +9,7 @@ import type { RequestDraft } from "./request-draft.js";
 
 /** Generates a proposed change in an isolated draft project. Nothing registers or runs a test. */
 export async function draftArtifacts(project: string, draft: RequestDraft) {
-  const { change, summary, steps, expected, risk, assumptions, evidence, regression, when } = draft;
+  const { change, summary, steps, expected, risk, assumptions, evidence, when } = draft;
   const root = join(project, "openspec");
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "config.yaml"), "schema: spec-driven\n", { flag: "wx" });
@@ -44,30 +44,11 @@ export async function draftArtifacts(project: string, draft: RequestDraft) {
     "#### Scenario: Regression",
     `- **WHEN** ${when}\n- **THEN** ${expected}`,
   ];
-  const mapping = {
-    "1.1": {
-      dependsOn: [],
-      scenarios: [`${change}#Expected%20behavior/Regression`],
-      writeScope: draft.files,
-      checks: [],
-    },
-  };
-  const fence = "```";
-  const tasks = [
-    "## Tasks",
-    `- [ ] 1.1 ${summary}`,
-    "## Proposed regression check",
-    regression,
-    ...(draft.probe
-      ? [[`${fence}json`, JSON.stringify(draft.probe, null, 2), fence].join("\n")]
-      : []),
-    [fence + taskMappingFence, JSON.stringify(mapping, null, 2), fence].join("\n"),
-  ];
   for (const [path, lines] of new Map([
     [join(dir, "proposal.md"), proposal],
     [join(dir, "design.md"), design],
     [join(spec, "spec.md"), requirement],
-    [join(dir, "tasks.md"), tasks],
+    [join(dir, "tasks.md"), draftTasks(draft, [])],
   ])) {
     writeFileSync(path, `${lines.join("\n\n")}\n`, { flag: "wx" });
   }
@@ -82,4 +63,28 @@ export async function draftArtifacts(project: string, draft: RequestDraft) {
     throw new Error("Expected a proposed change awaiting independent check registration");
   }
   return digest(dir);
+}
+
+/** Renders the same single task before and after registering its independently verified check. */
+export function draftTasks(draft: RequestDraft, checks: string[]) {
+  const { change, summary, regression } = draft;
+  const mapping = {
+    "1.1": {
+      dependsOn: [],
+      scenarios: [`${change}#Expected%20behavior/Regression`],
+      writeScope: draft.files,
+      checks,
+    },
+  };
+  const fence = "```";
+  return [
+    "## Tasks",
+    `- [ ] 1.1 ${summary}`,
+    "## Proposed regression check",
+    regression,
+    ...(draft.probe
+      ? [[`${fence}json`, JSON.stringify(draft.probe, null, 2), fence].join("\n")]
+      : []),
+    [fence + taskMappingFence, JSON.stringify(mapping, null, 2), fence].join("\n"),
+  ];
 }

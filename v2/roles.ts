@@ -30,7 +30,7 @@ export type Role = (typeof Role)[keyof typeof Role];
 
 export { initializePi, resolvePiModel } from "./pi-model.js";
 
-/** Opens a fresh native Pi role with precisely its permitted candidate tools. */
+/** Restricts native reads to approved files and offers find only during read-only discovery. */
 export async function openRole(
   pi: Awaited<ReturnType<typeof initializePi>>,
   root: string,
@@ -42,13 +42,14 @@ export async function openRole(
   observation?: RoleObservation,
   observeWrite?: (path: string) => Promise<void>,
   discoveryFiles?: readonly string[],
+  readScope?: readonly string[],
 ) {
   const { tools, preflight } = candidateTools(
     root,
     scope,
     protectedPaths,
     grantWrite,
-    pilot ? [pilotFile] : discoveryFiles,
+    pilot ? [pilotFile] : (discoveryFiles ?? readScope),
     observeWrite,
     !pilot && Boolean(discoveryFiles),
   );

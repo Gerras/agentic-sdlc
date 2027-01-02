@@ -122,6 +122,7 @@ export function describeReport(
     status,
     acceptance,
     budget,
+    ...(admission.draftSource && { draftSource: admission.draftSource }),
     ...(admission.planSource && {
       planSource: admission.planSource,
       inheritedBudget: budgetSummary({

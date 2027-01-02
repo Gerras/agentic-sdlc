@@ -102,14 +102,18 @@ export function requireBudget(admission: Admission, budget: BudgetState) {
   if (budget.maximumSubmissions !== admission.maximumSubmissions) {
     throw new Error("Invalid admitted inference budget");
   }
-  const source = admission.planSource;
+  const source = admission.planSource ?? admission.draftSource;
   if (
     source &&
     (source.inheritedCount < 1 ||
       artifactDigest(budget.reservations.slice(0, source.inheritedCount)) !==
         source.reservationsDigest)
   ) {
-    throw new Error("Saved Plan reservations changed");
+    throw new Error(
+      admission.draftSource
+        ? "Approved draft reservations changed"
+        : "Saved Plan reservations changed",
+    );
   }
 }
 
