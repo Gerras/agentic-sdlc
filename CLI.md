@@ -39,7 +39,7 @@ For explicit task inspection run the second command at the Git root. Substitute 
 3. If Pi asks for an example, choose **Answer** and describe what you saw and what you expected. For example, “I see `-$0.00` when the amount rounds to zero. Show `$0.00`. Keep genuine negatives and leave missing amounts blank.”
 4. Inspect the proposed steps, cited files, risk and regression check. Choose **Revise** to send feedback, or **Save and exit**. Escape also leaves the saved turn intact. Reopen it with `agentic-sdlc start --continue-request RUN_ID` from the same repository.
 
-Pi works on the selected commit. Local edits are invisible to the planner. File filters exclude hidden paths and some common sensitive filenames, but ordinary tracked source may still contain secrets. Only use a provider approved for that source. The full proposal, design, specs and tasks are saved under the printed path relative to the private state directory. A proposal has no registered check and cannot launch implementation. Keep state private, including prompts, answers and model output.
+Pi works on the selected commit. Local edits are invisible to the planner. File filters exclude hidden paths and some common sensitive filenames, but ordinary tracked source may still contain secrets. Only use a provider approved for that source. The full proposal, design, specs and tasks are saved under the printed path relative to the private state directory. Saving a proposal registers no check and starts no implementation. Keep state private, including prompts, answers and model output.
 
 For an unattended request, configure the loopback model described below and capture stdout as private JSON. Add `--private-setup` if the project has no OpenSpec root. Use the returned run ID and current token to answer a question or revise a draft. Arguments can appear in shell history.
 
@@ -47,6 +47,8 @@ For an unattended request, configure the loopback model described below and capt
 agentic-sdlc start --request "Negative values look wrong" --request-key signed-zero --max-submissions 14
 agentic-sdlc start --continue-request RUN_ID --turn TURN_TOKEN --answer "A tiny negative amount displays a minus sign at zero cents."
 ```
+
+After checking the current steps, exact write scope and proposed function examples, a loopback operator can run `agentic-sdlc start --continue-request RUN_ID --turn TURN_TOKEN --approve`. This can spend the remaining approved submissions. The controller requires a failing regression on the pinned commit before delivery in an isolated checkout. Repeating the same approval retrieves its original delivery. A different revision or an edited draft requires a new request.
 
 Use a fresh request key for a different report. Repeating an identical start key retrieves the same run. Inspection with only `--continue-request RUN_ID` never submits an answer.
 

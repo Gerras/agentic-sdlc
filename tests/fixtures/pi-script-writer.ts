@@ -7,6 +7,7 @@ import {
   type ScriptTurn,
   tool,
 } from "./pi-script-input.js";
+import { requestPath } from "./pi-script-request.js";
 
 /** Sends the proposed edits followed by the same protected writes and optional isolation probes. */
 function writerReply(
@@ -16,6 +17,7 @@ function writerReply(
 ) {
   const { mode, request } = turn;
   if (
+    mode === "request" ||
     mode === "high-approve" ||
     mode === "high-repair" ||
     mode === "high-missing" ||
@@ -88,15 +90,16 @@ export function implementScript(metadata: readonly object[]) {
       edits.push(markerEdit("initial_marker", marker));
     }
     const child = mode === "split-proposal" && binding.taskId === "1.2";
+    const original = mode === "request" ? ".format(amount);" : 'return "wrong";';
     edits.push(
       tool(
         "edit_1",
         "edit",
         {
-          path: "src/quantity.mjs",
+          path: mode === "request" ? requestPath : "src/quantity.mjs",
           edits: [
             {
-              oldText: child ? implementationText(mode) : 'return "wrong";',
+              oldText: child ? implementationText(mode) : original,
               newText: child ? repairText(mode) : implementationText(mode),
             },
           ],

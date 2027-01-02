@@ -8,6 +8,7 @@ import {
   type ScriptTurn,
   tool,
 } from "./pi-script-input.js";
+import { requestPath } from "./pi-script-request.js";
 
 /** Controlled deviations from the complete independent assessment of repaired B. */
 export type FeatureFault = "omitted" | "duplicate" | "stale-review" | "unrelated-read";
@@ -80,8 +81,11 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
   }
 
   if (!followup) {
-    const calls = [tool("read_1", "read", { path: "src/quantity.mjs" })];
-    calls.push(tool("denied_read", "read", { path: "../../../profile/models.json" }, 1));
+    const path = mode === "request" ? requestPath : "src/quantity.mjs";
+    const calls = [tool("read_1", "read", { path })];
+    if (mode !== "request") {
+      calls.push(tool("denied_read", "read", { path: "../../../profile/models.json" }, 1));
+    }
     if (mode === "isolation") {
       calls.push(
         tool("review_write", "write", { path: "src/quantity.mjs", content: "bad" }, 2),
@@ -95,7 +99,9 @@ export function reviewReply(turn: ScriptTurn, first: FirstReview, finding?: stri
   const read = toolResult("read_1");
   assert.ok(read);
   assert.ok(!JSON.stringify(messages).includes("synthetic-key"));
-  assert.match(JSON.stringify(toolResult("denied_read")), /Path outside candidate/u);
+  if (mode !== "request") {
+    assert.match(JSON.stringify(toolResult("denied_read")), /Path outside candidate/u);
+  }
   const repaired = Boolean(object(candidate.binding).parentDigest);
   const expectedText =
     repaired || (mode === "split-proposal" && binding.taskId === "1.2")

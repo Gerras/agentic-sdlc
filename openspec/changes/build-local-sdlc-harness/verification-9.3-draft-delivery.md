@@ -29,3 +29,9 @@ Only the original native planning result can supply the source, producer and set
 Pi Plan must return the reviewed steps and exact scope. The existing role tools restrict reads to the cited and affected files, and the writer can edit one module. Both the final check and independent Review use the normal candidate evidence path. Any Repair requires a separate decision.
 
 A disposable integration probe using the controlled provider and existing Docker runner joined the three focused draft cases. The four cases passed. The new receipt linked six planning calls to a separate accepted delivery at twelve total. Repeating the decision kept that UUID and total. The following command tests retain the provider fixture.
+
+## Unattended approval
+
+A loopback operator can approve the current turn with an explicit decision, separately from giving feedback. The command uses the same private report and patch export as mapped delivery. Approving a stale question or mixing a revision with approval cannot spend another submission.
+
+Both unattended command tests passed on Node 24.22.3. The signed-zero provider exercised the real planner, a refused read outside its approved evidence, an isolated edit, four passing Docker cases and fresh Review. The delivered patch changed only the intended source. Six planning requests plus six delivery requests left two of fourteen. Repeating the approved action returned the same result at twelve. The adopter stayed clean.

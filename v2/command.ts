@@ -3,7 +3,7 @@
 const usage = [
   "agentic-sdlc start [options]",
   "agentic-sdlc start --request <description> [--request-key <key>] [--max-submissions <limit>] [--private-setup]",
-  "agentic-sdlc start --continue-request <run UUID> [--turn <token> --answer <text>]",
+  "agentic-sdlc start --continue-request <run UUID> [--turn <token> (--answer <text> | --approve)]",
   "Run agentic-sdlc start in your project to inspect a change, choose a task or reopen a report.",
   "The picker uses ~/.agentic-sdlc/runs unless you set AGENTIC_SDLC_STATE_DIR.",
   "For explicit resumes, replace EXTERNAL_RUN_STATE with the directory used for the run.",

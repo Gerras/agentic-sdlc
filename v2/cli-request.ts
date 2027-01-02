@@ -1,16 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
+import { implementationHint } from "./cli-draft.js";
 import { stateDirectory } from "./cli-history.js";
 import { displayedRoute, profileHint } from "./cli-provider.js";
+import { deliveryCommand } from "./cli-report.js";
 import { currentProject } from "./cli-root.js";
 import { planningSubmissionLimit, revisitRequest, startRequest } from "./request-start.js";
+import { implementDraft } from "./start.js";
 
 const optionKind = "option";
 const blockedRequest = "blocked";
+const approvedRequest = "approved";
+const pendingApproval = "approving";
 const usage =
-  "Use start --request <description> or start --continue-request <UUID> [--turn <token> --answer <text>].";
+  "Use start --request <description> or start --continue-request <UUID> [--turn <token> (--answer <text> | --approve)].";
 
-/** Separate option sets keep old delivery flags and handoff authority out of discovery. */
+/** A new request cannot include a decision. On return, approval and feedback are exclusive. */
 function requestOptions(args: string[]) {
   const { values, tokens } = parseArgs({
     args,
@@ -23,6 +28,7 @@ function requestOptions(args: string[]) {
       "private-setup": { type: "boolean" },
       turn: { type: "string" },
       answer: { type: "string" },
+      approve: { type: "boolean" },
     },
   });
   const returning = values["continue-request"] !== undefined;
@@ -31,13 +37,16 @@ function requestOptions(args: string[]) {
     if (
       token.kind !== optionKind ||
       previous.has(token.name) ||
-      returning !== ["continue-request", "answer", "turn"].includes(token.name)
+      returning !== ["continue-request", "answer", "turn", "approve"].includes(token.name)
     ) {
       throw new Error(usage);
     }
     previous.add(token.name);
   }
-  if ((values.turn === undefined) !== (values.answer === undefined)) {
+  if (
+    (values.turn === undefined) !== (values.answer === undefined && !values.approve) ||
+    (values.approve && values.answer !== undefined)
+  ) {
     throw new Error(usage);
   }
   const limit = Number(values["max-submissions"] ?? planningSubmissionLimit);
@@ -50,7 +59,12 @@ function requestOptions(args: string[]) {
 /** Returns only the current question or draft, without profiles, prior answers or raw file reads. */
 function output(result: Awaited<ReturnType<typeof startRequest>>) {
   const { runId, base, turn, ready, budget } = result;
-  if (!ready) {
+  const approved = Boolean(turn?.approval);
+  let status = approved ? pendingApproval : blockedRequest;
+  if (result.approved) {
+    status = approvedRequest;
+  }
+  if (!ready && !approved) {
     process.exitCode = 1;
   }
   console.log(
@@ -59,10 +73,12 @@ function output(result: Awaited<ReturnType<typeof startRequest>>) {
         runId,
         base,
         budget,
-        status: ready ? turn?.response.kind : blockedRequest,
+        status: ready ? turn?.response.kind : status,
         response: turn?.response,
         ...(turn && "path" in turn && { draft: turn.path }),
-        ...(ready && budget.remaining > 0 && !process.stdout.isTTY && { token: turn?.token }),
+        ...((ready || approved) &&
+          budget.remaining > 0 &&
+          !process.stdout.isTTY && { token: turn?.token }),
       },
       null,
       2,
@@ -70,7 +86,7 @@ function output(result: Awaited<ReturnType<typeof startRequest>>) {
   );
 }
 
-/** Unattended discovery can use only a configured loopback model. Inspection requires no model. */
+/** Unattended planning and approval require the same loopback model. Inspection needs no access. */
 export async function requestCommand(args: string[]) {
   let hint = usage;
   try {
@@ -83,7 +99,7 @@ export async function requestCommand(args: string[]) {
       process.stdin.isTTY &&
       process.stdout.isTTY &&
       process.stderr.isTTY &&
-      options.answer === undefined
+      options.turn === undefined
     ) {
       const { describe } = await import("./cli-new-request.js");
       return await describe(
@@ -97,7 +113,7 @@ export async function requestCommand(args: string[]) {
       );
     }
     const stateDir = stateDirectory(project);
-    if (id !== undefined && options.answer === undefined) {
+    if (id !== undefined && options.turn === undefined) {
       return output(await revisitRequest(project, stateDir, id));
     }
     if (!id && !specRoot && !options["private-setup"]) {
@@ -113,6 +129,24 @@ export async function requestCommand(args: string[]) {
     const route = await displayedRoute(project, profile, model);
     hint =
       "Cannot plan this request. Check the text, selected commit, model, budget and request key.";
+    if (id && options.turn && options.approve) {
+      try {
+        const reply = {
+          token: options.turn,
+          model,
+          modelDigest: route.expectedModelDigest,
+          profile: route.profile,
+          approve: true as const,
+        };
+        return await deliveryCommand(
+          (context) => implementDraft({ project, stateDir, id, reply }, context),
+          false,
+        );
+      } catch (error) {
+        hint = implementationHint(error);
+        throw error;
+      }
+    }
     if (id !== undefined && options.turn !== undefined && options.answer !== undefined) {
       hint = "Check the current request, revision, turn and remaining submissions.";
       const saved = await revisitRequest(project, stateDir, id);
