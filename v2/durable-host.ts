@@ -18,6 +18,7 @@ import { openRunStorage, sqliteBusy } from "./durable-storage.js";
 import { durableActivity } from "./durable-wake.js";
 import { readBudget, requireBudget } from "./inference-budget.js";
 import { type OperatorInput, replayScopedDecision } from "./operator-response.js";
+import { requireHostedAccess } from "./pi-model.js";
 import { requirePilotSupervisor } from "./pilot-admission.js";
 import { wakePilotAuthentication } from "./pilot-auth.js";
 import { deliverDecision, requireReviewableRequest } from "./repair-decision.js";
@@ -35,7 +36,6 @@ import { requireTraversalLimits } from "./traversals.js";
 import { RunStatus, readRun } from "./workflow-state.js";
 
 export const databaseFile = "workflow.sqlite";
-
 /** Signals an already owned reserved run without treating a concurrent start as a new admission. */
 export class RunBusyError extends Error {}
 
@@ -155,6 +155,9 @@ export async function ownRun(
       }
       requestClose();
       throw new Error("Run close requested");
+    }
+    if (!observing && !start) {
+      requireHostedAccess(state.admission);
     }
     const paused = originalTask.abortRequested
       ? undefined

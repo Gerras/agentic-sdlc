@@ -1,4 +1,5 @@
 import type { Context } from "@earendil-works/chord/context";
+import { hostedHint } from "./hosted-provider.js";
 import { pilotReport } from "./pilot-report.js";
 import { withProgress } from "./progress.js";
 import { safeLabel } from "./progress-activity.js";
@@ -32,6 +33,7 @@ function deliveryOutput(value: Awaited<ReturnType<typeof start>>, subscription: 
 }
 
 const safeDiagnostics = new Set([
+  hostedHint,
   "Expected a Pi run UUID",
   "The selected pause changed",
   "Check the external Pi profile and local loopback model.",

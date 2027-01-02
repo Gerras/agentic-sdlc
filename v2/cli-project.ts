@@ -8,6 +8,7 @@ import { cliControls } from "./cli-controls.js";
 import { inspectHistory, reportItems } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
 import { deliveryCommand, terminalDiagnostic } from "./cli-report.js";
+import { hostedApi } from "./hosted-provider.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { safeLabel } from "./progress-activity.js";
 import { resolvePiModel } from "./roles.js";
@@ -37,6 +38,9 @@ function localProfile(project: string, directory: string) {
 async function localRoute(project: string, directory: string, model: string) {
   const profile = localProfile(project, directory);
   const selected = await resolvePiModel(profile, model);
+  if (selected.api === hostedApi) {
+    throw new Error(profileHint);
+  }
   return {
     profile,
     model,
