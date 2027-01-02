@@ -1,10 +1,14 @@
 import { isKeyRelease, isKeyRepeat, matchesKey, type TuiMainScreen } from "@earendil-works/pi-tui";
 
 /** Owns the native terminal only for an explicit prompt, restoring it on every exit. */
-export async function runPrompt<T>(ui: TuiMainScreen, choice: PromiseWithResolvers<T | undefined>) {
+export async function runPrompt<T>(
+  ui: TuiMainScreen,
+  choice: PromiseWithResolvers<T | undefined>,
+  allowPaste = false,
+) {
   const cancel = () => choice.resolve(undefined);
   ui.addInputListener((key) => {
-    if (key.startsWith("\x1b[200~") || isKeyRelease(key) || isKeyRepeat(key)) {
+    if ((!allowPaste && key.startsWith("\x1b[200~")) || isKeyRelease(key) || isKeyRepeat(key)) {
       return { consume: true };
     }
     if (matchesKey(key, "ctrl+d") || matchesKey(key, "ctrl+c")) {
