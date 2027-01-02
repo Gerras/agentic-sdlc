@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { messageText, object, tool } from "./pi-script-input.js";
 
+export const amountQuestion = [
+  "What actual and expected amount do you see?",
+  "Please include the screen and the number before rounding.",
+  "For example, do you see a minus sign for an amount that rounds to zero,",
+  "or do you see the wrong sign for a nonzero amount?",
+].join(" ");
 export const requestPath = "app/src/amount.ts";
 export const requestSteps = ["Normalize the displayed zero before adding its sign."];
 
@@ -47,7 +53,7 @@ export function requestReply(tools: unknown[], messages: Record<string, unknown>
       delta: {
         content: JSON.stringify({
           kind: "question",
-          question: "What actual and expected amount do you see?",
+          question: amountQuestion,
         }),
       },
       finish: "stop",
@@ -68,7 +74,11 @@ export function requestReply(tools: unknown[], messages: Record<string, unknown>
     evidence: [path],
     steps: requestSteps,
     when: "A negative amount rounds to zero cents",
-    regression: "Expect $0.00 for -0.001, keep -$1.01 for -1.01 and leave missing values blank.",
+    regression: [
+      "Check both the formatted value and the original amount before and after rounding.",
+      "Preserve the sign of real debts and credits.",
+      "Expect $0.00 for -0.001, keep -$1.01 for -1.01 and leave missing values blank.",
+    ].join(" "),
   };
   return { delta: { content: JSON.stringify(draft) }, finish: "stop" };
 }
