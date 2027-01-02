@@ -26,12 +26,14 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
   const request = object(JSON.parse(prompt.slice(prompt.indexOf("\n") + 1)));
   const result = messages.find((entry) => entry.type === "function_call_output");
   const { binding } = request;
-  const path = "src/quantity.mjs";
+  const draftPath = "app/src/amount.ts";
+  const draftDelivery = prompt.includes(draftPath);
+  const path = draftDelivery ? draftPath : "src/quantity.mjs";
   let reply: string;
   if (prompt.startsWith("{")) {
     assert.ok(Array.isArray(payload.tools));
     assert.deepEqual(payload.tools.map((item) => object(item).name).sort(), ["find", "read"]);
-    const file = "app/src/amount.ts";
+    const file = draftPath;
     if (!result) {
       reply = sse([tool("discover", "read", { path: file })]);
     } else {
@@ -56,11 +58,26 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
           steps: ["Check the rounded value."],
           when: "Displaying a tiny negative amount",
           regression: "Keep genuine negatives and missing values.",
+          ...(String(request.request).includes("Canadian cents") && {
+            probe: {
+              file,
+              exportName: "formatAmount",
+              cases: [
+                { args: [{ negativeZero: true }], expected: "$0.00" },
+                { args: [0], expected: "$0.00" },
+                { args: [-101], expected: "-$1.01" },
+                { args: [null], expected: "—" },
+                { args: [], expected: "—" },
+              ],
+            },
+          }),
         }),
       );
     }
   } else if (role === "implement") {
-    const edit = { oldText: 'return "wrong";', newText: "return String(quantity);" };
+    const edit = draftDelivery
+      ? { oldText: "format(value/100)", newText: "format(value === 0 ? 0 : value/100)" }
+      : { oldText: 'return "wrong";', newText: "return String(quantity);" };
     reply = result ? text("complete") : sse([tool("edit", "edit", { path, edits: [edit] })]);
   } else if (!result) {
     reply = sse([tool("read", "read", { path })]);
@@ -72,7 +89,7 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
         scenarios: task.scenarios,
         writeScope: task.writeScope,
         checks: task.checks,
-        steps: ["Show the stored quantity."],
+        steps: request.approvedSteps ?? ["Show the stored quantity."],
       }),
     );
   } else {
@@ -82,7 +99,10 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
         request.checks.length > 0 &&
         request.checks.every((check) => object(check).passed),
     );
-    assert.match(JSON.stringify(result.output), /String\(quantity\)/u);
+    assert.match(
+      JSON.stringify(result.output),
+      draftDelivery ? /value === 0/u : /String\(quantity\)/u,
+    );
     reply = text(JSON.stringify({ binding, decision: "approved" }));
   }
   return new Response(reply, { headers: { "content-type": "text/event-stream" } });
