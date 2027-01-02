@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import { readRiskPolicy } from "../src/controller/policy/risk.js";
 import { observedAssertionFailures, observeTestRunner } from "./check-observations.js";
+import type { DraftProbe } from "./check-probe.js";
+import { observedProbe } from "./check-probe-runner.js";
 import { taskRisk } from "./risk.js";
 
 export const CheckPhase = { PreReview: "pre-review", Acceptance: "acceptance" } as const;
@@ -20,6 +22,9 @@ export interface NamedCheck {
   file: string;
   tests: number;
   phase: CheckPhase;
+  /** Present only for a reviewed literal probe supplied by the controller. */
+  probe?: DraftProbe;
+  probeDigest?: string;
 }
 
 /** Resolves each mapped check once for the committed change and its selected tasks. */
@@ -79,7 +84,11 @@ export function checkResult(
   result: { stdout: string; stderr: string; status: number },
 ) {
   const observations = observeTestRunner(result.stderr);
-  const failures = observedAssertionFailures(observations, check.file, check.tests);
+  const matches =
+    check.probe === undefined || observedProbe(check.probe, check.probeDigest, observations);
+  const failures = matches
+    ? observedAssertionFailures(observations, check.file, check.tests)
+    : undefined;
   const expected = {
     tests: check.tests,
     pass: check.tests - (failures ?? 0),

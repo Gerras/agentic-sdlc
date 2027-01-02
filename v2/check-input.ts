@@ -1,6 +1,5 @@
 import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Attempt } from "./attempt.js";
 import { digest } from "./candidate.js";
 
 const privateDirectoryMode = 0o700;
@@ -23,8 +22,12 @@ function allowCheckReads(root: string) {
   }
 }
 
-/** Copies sealed bytes under a private parent. Only the inner tree is mounted in Docker. */
-export function stageCheck(attempt: Attempt, directory: string, id: string) {
+/** Copies a sealed baseline or attempt under a private parent for the single read-only mount. */
+export function stageCheck(
+  attempt: { root: string; candidate: { digest: string } },
+  directory: string,
+  id: string,
+) {
   const staging = join(directory, `check-input-${id}`);
   mkdirSync(staging, { mode: privateDirectoryMode });
   const root = join(staging, "source");
