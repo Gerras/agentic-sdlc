@@ -17,3 +17,7 @@ The two focused Node 24 cases passed, including a real isolated Docker run with 
 The developer's current turn and the original model route must match. A disposable copy of the pinned source is checked with the protected examples in the existing network-disabled runner. A passing baseline leaves the draft open for revision. A genuine mismatch can release the existing Pi Durable decision signal. The native terminal result binds the decision, approved turn, check identity, failed examples, baseline receipt and original reservations. A duplicate approval observes that result. Later feedback cannot revise a completed approval.
 
 Three controlled tests passed including the previous clarification case. An independent Docker run reproduced signed zero and a negative amount that rounds to zero while preserving an ordinary negative and missing input. A passing-only proposal, a question, the old turn and a different model could not grant approval. Each path stayed at six discovery submissions. This step alone cannot create a writer.
+
+## Shared task selection
+
+The ordinary eligible-task lookup, protected paths, policy and governing files now come from one function alongside the existing intake projection. Selection and picker regressions passed 11/11. The first local file glob selected zero cases and was replaced with both explicit test files.

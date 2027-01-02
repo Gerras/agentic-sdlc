@@ -1,6 +1,6 @@
 import { mkdtempDisposableSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import {
   type IntakeRequest,
@@ -10,6 +10,7 @@ import {
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import { checkout } from "./candidate.js";
 import { CheckPhase, readTaskProfiles } from "./check.js";
+import { type PilotAdmission, requirePilotTask } from "./pilot-admission.js";
 import { outside, resolveTarget, type StartRequest } from "./start-inputs.js";
 
 /** Requires a fully mapped change for both inspection and admission. */
@@ -74,4 +75,48 @@ export function taskRows(result: IntakeResult) {
     }
     return { id, description, checked, dependsOn, eligible };
   });
+}
+
+/** Binds one eligible task to its governing files, policy and independent checks before admission. */
+export async function selectedTask(
+  request: StartRequest,
+  root: string,
+  specRoot: string,
+  base: string,
+  pilot?: PilotAdmission,
+) {
+  const intake = await readyChange({
+    project: root,
+    specRoot,
+    change: request.change,
+  });
+  const tasks = intake.tasks.filter((task) => !task.checked);
+  if (request.taskId === undefined && tasks.length > 1) {
+    throw new Error("Multiple outstanding tasks. Select one with --task <id>");
+  }
+  const task =
+    request.taskId === undefined ? tasks[0] : tasks.find((item) => item.id === request.taskId);
+  if (!task || !intake.initialTaskIds.includes(task.id)) {
+    throw new Error("Select an outstanding task eligible under the approved dependencies");
+  }
+  const { risk, checks, protectedChecks } = taskProfile(intake, task);
+  const specPath = relative(root, intake.specRoot).replaceAll("\\", "/");
+  const protectedPaths = [specPath, ...protectedChecks, ".gitattributes", ".gitignore", ".pi"];
+  const requirements = intake.scenarios.filter((scenario) => task.scenarios.includes(scenario.id));
+
+  const changeDir = join(intake.specRoot, "changes", request.change);
+  const artifacts = ["proposal.md", "design.md"].map((file) =>
+    readFileSync(join(changeDir, file), "utf8"),
+  );
+
+  if (pilot) {
+    if (intake.tasks.length !== 1) {
+      throw new Error("Subscription pilot must have one task");
+    }
+    requirePilotTask(task, checks, base, root, pilot);
+  }
+  const occupied = request.awaitPlanApproval
+    ? { occupiedTaskIds: intake.tasks.map(({ id }) => id) }
+    : {};
+  return { task, risk, checks, protectedPaths, requirements, artifacts, occupied };
 }

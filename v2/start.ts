@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { artifactDigest, requirementsIdentity } from "./bindings.js";
 import { checkout, digest } from "./candidate.js";
@@ -8,7 +8,6 @@ import { Workflow } from "./durable-contract.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import type { OperatorInput } from "./operator-response.js";
-import { requirePilotTask } from "./pilot-admission.js";
 import { readSavedPlan } from "./plan-source.js";
 import { initializePi } from "./roles.js";
 import type { ReservedStart } from "./run-admission.js";
@@ -19,7 +18,7 @@ import {
   resolveStart,
   type StartRequest,
 } from "./start-inputs.js";
-import { readyChange, taskProfile } from "./task-view.js";
+import { selectedTask } from "./task-view.js";
 import type { Admission } from "./workflow-state.js";
 
 export type { StartRequest } from "./start-inputs.js";
@@ -84,36 +83,8 @@ async function prepareStart(
   checkout(project, destination, base);
   const root = realpathSync(destination);
   const original = digest(root);
-  const intake = await readyChange({
-    project: root,
-    specRoot,
-    change: request.change,
-  });
-  const tasks = intake.tasks.filter((task) => !task.checked);
-  if (request.taskId === undefined && tasks.length > 1) {
-    throw new Error("Multiple outstanding tasks. Select one with --task <id>");
-  }
-  const task =
-    request.taskId === undefined ? tasks[0] : tasks.find((item) => item.id === request.taskId);
-  if (!task || !intake.initialTaskIds.includes(task.id)) {
-    throw new Error("Select an outstanding task eligible under the approved dependencies");
-  }
-  const { risk, checks, protectedChecks } = taskProfile(intake, task);
-  const specPath = relative(root, intake.specRoot).replaceAll("\\", "/");
-  const protectedPaths = [specPath, ...protectedChecks, ".gitattributes", ".gitignore", ".pi"];
-  const requirements = intake.scenarios.filter((scenario) => task.scenarios.includes(scenario.id));
-
-  const changeDir = join(intake.specRoot, "changes", request.change);
-  const artifacts = ["proposal.md", "design.md"].map((file) =>
-    readFileSync(join(changeDir, file), "utf8"),
-  );
-
-  if (pilot) {
-    if (intake.tasks.length !== 1) {
-      throw new Error("Subscription pilot must have one task");
-    }
-    requirePilotTask(task, checks, base, root, pilot);
-  }
+  const { task, risk, checks, protectedPaths, requirements, artifacts, occupied } =
+    await selectedTask(request, root, specRoot, base, pilot);
   if (!pilot) {
     const pi = await initializePi(profile, model).catch(initializationFailure);
     if (
@@ -123,9 +94,6 @@ async function prepareStart(
       throw new Error("Admitted qualification model route changed");
     }
   }
-  const occupied = request.awaitPlanApproval
-    ? { occupiedTaskIds: intake.tasks.map(({ id }) => id) }
-    : {};
   const requirementsDigest = requirementsIdentity({
     ...occupied,
     risk,
