@@ -6,6 +6,7 @@ import { listChanges } from "../src/controller/intake/openspec.js";
 import { startIntake } from "../src/controller/intake/start.js";
 import { checkout } from "./candidate.js";
 import { showHistory } from "./cli-history.js";
+import { describe, describeChange } from "./cli-new-request.js";
 import { pickRow, taskItems } from "./cli-picker.js";
 import { currentProject } from "./cli-root.js";
 import { safeLabel } from "./progress-activity.js";
@@ -19,7 +20,16 @@ export async function browse() {
   let hint =
     "Use a Git repository with a committed revision and select one of the configured projects.";
   try {
-    const { project, base, specRoot } = currentProject();
+    const target = currentProject();
+    const { project, base, specRoot } = target;
+    const interactive = process.stdout.isTTY && process.stderr.isTTY && process.stdin.isTTY;
+    if (!specRoot && interactive) {
+      const item = { value: describeChange, label: describeChange };
+      if (await pickRow(safeLabel(basename(project)), [item], new Set([item.value]), "chooses")) {
+        await describe(target);
+      }
+      return;
+    }
     if (!specRoot) {
       throw new Error(hint);
     }
@@ -39,7 +49,7 @@ export async function browse() {
       return;
     }
     const title = `${safeLabel(repository)} | ${safeLabel(specRoot)} | ${base.slice(0, shortCommitLength)} | read-only`;
-    if (changes.length === 0) {
+    if (changes.length === 0 && !interactive) {
       console.log(`${title}\nNo active OpenSpec changes in HEAD.`);
       return;
     }
@@ -55,8 +65,13 @@ export async function browse() {
       }
       return;
     }
+    rows.push({ value: describeChange, label: describeChange, description: "Read-only planning" });
     const choices = new Set(rows.map((row) => row.value));
     const change = await pickRow(title, rows, choices, "inspects");
+    if (change === describeChange) {
+      await describe(target);
+      return;
+    }
     if (!change) {
       return;
     }

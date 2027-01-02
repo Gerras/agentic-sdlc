@@ -20,7 +20,7 @@ const prefix = "[pi] ";
 const WatchKind = { Value: "value" } as const;
 
 /** Uses Pi's native text component on an optional shell display, without capturing keyboard input. */
-function shellProgress(output: NodeJS.WriteStream) {
+export function shellProgress(output: NodeJS.WriteStream) {
   const watches: { stop: () => Promise<unknown> }[] = [];
   let active = true;
   let previousGraph = new Set<string>();

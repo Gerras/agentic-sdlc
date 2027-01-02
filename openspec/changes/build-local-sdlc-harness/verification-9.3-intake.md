@@ -31,3 +31,9 @@ The test project contains a currency formatter, a nested config and no prepared 
 ## Unattended command
 
 The compiled entry point test and all three prior command cases passed. A controlled loopback start with no prepared change returned a question and one token. Inspection and replay used zero additional submissions. The same request resumed in a new process with the supplied example and returned a draft without a token at the six-send limit. Mixed delivery flags and duplicate input failed before admission. Unattended hosted use is disabled.
+
+## Terminal request and review
+
+The existing Pi picker now offers **Describe a new change** with or without active tasks. The Pi editor accepts the report. Private setup and the model and budget confirmation default to cancellation. The planner's session events use the same progress renderer as delivery. Closing the native owner before user input lets the developer leave and reopen the question or proposal. No step releases an edit or a check.
+
+Fourteen CLI and terminal cases passed against the source build, including interactive clarification and declining setup without provider access. The two new interaction cases passed again after adding a message for inspection at a different revision.

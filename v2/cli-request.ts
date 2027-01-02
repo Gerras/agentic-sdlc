@@ -3,9 +3,8 @@ import { parseArgs } from "node:util";
 import { stateDirectory } from "./cli-history.js";
 import { displayedRoute, profileHint } from "./cli-provider.js";
 import { currentProject } from "./cli-root.js";
-import { revisitRequest, startRequest } from "./request-start.js";
+import { planningSubmissionLimit, revisitRequest, startRequest } from "./request-start.js";
 
-export const planningSubmissionLimit = 14;
 const optionKind = "option";
 const blockedRequest = "blocked";
 const usage =
@@ -79,8 +78,25 @@ export async function requestCommand(args: string[]) {
     hint =
       "Run inside the selected Git project with a committed revision and external state directory.";
     const { project, base, specRoot } = currentProject();
-    const stateDir = stateDirectory(project);
     const id = options["continue-request"];
+    if (
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      process.stderr.isTTY &&
+      options.answer === undefined
+    ) {
+      const { describe } = await import("./cli-new-request.js");
+      return await describe(
+        { project, base, specRoot },
+        {
+          ...(options.request !== undefined && { request: options.request }),
+          ...(options["request-key"] !== undefined && { key: options["request-key"] }),
+          ...(id !== undefined && { id }),
+          limit: options.limit,
+        },
+      );
+    }
+    const stateDir = stateDirectory(project);
     if (id !== undefined && options.answer === undefined) {
       return output(await revisitRequest(project, stateDir, id));
     }

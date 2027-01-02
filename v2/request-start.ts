@@ -9,6 +9,8 @@ import { ownRequest, type RequestReply, requestChange } from "./request-owner.js
 import { reserveStart } from "./start-catalog.js";
 import { outside, requireRunId, resolveStart, type StartRequest } from "./start-inputs.js";
 
+export const planningSubmissionLimit = 14;
+
 /** Only the displayed read-only route and an external state directory can start a request. */
 type NewRequest = Required<
   Pick<
