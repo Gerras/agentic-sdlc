@@ -8,6 +8,7 @@ import {
   promptRole,
 } from "./pi-script-input.js";
 import { architectureReply, planReply } from "./pi-script-plan.js";
+import { requestReply } from "./pi-script-request.js";
 import { type FeatureFault, featureReply, reviewReply } from "./pi-script-review.js";
 import { implementScript, repairReply } from "./pi-script-writer.js";
 
@@ -31,6 +32,9 @@ export function deliveryScript(
     const user = users[0];
     assert.ok(user);
     const text = messageText(user);
+    if (mode === "request") {
+      return requestReply(data.tools, messages, text);
+    }
     const newline = text.indexOf("\n");
     assert.ok(newline > 0);
     const request = object(JSON.parse(text.slice(newline + 1)));

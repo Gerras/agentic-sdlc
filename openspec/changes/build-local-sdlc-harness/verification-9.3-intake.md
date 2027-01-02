@@ -23,3 +23,7 @@ The controlled nested-project scenario passed with a read-only planner, one clar
 The existing request catalog pins the start key, input fingerprint and native task input before model access. The private state contains the repository and commit, budget, response and follow-up. Reopening the same key or inspecting a saved question starts no new work. The scoped answer and native signal commit together. The existing Pi owner closes before a user is asked for feedback.
 
 The controlled run reopened the question unchanged, refused a conflicting start key and stale reply and reopened the saved draft at the limit without a seventh request. A changed task file failed the private digest check.
+
+## First bug report fixture
+
+The test project contains a currency formatter, a nested config and no prepared change, mapping or test. A synthetic loopback model receives only the free-text report before it asks for a reproduction. Native find and read run again in the second session. The proposed regression covers negative zero, a real negative amount and a missing value. This verifies the handoff to a draft. A scripted model does not demonstrate diagnosis quality or a passing fix.
