@@ -6,7 +6,7 @@ import { inspectHistory, reportItems } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
 import { authorizeModel, displayedRoute, profileHint } from "./cli-provider.js";
 import { deliveryCommand, terminalDiagnostic } from "./cli-report.js";
-import { hostedChoice, hostedProfile } from "./hosted-provider.js";
+import { chatGPTSelection, hostedChoice, hostedProfile } from "./hosted-provider.js";
 import { safeLabel } from "./progress-activity.js";
 import { selectedPauseKey } from "./run-control.js";
 import { resume, start } from "./start.js";
@@ -77,7 +77,8 @@ async function resumeSelected(
   ) {
     throw new Error(profileHint);
   }
-  const title = `Resume paused run ${paused.runId} | ${safeLabel(paused.taskId)}\n${safeLabel(paused.base)}\n${safeLabel(model)} | ${hosted ? "API key, paid usage" : "loopback"} | ${paused.remaining} submissions left | ${paused.held} held`;
+  const billing = chatGPTSelection(model) ? "ChatGPT plan" : "API key, paid usage";
+  const title = `Resume paused run ${paused.runId} | ${safeLabel(paused.taskId)}\n${safeLabel(paused.base)}\n${safeLabel(model)} | ${hosted ? billing : "loopback"} | ${paused.remaining} submissions left | ${paused.held} held`;
   if (!(await confirmDelivery(title, Choice.Resume))) {
     return;
   }

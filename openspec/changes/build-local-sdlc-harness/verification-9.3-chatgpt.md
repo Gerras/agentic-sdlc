@@ -7,3 +7,9 @@ Pi 1.7 includes [Sign in with ChatGPT](https://developers.openai.com/siwc/token-
 A disposable native probe confirmed that the standard provider has both OAuth and API key authentication. Re-registering that provider with only its existing subscription OAuth method disabled the ambient key path. Pi handles login, credential writes and refresh. The harness restricts the token exchange to its public endpoint, checks the credential mode and direct-use grant, and intersects the account list with supported physical models.
 
 Two offline tests passed on Node 24.22.3. Synthetic markers covered an ambient API key, a paid profile, missing or malformed plan credentials, a changed outbound bearer and filtered model visibility. The expired fixture refused a redirected refresh and then accepted a clean synthetic renewal. No real account or model was contacted.
+
+## Route binding and the ordinary role loop
+
+The approved OpenAI plan models are GPT-6.2 Sol and GPT-5.4, subject to the signed-in account's visible model list. Paid OpenAI and xAI selections keep their earlier IDs and digests. The subscription digest explicitly includes plan billing. Approval, revision, resume and role activation require the original selection, and each outbound plan request must carry the current OAuth bearer before a submission is reserved.
+
+Investigation of a failed controlled Plan showed that Pi places tools in an initial developer declaration on GPT-6.2 Sol. The existing payload validation now accepts that native shape when the physical model supports it and checks the exact tool names. The old key test's synchronous exception assertion was changed to await the now asynchronous access guard. All five focused cases passed. Four simulated model selections made two distinct metered requests each, with a native read and zero unused allowance. No remote inference took place.

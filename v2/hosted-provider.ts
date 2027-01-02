@@ -4,13 +4,20 @@ import { isAbsolute, join } from "node:path";
 import { type Api, InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
-import { hasPrivatePath } from "./pilot-prompt.js";
+import { openAI, planAccess, planFile, planModel, planModels, publicOpenAI } from "./chatgpt.js";
+import { hasPrivatePath, WireRole } from "./pilot-prompt.js";
 
 // Only these physical Pi models have a controlled Responses transport qualification.
 export const hostedModels = [
   { provider: "xai", id: "grok-4.3", baseUrl: "https://api.x.ai/v1", prefix: "xai-" },
-  { provider: "openai", id: "gpt-5.4-mini", baseUrl: "https://api.openai.com/v1", prefix: "sk-" },
+  { provider: openAI, id: "gpt-5.4-mini", baseUrl: publicOpenAI, prefix: "sk-" },
 ] as const;
+const planChoices = planModels.map((id) => ({
+  provider: openAI,
+  id,
+  baseUrl: publicOpenAI,
+  plan: true as const,
+}));
 export const hostedApi = "openai-responses";
 export const hostedHint = "Check the selected Pi model and its stored API key.";
 
@@ -19,7 +26,15 @@ export type HostedModel = (typeof hostedModels)[number];
 
 /** Maps only qualified physical model IDs to the credential and transport policy. */
 export function hostedChoice(selection: string) {
-  return hostedModels.find((entry) => selection === `${entry.provider}/${entry.id}`);
+  return [...planChoices, ...hostedModels].find(
+    (entry) => selection === `${entry.provider}/${entry.id}`,
+  );
+}
+
+/** Uses the saved physical route for billing even when the operator has changed defaults. */
+export function chatGPTSelection(selection: string) {
+  const choice = hostedChoice(selection);
+  return Boolean(choice && planModel(choice.provider, choice.id));
 }
 
 /** Refuses virtual models, header overrides and alternate hosts even if the model ID matches. */
@@ -43,7 +58,7 @@ export function hostedProfile() {
       throw new Error(hostedHint);
     }
   }
-  for (const name of ["auth.json", "settings.json"]) {
+  for (const name of ["auth.json", "settings.json", planFile]) {
     const file = lstatSync(join(profile, name), { throwIfNoEntry: false });
     if (file && (!file.isFile() || file.nlink !== 1)) {
       throw new Error(hostedHint);
@@ -65,23 +80,30 @@ export function hostedKey(choice: HostedModel) {
     : undefined;
 }
 
-/** Resolves a physical model offline. Only active dispatch unlocks the selected API key. */
-export async function hostedPi(profile: string, choice: HostedModel, activate: boolean) {
+/** Resolves a physical model offline. Only activate the selected billing mode for dispatch. */
+export async function hostedPi(
+  profile: string,
+  choice: NonNullable<ReturnType<typeof hostedChoice>>,
+  activate: boolean,
+) {
   if (profile !== hostedProfile()) {
     throw new Error(hostedHint);
   }
-  const modelRuntime = await ModelRuntime.create({
-    credentials: new InMemoryCredentialStore(),
-    modelsPath: null,
-    allowModelNetwork: false,
-    refreshOnCreate: false,
-  });
+  const modelRuntime =
+    "plan" in choice && activate
+      ? (await planAccess(profile)).runtime
+      : await ModelRuntime.create({
+          credentials: new InMemoryCredentialStore(),
+          modelsPath: null,
+          allowModelNetwork: false,
+          refreshOnCreate: false,
+        });
   const model = modelRuntime.getPhysicalModel(choice.provider, choice.id);
   if (!model || model.baseUrl !== choice.baseUrl) {
     throw new Error(hostedHint);
   }
   requireHostedModel(model);
-  if (activate) {
+  if (activate && "prefix" in choice) {
     const key = hostedKey(choice);
     if (!key) {
       throw new Error(hostedHint);
@@ -115,17 +137,35 @@ export function requireHostedPayload(payload: object, role: string, session: Age
     payload.stream !== true ||
     !("input" in payload) ||
     !Array.isArray(payload.input) ||
-    !("tools" in payload) ||
-    !Array.isArray(payload.tools) ||
-    payload.input[0]?.content !== hostedSystem(role) ||
-    payload.tools
-      .map((tool) => tool.name)
-      .sort()
-      .join() !== session.getActiveToolNames().sort().join() ||
     hasPrivatePath(
       payload,
       privatePaths.filter((path) => path.length > 1),
     )
+  ) {
+    throw new Error("Unqualified hosted role context");
+  }
+  // Pi emits one developer tool declaration for models supporting additional_tools.
+  const [first, second] = payload.input;
+  const compat = session.model?.compat;
+  const declared = first?.type === "additional_tools";
+  const directTools = "tools" in payload ? payload.tools : undefined;
+  const tools: unknown = declared ? first.tools : directTools;
+  const system = declared ? second : first;
+  if (
+    (declared &&
+      ("tools" in payload ||
+        first.role !== WireRole.Developer ||
+        !compat ||
+        !("supportsAdditionalTools" in compat) ||
+        compat.supportsAdditionalTools !== true)) ||
+    payload.input.slice(1).some((item) => item?.type === "additional_tools") ||
+    system?.content !== hostedSystem(role) ||
+    !Array.isArray(tools) ||
+    tools.some((tool) => tool?.type !== "function" || typeof tool.name !== "string") ||
+    tools
+      .map((tool) => tool.name)
+      .sort()
+      .join() !== session.getActiveToolNames().sort().join()
   ) {
     throw new Error("Unqualified hosted role context");
   }

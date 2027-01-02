@@ -4,7 +4,7 @@ import { ObservationKind } from "./check-observations.js";
 import type { Role } from "./roles.js";
 import { subscriptionRoute } from "./subscription-policy.js";
 
-const WireRole = { Developer: "developer", User: "user", Assistant: "assistant" } as const;
+export const WireRole = { Developer: "developer", User: "user", Assistant: "assistant" } as const;
 
 /** The native before_agent_start hook supplies exactly this cwd-free developer prompt. */
 export function pilotRoleSystem(role: Role) {

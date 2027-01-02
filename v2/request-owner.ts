@@ -152,7 +152,7 @@ export async function ownRequest(
       ) {
         throw new Error("Planning feedback is stale or unavailable");
       }
-      requireHostedAccess({ model, profile });
+      await requireHostedAccess({ model, profile, modelDigest });
       let approval = turn.approval;
       if (reply.approve && !approval) {
         if (
