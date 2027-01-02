@@ -11,3 +11,9 @@ The nested fixture excludes an adjacent project, hidden files, a credential file
 The planner can ask a question or propose a short fix. A strict Pi schema rejects undeclared authority. The proposal must cite files successfully read in this turn. The controller generates an isolated stock OpenSpec change, validates the scenario and task mapping, and deliberately leaves the proposed check unregistered.
 
 The focused draft case passed on Node 24.22.3. A denied read, an uncited read result, a proposed check grant and a path outside the draft each failed validation. A valid proposal passed strict OpenSpec validation and returned to intake with exactly one missing check and no eligible tasks.
+
+## Native planning turn
+
+Pi Durable owns the exploration and feedback checkpoints in one task. A fresh Pi planner receives prior answers and works under the original submission limit. The turn binds its response to the run, native session, invocation and private artifact digest. A signal must match that turn and the committed answer before the next exploration. A held or settled send from an interrupted invocation prevents redispatch.
+
+The controlled nested-project scenario passed with a read-only planner, one clarification, one draft and six settled sends. The following admission and regression changes wire and exercise this task. No implementation is enabled.

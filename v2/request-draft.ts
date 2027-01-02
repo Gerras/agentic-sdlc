@@ -82,3 +82,13 @@ export function parseDiscovery(
   }
   return value;
 }
+
+const maxRequestCharacters = 4000;
+
+/** Rejects blank, oversized or control-bearing operator input before reserving a turn. */
+export function requestText(text: string) {
+  if (!text.trim() || text.length > maxRequestCharacters || /[\p{Cc}\p{Cf}]/u.test(text)) {
+    throw new Error("Use a single line of plain text");
+  }
+  return text.trim();
+}
