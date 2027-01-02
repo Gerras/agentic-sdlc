@@ -126,3 +126,27 @@ export function requirePilotPayload(value: unknown, expected: PilotPayload) {
     throw new Error("Unqualified native subscription delivery context");
   }
 }
+
+/** Collects host paths that must never be included in the supervised payload. */
+export function pilotPrivatePaths(
+  original: string,
+  root: string,
+  directory: string,
+  project: string,
+  profile: string,
+) {
+  return [
+    original,
+    root,
+    directory,
+    project,
+    profile,
+    process.cwd(),
+    process.execPath,
+    process.env.USERPROFILE,
+    process.env.HOME,
+    process.env.LOCALAPPDATA,
+    process.env.TEMP,
+    process.env.TMP,
+  ].filter((path): path is string => Boolean(path && path.length > 1));
+}

@@ -4,6 +4,7 @@ import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
 import { artifactDigest, type Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
+import type { DiscoveryInputs } from "./discovery.js";
 import { grantImplementationWrite } from "./implementation-state.js";
 import { type BudgetAccess, type BudgetWriter, budgetAccess } from "./inference-access.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
+import { pilotPrivatePaths } from "./pilot-prompt.js";
 import type { PlanSource } from "./plan-source.js";
 import { RiskStopped, type TaskRisk, writeRisk } from "./risk.js";
 import { stopWriter } from "./risk-stop.js";
@@ -126,7 +128,7 @@ export function invocation(
 
 /** Opens, runs and disposes one fresh Pi session with the admitted role's candidate permissions. */
 export async function invokeRole(
-  inputs: DeliveryInputs,
+  inputs: DeliveryInputs | DiscoveryInputs,
   root: string,
   role: Role,
   scope: readonly string[],
@@ -137,6 +139,9 @@ export async function invokeRole(
   const observation: RoleObservation | undefined = inputs.activity
     ? { sink: inputs.activity, approvedPaths: new Map() }
     : undefined;
+  if ("discoveryFiles" in inputs && (role !== Role.Planner || scope.length > 0 || execution)) {
+    throw new Error("Discovery requires the read-only planner");
+  }
   let stopped = false;
   const session = await openRole(
     inputs.pi,
@@ -144,10 +149,10 @@ export async function invokeRole(
     role,
     scope,
     inputs.protectedPaths,
-    () => inputs.grantWrite(root, role, execution),
+    "grantWrite" in inputs ? () => inputs.grantWrite(root, role, execution) : undefined,
     Boolean(inputs.pilot),
     observation,
-    execution
+    execution && "stopWriter" in inputs
       ? async (path) => {
           if (writeRisk(inputs, path)) {
             try {
@@ -160,6 +165,7 @@ export async function invokeRole(
           }
         }
       : undefined,
+    "discoveryFiles" in inputs ? inputs.discoveryFiles : undefined,
   ).catch((error: unknown) => {
     throw new Error("Pi initialization failed", inputs.pilot ? undefined : { cause: error });
   });
@@ -175,20 +181,13 @@ export async function invokeRole(
           role,
           prompt,
           tools: session.getActiveToolNames(),
-          privatePaths: [
+          privatePaths: pilotPrivatePaths(
             inputs.root,
             root,
             inputs.directory,
             inputs.project,
             inputs.pi.profile,
-            process.cwd(),
-            process.execPath,
-            process.env.USERPROFILE,
-            process.env.HOME,
-            process.env.LOCALAPPDATA,
-            process.env.TEMP,
-            process.env.TMP,
-          ].filter((path): path is string => Boolean(path && path.length > 1)),
+          ),
         }
       : undefined;
     unbind = bindInference(session, inputs.budget, role, id, inputs.endpoint, pilot);
