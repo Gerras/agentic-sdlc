@@ -20,6 +20,21 @@ export function oneShotRequest(request: Request, headers: Headers, signal: Abort
 
 /** Temporarily closes ambient network access except for Pi's hard-coded OAuth refresh operation. */
 export function restrictSubscriptionNetwork() {
+  return restrictRefresh(refreshEndpoint);
+}
+
+/** Limits ordinary Pi sign-in and refresh to the public ChatGPT OAuth exchange. */
+export async function withChatGPTAuth<T>(action: () => Promise<T>) {
+  const restore = restrictRefresh("https://auth.openai.com/api/accounts/oauth/token");
+  try {
+    return await action();
+  } finally {
+    restore();
+  }
+}
+
+/** Keep the token exchange for each login separate and refuse redirected credential POSTs. */
+function restrictRefresh(endpoint: string) {
   if (nativeFetch) {
     throw new Error("Subscription network scope already active");
   }
@@ -27,7 +42,7 @@ export function restrictSubscriptionNetwork() {
   nativeFetch = originalFetch;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    if (request.method !== "POST" || request.url !== refreshEndpoint) {
+    if (request.method !== "POST" || request.url !== endpoint) {
       throw new Error("Unexpected native subscription network request");
     }
     return originalFetch(oneShotRequest(request, request.headers, request.signal));
