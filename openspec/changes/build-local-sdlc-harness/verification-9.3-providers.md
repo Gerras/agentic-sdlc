@@ -17,3 +17,9 @@ The focused routing test also rejected a hosted start without a confirmed digest
 Two controlled Plans used real Pi sessions, native read tools and Pi Durable with synthetic credentials. Each observed exactly two distinct reservations, two settled POSTs, 50 reported tokens and zero remaining submissions. The fixture checked the exact host, key, model, tool, redirect mode and non-storage flag at the final fetch. No network connection was made.
 
 The transport rejects private host paths before reserving a submission. Hosted roles use the same scoped tools, isolated worker, check summaries and per-request budget accounting as delivery. Ambient organization and project headers are removed from the outgoing request. The interactive authorization screen follows separately.
+
+## First use and reuse
+
+After task selection, the installed command uses Pi's native terminal input, ModelRuntime login and operator settings. No secrets are rendered or copied into settings. Cancel is the default for a new paid start. A resumed run stays on its original model.
+
+The 13 focused picker, history, provider and CLI cases passed on Node 24.22.3. A disposable home and blocked network exercised Escape, pasted synthetic keys, saving and changing providers across repositories and cancelling before spend. Supported hosted choices in this increment use paid API keys. General subscription access and provider-specific OAuth setup remain open. No real credentials or live calls were used.

@@ -34,10 +34,12 @@ For explicit task inspection run the second command at the Git root. Substitute 
 
 ## Run one eligible task
 
-For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run-the-delivery-workflow). Set `AGENTIC_SDLC_PI_PROFILE` to the absolute path of a trusted Pi profile outside the adopting repository. Set `AGENTIC_SDLC_PI_MODEL` to its `provider/model` entry for a local OpenAI-compatible server at `http://127.0.0.1:<port>/v1`. Keep `models.json` and any `auth.json` as ordinary private files. Without those environment settings the picker ends after inspection.
+For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run-the-delivery-workflow). For a local model, set `AGENTIC_SDLC_PI_PROFILE` to the absolute path of a trusted Pi profile outside the adopting repository. Set `AGENTIC_SDLC_PI_MODEL` to its `provider/model` entry for a local OpenAI-compatible server at `http://127.0.0.1:<port>/v1`. Keep `models.json` and any `auth.json` as ordinary private files. Leave both unset to use the hosted picker.
+
+For hosted use, choose OpenAI or xAI and enter a provider API key at the hidden prompt. This uses **paid API access**. A ChatGPT subscription and a Codex sign-in do not pay for these calls. Pi stores the key and model choice under `~/.agentic-sdlc/pi` outside your project. Protect that directory as private. The next project can reuse the same choice. Select **Change model or key** at confirmation to switch, or choose the same model to replace its key. Cancel leaves the saved settings in place and spends no submissions. Resume retains the original model. The picker never switches from the supervised subscription to API billing.
 
 1. Run `agentic-sdlc start` in your project. Choose a change and an eligible task.
-2. Check the commit, task, model and submission limit. The default is **Cancel**. Select **Start** and press Enter to authorize local delivery. This uses the existing 64-submission limit for a single task. Use explicit options for a lower limit.
+2. Check the commit, task, model and submission limit. The default is **Cancel**. Select **Start** and press Enter to authorize delivery. This uses the existing 64-submission limit for a single task. For local delivery you can use explicit options for a lower limit.
 3. Watch Pi plan, edit the isolated checkout, check the candidate and review it. Press `p` to pause, Ctrl+X to cancel or Ctrl+C to close.
 4. Inspect the private report and candidate patch under the displayed run UUID in the state directory. The command leaves your working tree untouched. Acceptance covers only the selected task.
 

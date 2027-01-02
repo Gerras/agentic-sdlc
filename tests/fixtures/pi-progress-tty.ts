@@ -27,3 +27,14 @@ if (/[\\/]dist[\\/]v2[\\/](?:cli|command)\.js$/u.test(process.argv[1] ?? "")) {
     },
   });
 }
+
+// A setup-only fixture must never use the real operator's profile or make a network request.
+if (process.env.PI_TEST_OPERATOR_HOME) {
+  const { homedir } = await import("node:os");
+  if (homedir() !== process.env.PI_TEST_OPERATOR_HOME) {
+    throw new Error("Expected the disposable operator home");
+  }
+  globalThis.fetch = async () => {
+    throw new Error("Unexpected provider request during setup");
+  };
+}
