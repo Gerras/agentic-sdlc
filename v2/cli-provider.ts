@@ -12,7 +12,7 @@ import { outside } from "./start-inputs.js";
 export const profileHint = "Check the external Pi profile and local loopback model.";
 
 /** Refuses a project-supplied profile, including file replacements during confirmation. */
-export function localProfile(project: string, directory: string) {
+function localProfile(project: string, directory: string) {
   const profile = realpathSync(directory);
   if (!isAbsolute(directory) || !outside(project, profile)) {
     throw new Error("Expected an external profile");

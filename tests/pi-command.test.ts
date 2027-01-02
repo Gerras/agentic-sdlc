@@ -81,7 +81,10 @@ test("Enter inspects a change and Escape dismisses without a model or admission"
       code,
       stdout: output,
       stderr: diagnostic,
-    } = await openCommand(t, project, { AGENTIC_SDLC_STATE_DIR: state }, [["Enter inspects", key]]);
+    } = await openCommand(t, project, { AGENTIC_SDLC_STATE_DIR: state }, [
+      ["Enter inspects", key],
+      ["Enter reviews", "\x1b"],
+    ]);
     assert.equal(code, 0, diagnostic);
     assert.match(output, /fix-quantity/u);
     assert.match(output, /read-only/u);

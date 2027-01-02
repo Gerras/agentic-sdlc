@@ -4,8 +4,9 @@ import type { browse } from "./cli-changes.js";
 import { cliControls } from "./cli-controls.js";
 import { inspectHistory, reportItems } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
-import { displayedRoute, localProfile, profileHint } from "./cli-provider.js";
+import { authorizeModel, displayedRoute, profileHint } from "./cli-provider.js";
 import { deliveryCommand, terminalDiagnostic } from "./cli-report.js";
+import { hostedChoice, hostedProfile } from "./hosted-provider.js";
 import { safeLabel } from "./progress-activity.js";
 import { selectedPauseKey } from "./run-control.js";
 import { resume, start } from "./start.js";
@@ -14,10 +15,10 @@ import { defaultSubmissionLimit, resolveTarget } from "./start-inputs.js";
 /** A committed selection with its task rows and external history, after scratch cleanup. */
 type Selection = NonNullable<Awaited<ReturnType<typeof browse>>>;
 
-const Choice = { Cancel: "Cancel", Start: "Start", Resume: "Resume" } as const;
+const Choice = { Cancel: "Cancel", Resume: "Resume" } as const;
 
 /** Defaults to cancellation so inspecting a task or pressing Enter twice cannot spend a request. */
-async function confirmDelivery(title: string, action: typeof Choice.Start | typeof Choice.Resume) {
+async function confirmDelivery(title: string, action: typeof Choice.Resume) {
   const values = [Choice.Cancel, action];
   const rows = values.map((value) => ({ value, label: value }));
   return (await pickRow(title, rows, new Set(values), "chooses")) === action;
@@ -30,11 +31,6 @@ async function chooseAction(selection: Selection, configured: boolean) {
   const reports = reportItems(selection.runs);
   if (eligible.size === 0) {
     console.log("No eligible tasks in this commit.");
-  } else if (!configured) {
-    console.log(
-      "No run started. Configure AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL for local delivery.",
-    );
-    eligible.clear();
   }
   const rows = eligible.size > 0 ? taskItems(tasks) : [];
   for (const report of reports) {
@@ -46,7 +42,7 @@ async function chooseAction(selection: Selection, configured: boolean) {
 
   const choice = await pickRow(
     "Select a new task or inspect a report",
-    [...rows, ...reports],
+    configured ? [...rows, ...reports] : [...reports, ...rows],
     eligible,
     "reviews",
   );
@@ -72,6 +68,7 @@ async function resumeSelected(
   route: Awaited<ReturnType<typeof displayedRoute>>,
 ) {
   const { model } = route;
+  const hosted = Boolean(hostedChoice(model));
   if (
     paused.profile !== route.profile ||
     paused.model !== model ||
@@ -80,11 +77,11 @@ async function resumeSelected(
   ) {
     throw new Error(profileHint);
   }
-  const title = `Resume paused run ${paused.runId} | ${safeLabel(paused.taskId)}\n${safeLabel(paused.base)}\n${safeLabel(model)} | ${paused.remaining} submissions left | ${paused.held} held`;
+  const title = `Resume paused run ${paused.runId} | ${safeLabel(paused.taskId)}\n${safeLabel(paused.base)}\n${safeLabel(model)} | ${hosted ? "API key, paid usage" : "loopback"} | ${paused.remaining} submissions left | ${paused.held} held`;
   if (!(await confirmDelivery(title, Choice.Resume))) {
     return;
   }
-  const current = await displayedRoute(project, directory, model);
+  const current = await displayedRoute(project, directory, model, hosted);
   if (
     current.profile !== route.profile ||
     current.expectedModelDigest !== route.expectedModelDigest
@@ -122,27 +119,30 @@ export async function selectDelivery(selection: Selection) {
   let hint = "Unable to inspect this selection. Reopen the change and try again.";
   try {
     const selected = await chooseAction(selection, Boolean(directory && model));
-    if (!selected || !directory || !model) {
+    if (!selected) {
       return;
     }
-    hint = profileHint;
-    const route = await displayedRoute(project, directory, model);
+    hint = "";
     if ("paused" in selected) {
-      hint = "";
-      return await resumeSelected(selected.paused, project, directory, route);
+      const { paused } = selected;
+      const hosted = Boolean(hostedChoice(paused.model));
+      const original = hosted ? hostedProfile() : directory;
+      const pinned = hosted ? paused.model : model;
+      if (!original || !pinned) {
+        return;
+      }
+      const route = await displayedRoute(project, original, pinned, hosted);
+      return await resumeSelected(paused, project, original, route);
     }
     const { taskId } = selected;
-    const title = `Confirm local delivery | ${safeLabel(change)} | ${safeLabel(taskId)}\n${base}\n${safeLabel(model)} | up to ${defaultSubmissionLimit} submissions | isolated checkout`;
-    if (!(await confirmDelivery(title, Choice.Start))) {
+    const title = `delivery | ${safeLabel(change)} | ${safeLabel(taskId)}\n${base}`;
+    const route = await authorizeModel(project, title, defaultSubmissionLimit);
+    if (!route) {
       return;
     }
     hint = "Selected revision changed. Inspect the change again";
     const current = resolveTarget({ project, specRoot, revision: "HEAD" });
     if (current.base !== base || current.project !== project) {
-      throw new Error(hint);
-    }
-    hint = profileHint;
-    if (localProfile(project, directory) !== route.profile) {
       throw new Error(hint);
     }
     hint = "";
@@ -154,7 +154,7 @@ export async function selectDelivery(selection: Selection) {
       revision: base,
       stateDir,
       requestKey: randomUUID(),
-      model,
+      model: route.model,
       profile: route.profile,
       expectedModelDigest: route.expectedModelDigest,
     };
