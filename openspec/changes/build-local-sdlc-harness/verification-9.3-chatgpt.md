@@ -23,3 +23,11 @@ The controlled first-use rehearsal reached the ChatGPT plan confirmation, cancel
 ## Login cancellation and reuse
 
 The retained CLI test uses an isolated home, a system-assigned loopback port in the fixture and fully simulated token and model-list responses. The native prompt consumed the synthetic redirect without printing it. A separately cancelled login left no usable plan credential. A second repository used the original choice with an ambient API key present. The fixture rejects unexpected network requests.
+
+## Controlled draft through delivery
+
+In a disposable repository without OpenSpec, a Canadian cents example exposed negative zero. The saved draft used two simulated submissions. After the default model changed, substituting a paid credential for the original subscription failed with the count still at two. Restoring the original synthetic subscription allowed explicit approval, isolated Docker examples, implementation and independent Review at eight total. Reopening returned the same patch without another request. The checkout stayed clean. The first replay test sent an extra Down key on a shorter menu. Correcting the input made it select the recorded patch and the test now checks its path.
+
+On the combined stack, Node 24.22.3 passed all 315 tests under Linux. The isolated Bun install passed 11 command cases. Strict OpenSpec validation passed 3/3. There were no failed, skipped or cancelled tests in the final runs. The first installed rehearsal passed only 2/11 because the disposable terminal preload matched the compiled filename but missed Bun's executable symlink. Resolving that path in the external test copy restored the simulated terminal. The installed package was unchanged.
+
+The Windows preview's files and checksums were verified without running its launcher. No real account, live inference or external project was used. Subscription eligibility and live provider behavior still require operator approval to verify. Task 9.3 remains open.

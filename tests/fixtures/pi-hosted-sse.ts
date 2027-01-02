@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import { sse, text, tool } from "./pi-pilot-script.js";
 import { messageText, object, promptRole } from "./pi-script-input.js";
 
@@ -11,16 +12,24 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
     post.url,
     xai ? "https://api.x.ai/v1/responses" : "https://api.openai.com/v1/responses",
   );
-  assert.equal(
-    post.headers.get("authorization"),
-    xai ? "Bearer xai-private-marker" : "Bearer sk-private-marker",
-  );
+  const marker = process.env.PI_TEST_PLAN_MARKER;
+  if (marker) {
+    appendFileSync(marker, "post\n");
+    assert.equal(payload.model, "gpt-6.2-sol");
+    assert.equal(post.headers.get("authorization"), "Bearer subscription-marker");
+  } else {
+    assert.equal(
+      post.headers.get("authorization"),
+      xai ? "Bearer xai-private-marker" : "Bearer sk-private-marker",
+    );
+  }
   assert.equal(post.redirect, "error");
   assert.ok(post.headers.has("x-agentic-sdlc-send-id"));
   assert.equal(payload.store, false);
   assert.doesNotMatch(JSON.stringify(payload), /private-marker/u);
   assert.ok(Array.isArray(payload.input));
   const messages = payload.input.map(object);
+  const tools = marker ? messages.shift()?.tools : payload.tools;
   const prompt = messageText(object(messages[1]));
   const role = promptRole(prompt);
   const request = object(JSON.parse(prompt.slice(prompt.indexOf("\n") + 1)));
@@ -31,8 +40,8 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
   const path = draftDelivery ? draftPath : "src/quantity.mjs";
   let reply: string;
   if (prompt.startsWith("{")) {
-    assert.ok(Array.isArray(payload.tools));
-    assert.deepEqual(payload.tools.map((item) => object(item).name).sort(), ["find", "read"]);
+    assert.ok(Array.isArray(tools));
+    assert.deepEqual(tools.map((item) => object(item).name).sort(), ["find", "read"]);
     const file = draftPath;
     if (!result) {
       reply = sse([tool("discover", "read", { path: file })]);
