@@ -28,7 +28,38 @@ export async function hostedSse(input: string | URL | Request, init?: RequestIni
   const { binding } = request;
   const path = "src/quantity.mjs";
   let reply: string;
-  if (role === "implement") {
+  if (prompt.startsWith("{")) {
+    assert.ok(Array.isArray(payload.tools));
+    assert.deepEqual(payload.tools.map((item) => object(item).name).sort(), ["find", "read"]);
+    const file = "app/src/amount.ts";
+    if (!result) {
+      reply = sse([tool("discover", "read", { path: file })]);
+    } else {
+      assert.match(JSON.stringify(result.output), /formatAmount/u);
+      assert.ok(Array.isArray(request.previous));
+      const revised = request.previous.length > 0;
+      if (revised) {
+        assert.match(JSON.stringify(request.previous), /also cover missing amounts/u);
+      }
+      reply = text(
+        JSON.stringify({
+          kind: "draft",
+          change: "fix-display",
+          files: [file],
+          evidence: [file],
+          summary: revised
+            ? "Normalize signed zero and cover missing amounts."
+            : "Normalize signed zero.",
+          expected: "$0.00",
+          assumptions: "Display only.",
+          risk: "Small display change.",
+          steps: ["Check the rounded value."],
+          when: "Displaying a tiny negative amount",
+          regression: "Keep genuine negatives and missing values.",
+        }),
+      );
+    }
+  } else if (role === "implement") {
     const edit = { oldText: 'return "wrong";', newText: "return String(quantity);" };
     reply = result ? text("complete") : sse([tool("edit", "edit", { path, edits: [edit] })]);
   } else if (!result) {
