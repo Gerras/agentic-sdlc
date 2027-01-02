@@ -17,3 +17,9 @@ The focused draft case passed on Node 24.22.3. A denied read, an uncited read re
 Pi Durable owns the exploration and feedback checkpoints in one task. A fresh Pi planner receives prior answers and works under the original submission limit. The turn binds its response to the run, native session, invocation and private artifact digest. A signal must match that turn and the committed answer before the next exploration. A held or settled send from an interrupted invocation prevents redispatch.
 
 The controlled nested-project scenario passed with a read-only planner, one clarification, one draft and six settled sends. The following admission and regression changes wire and exercise this task. No implementation is enabled.
+
+## Admission and reopening
+
+The existing request catalog pins the start key, input fingerprint and native task input before model access. The private state contains the repository and commit, budget, response and follow-up. Reopening the same key or inspecting a saved question starts no new work. The scoped answer and native signal commit together. The existing Pi owner closes before a user is asked for feedback.
+
+The controlled run reopened the question unchanged, refused a conflicting start key and stale reply and reopened the saved draft at the limit without a seventh request. A changed task file failed the private digest check.
