@@ -47,3 +47,15 @@ The controlled terminal case removed the fixture's OpenSpec root, selected priva
 A disposable project with no OpenSpec root used a Canadian-cents formatter, an erased TypeScript type import and five examples covering signed zero, ordinary zero, a real negative, null and omitted input. A test-only interceptor supplied every Responses event under a disposable profile. No call reached a model provider.
 
 Three provider and terminal cases passed. The new case reached the accepted patch through the interactive command. It confirmed twelve remaining submissions after two discovery requests and finished at eight total. The original checkout stayed clean and the chosen API key marker stayed out of both streams.
+
+## Check eligibility before committing the decision
+
+An earlier preview checked project policy at delivery admission, after the operator decision had already been consumed. The same task selector now runs before the original check, records its requirements identity with the approval, and verifies that identity again in the clean delivery checkout. A conflicting harness profile, changed HEAD or non-reproducing check leaves the decision unconsumed.
+
+All six targeted cases passed on Node 24.22.3 with synthetic providers. They covered those three refusals, a matching baseline, the explicit loopback command and the hosted terminal command.
+
+## Combined qualification
+
+On the combined stack, Node 24.22.3 passed all 311 checks under Linux. The installed package passed nine CLI cases. Both interactive entry points reached private setup in a disposable Git project with no OpenSpec files. The terminal probes exercised both plain start and a direct request, then cancelled before authentication. An earlier eight-change build passed 309 tests. The frozen install used Bun 1.4.5 and all three changes passed strict OpenSpec validation. Docker ran isolated checks with synthetic project data. No model provider was contacted and no adopting repository was run. Task 9.3 remains open.
+
+The Windows preview includes the same compiled command and its own Node 24 runtime. Its files were checked against the package, but the Windows launcher was not exercised. A final wording correction to CLI.md clarifies why a genuine assertion failure on the original commit is required. The package comparison found only that documentation change.

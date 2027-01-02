@@ -79,7 +79,7 @@ export function taskRows(result: IntakeResult) {
 
 /** Binds one eligible task to its governing files, policy and independent checks before admission. */
 export async function selectedTask(
-  request: StartRequest,
+  request: Pick<StartRequest, "taskId" | "change" | "awaitPlanApproval">,
   root: string,
   specRoot: string,
   base: string,

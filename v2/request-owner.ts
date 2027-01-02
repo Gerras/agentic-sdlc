@@ -157,6 +157,8 @@ export async function ownRequest(
       if (reply.approve && !approval) {
         if (
           turn.response.kind !== ResponseKind.Draft ||
+          !("path" in turn) ||
+          !turn.artifactDigest ||
           turn.feedback !== null ||
           task.state.status !== TaskStatus.Sleeping
         ) {
@@ -164,7 +166,16 @@ export async function ownRequest(
         }
         const proof = await baseline(
           turn.response,
-          { project, directory, base, original: input.original, root: input.root },
+          {
+            project,
+            directory,
+            base,
+            original: input.original,
+            root: input.root,
+            specRoot: reservation.specRoot,
+            seal: turn.artifactDigest,
+            path: join(stateDir, turn.path),
+          },
           turn.token,
         );
         approval = { proof, reservationsDigest: artifactDigest(before.reservations) };
