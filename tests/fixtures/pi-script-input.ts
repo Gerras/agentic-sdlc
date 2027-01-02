@@ -77,9 +77,11 @@ export function tool(id: string, name: string, args: object, index = 0) {
   return { index, id, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
 
-/** Selects the implementation text for the adopting fixture's two quantity scenarios. */
+/** Selects implementation text for the quantity or signed-zero adopting fixture. */
 export function implementationText(mode: ProviderMode) {
   switch (mode) {
+    case "request":
+      return ".format(Math.abs(amount) < 0.005 ? 0 : amount);";
     case "durable-repair":
     case "high-repair":
     case "high-missing":

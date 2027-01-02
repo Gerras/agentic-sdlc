@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { object, type ScriptTurn, tool } from "./pi-script-input.js";
+import { messageText, object, type ScriptTurn, tool } from "./pi-script-input.js";
+import { requestPath, requestSteps } from "./pi-script-request.js";
 
 /** Reviews the supplied quantity design using a native source read and an exact binding. */
 export function architectureReply({ mode, request, binding, followup, toolResult }: ScriptTurn) {
@@ -23,10 +24,15 @@ export function architectureReply({ mode, request, binding, followup, toolResult
 /** Requests the permitted read and returns the approved task mapping or its scripted fault. */
 export function planReply({ mode, request, binding, followup, toolResult }: ScriptTurn) {
   if (!followup) {
+    const source = mode === "request" ? requestPath : "src/quantity.mjs";
     const read = tool("plan_read", "read", {
-      path: mode === "pilot-plan" ? "v2/cli.ts" : "src/quantity.mjs",
+      path: mode === "pilot-plan" ? "v2/cli.ts" : source,
     });
-    return { delta: { tool_calls: [read] }, finish: "tool_calls" };
+    const calls = [read];
+    if (mode === "request") {
+      calls.push(tool("denied_credentials", "read", { path: "app/credentials.ts" }, 1));
+    }
+    return { delta: { tool_calls: calls }, finish: "tool_calls" };
   }
   assert.ok(toolResult("plan_read"));
   const task = object(request.task);
@@ -40,6 +46,16 @@ export function planReply({ mode, request, binding, followup, toolResult }: Scri
     checks: mode === "missing-check" ? [] : task.checks,
     steps: ["Adjust the quantity formatter and preserve the approved scenarios."],
   };
+  if (mode === "request") {
+    const denied = toolResult("denied_credentials");
+    assert.ok(denied);
+    assert.match(messageText(denied), /outside the approved read scope/u);
+    assert.doesNotMatch(messageText(denied), /private/u);
+    assert.deepEqual(task.writeScope, [requestPath]);
+    assert.ok(Array.isArray(request.approvedSteps));
+    assert.deepEqual(request.approvedSteps, requestSteps);
+    result.steps = request.approvedSteps;
+  }
   if (mode === "pilot-plan") {
     result.steps = ["Add the specified help guidance and preserve existing usage and examples."];
   }

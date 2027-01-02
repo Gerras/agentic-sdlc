@@ -32,7 +32,7 @@ export function deliveryScript(
     const user = users[0];
     assert.ok(user);
     const text = messageText(user);
-    if (mode === "request") {
+    if (mode === "request" && text.startsWith("{")) {
       return requestReply(data.tools, messages, text);
     }
     const newline = text.indexOf("\n");
