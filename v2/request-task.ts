@@ -4,9 +4,10 @@ import { defineDoc, defineTask, type TaskId } from "@earendil-works/pi-durable";
 import { artifactDigest } from "./bindings.js";
 import { requireWorkspaceDigest } from "./candidate.js";
 import { discoveryFiles } from "./discovery.js";
+import type { baseline } from "./draft-baseline.js";
 import { SignalKind, TaskOutcomeStatus, TaskStatus } from "./durable-contract.js";
 import { budgetAccess } from "./inference-access.js";
-import { ReservationStatus, readBudget } from "./inference-budget.js";
+import { Budget, ReservationStatus, readBudget } from "./inference-budget.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { invokeRole } from "./invoke.js";
 import { draftArtifacts } from "./request-artifacts.js";
@@ -33,19 +34,20 @@ export type RequestInput = {
 };
 
 /** The response and any developer feedback stay in the owning Pi conversation. */
-type PlanningTurn = {
+export type PlanningTurn = {
   invocationId: string;
   sessionId: string;
   response: ReturnType<typeof parseDiscovery>;
   artifactDigest: string | null;
   token: string;
   feedback: string | null;
+  approval?: { proof: Awaited<ReturnType<typeof baseline>>; reservationsDigest: string };
 };
 
 export const requestKind = "sdlc.request";
 export const requestVersion = 1;
 export const RequestDoc = defineDoc<{
-  id: TaskId<null> | null;
+  id: TaskId<string> | null;
   turns: PlanningTurn[];
 }>({
   kind: requestKind,
@@ -59,7 +61,25 @@ export const RequestDoc = defineDoc<{
 
 /** Binds a response to this specific draft, producer and run. */
 export function responseDigest(runId: string, turn: PlanningTurn) {
-  return artifactDigest({ runId, ...turn });
+  const {
+    invocationId,
+    sessionId,
+    response,
+    artifactDigest: seal,
+    token,
+    feedback,
+    approval,
+  } = turn;
+  return artifactDigest({
+    runId,
+    invocationId,
+    sessionId,
+    response,
+    artifactDigest: seal,
+    token,
+    feedback,
+    approval,
+  });
 }
 
 /** Recomputes the private revision token before showing or answering a stored proposal. */
@@ -73,7 +93,7 @@ type PlanningPhase =
   | { phase: "explore"; invocationId: string }
   | { phase: "feedback"; token: string };
 
-export const RequestTask = defineTask<RequestInput, PlanningPhase, null>({
+export const RequestTask = defineTask<RequestInput, PlanningPhase, string>({
   name: requestKind,
   version: requestVersion,
   initial: () => ({ phase: "explore", invocationId: randomUUID() }),
@@ -153,12 +173,27 @@ export const RequestTask = defineTask<RequestInput, PlanningPhase, null>({
       await runtime.commit(async (tx) => {
         const turn = (await tx.doc(RequestDoc, runtime.conversationId)).turns.at(-1);
         if (
-          !turn?.feedback ||
+          !turn ||
+          (!turn.feedback && !turn.approval) ||
+          turn.token !== turnToken(task.input.runId, turn) ||
           turn.token !== token ||
           signal?.kind !== SignalKind.Value ||
           signal.value.token !== responseDigest(task.input.runId, turn)
         ) {
           throw new Error("Missing or stale planning feedback");
+        }
+        if (turn.approval) {
+          const budget = await tx.doc(Budget, runtime.conversationId);
+          if (
+            turn.feedback !== null ||
+            turn.approval.reservationsDigest !== artifactDigest(budget.reservations)
+          ) {
+            throw new Error("Conflicting draft approval");
+          }
+          return {
+            status: TaskStatus.Terminal,
+            outcome: { status: TaskOutcomeStatus.Completed, result: signal.value.token },
+          };
         }
         return {
           status: TaskStatus.Running,

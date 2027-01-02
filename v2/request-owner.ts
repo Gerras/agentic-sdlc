@@ -5,7 +5,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { artifactDigest } from "./bindings.js";
 import { requireWorkspaceDigest } from "./candidate.js";
-import { TaskOwner, TaskStatus } from "./durable-contract.js";
+import { baseline, checkRequired } from "./draft-baseline.js";
+import { TaskOutcomeStatus, TaskOwner, TaskStatus } from "./durable-contract.js";
 import { databaseFile } from "./durable-host.js";
 import { openRunStorage } from "./durable-storage.js";
 import { durableActivity } from "./durable-wake.js";
@@ -27,14 +28,13 @@ import { OperatorDecision } from "./workflow-state.js";
 
 export const requestChange = ":request";
 
-/** A response can release one planning turn using the original approved route. */
+/** A bound response authorizes either a new planning turn or the exact current proposal. */
 export type RequestReply = {
   token: string;
-  feedback: string;
   model: string;
   modelDigest: string;
   profile: string;
-};
+} & ({ feedback: string; approve?: never } | { approve: true; feedback?: never });
 
 /** Owns exactly one native store, attaching its immutable input before any inference. */
 export async function ownRequest(
@@ -106,6 +106,8 @@ export async function ownRequest(
       input.directory !== directory ||
       input.project !== project ||
       input.specRoot !== reservation.specRoot ||
+      typeof input.root !== "string" ||
+      typeof input.original !== "string" ||
       typeof input.base !== "string" ||
       typeof input.model !== "string" ||
       typeof input.profile !== "string" ||
@@ -137,30 +139,50 @@ export async function ownRequest(
     };
     if (reply) {
       const turn = await inspect();
-      const feedback = requestText(reply.feedback);
+      const feedback = reply.approve ? null : requestText(reply.feedback);
       if (
         !turn ||
         turn.token !== reply.token ||
         reply.model !== model ||
         reply.modelDigest !== modelDigest ||
         reply.profile !== profile ||
-        task.state.status === TaskStatus.Terminal ||
+        (!reply.approve && (turn.approval || task.state.status === TaskStatus.Terminal)) ||
         before.remaining < 1 ||
         before.held > 0
       ) {
         throw new Error("Planning feedback is stale or unavailable");
       }
       requireHostedAccess({ model, profile });
+      let approval = turn.approval;
+      if (reply.approve && !approval) {
+        if (
+          turn.response.kind !== ResponseKind.Draft ||
+          turn.feedback !== null ||
+          task.state.status !== TaskStatus.Sleeping
+        ) {
+          throw new Error(checkRequired);
+        }
+        const proof = await baseline(
+          turn.response,
+          { project, directory, base, original: input.original, root: input.root },
+          turn.token,
+        );
+        approval = { proof, reservationsDigest: artifactDigest(before.reservations) };
+      }
       await root.commit(async (tx) => {
         const current = (await tx.doc(RequestDoc, root.id)).turns.at(-1);
         if (
           !current ||
           current.token !== reply.token ||
+          turnToken(runId, current) !== current.token ||
           (current.feedback !== null && current.feedback !== feedback)
         ) {
           throw new Error("Conflicting planning feedback");
         }
-        if (current.feedback === null) {
+        if (current.feedback === null && !current.approval) {
+          if (approval) {
+            current.approval = approval;
+          }
           current.feedback = feedback;
           const result = await tx.signal(id, OperatorDecision, current.token, {
             token: responseDigest(runId, current),
@@ -170,20 +192,32 @@ export async function ownRequest(
           }
         }
       }, context);
-      advance = true;
+      advance = task.state.status !== TaskStatus.Terminal;
     }
     if (advance) {
       await activity.resumeUntilParked(harness);
     }
     const turn = await inspect();
-    const { remaining, held, settled, maximumSubmissions } = await readBudget(
+    const { remaining, held, settled, maximumSubmissions, reservations } = await readBudget(
       harness,
       root.id,
       context,
     );
+    const state = (await harness.getTask(id, context))?.state;
     const ready =
-      turn?.feedback === null &&
-      (await harness.getTask(id, context))?.state.status === TaskStatus.Sleeping;
+      turn?.feedback === null && !turn.approval && state?.status === TaskStatus.Sleeping;
+    const approval = turn?.approval;
+    const completed =
+      state?.status === TaskStatus.Terminal && state.outcome.status === TaskOutcomeStatus.Completed;
+    if (
+      completed &&
+      (!approval ||
+        !turn ||
+        state.outcome.result !== responseDigest(runId, turn) ||
+        approval.reservationsDigest !== artifactDigest(reservations))
+    ) {
+      throw new Error("Draft approval changed");
+    }
     return {
       runId,
       base,
@@ -192,6 +226,8 @@ export async function ownRequest(
       profile,
       turn,
       ready,
+      ...(completed &&
+        approval && { approved: { ...approval, reservations, specRoot: reservation.specRoot } }),
       budget: { remaining, held, settled, maximumSubmissions },
     };
   } finally {
