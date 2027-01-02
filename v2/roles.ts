@@ -41,14 +41,16 @@ export async function openRole(
   pilot = false,
   observation?: RoleObservation,
   observeWrite?: (path: string) => Promise<void>,
+  discoveryFiles?: readonly string[],
 ) {
   const { tools, preflight } = candidateTools(
     root,
     scope,
     protectedPaths,
     grantWrite,
-    pilot ? [pilotFile] : undefined,
+    pilot ? [pilotFile] : discoveryFiles,
     observeWrite,
+    !pilot && Boolean(discoveryFiles),
   );
   return openTrustedRole(pi, root, role, tools, preflight, pilot, observation);
 }

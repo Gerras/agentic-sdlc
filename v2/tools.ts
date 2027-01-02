@@ -7,6 +7,7 @@ import {
   createWriteToolDefinition,
   defineTool,
 } from "@earendil-works/pi-coding-agent";
+import { discoveryFind } from "./discovery.js";
 import { Operation } from "./worker-contract.js";
 
 const worker = fileURLToPath(new URL("./worker.js", import.meta.url));
@@ -22,9 +23,15 @@ export function candidateTools(
   grantWrite?: () => Promise<void>,
   readScope?: readonly string[],
   observeWrite?: (path: string) => Promise<void>,
+  discover = false,
 ) {
   /** Runs a file operation under Node's permission model; the worker enforces the narrower file grants. */
   function run(operation: Operation, path: string, input?: string) {
+    // Send only the exact approved file to the worker, even in a large repository.
+    const name = relative(root, path).replaceAll("\\", "/");
+    if (readScope && !readScope.includes(name)) {
+      throw new Error("File is outside the read grant");
+    }
     const result = spawnSync(
       process.execPath,
       [
@@ -39,7 +46,7 @@ export function candidateTools(
         operation,
         JSON.stringify(scopes),
         JSON.stringify(protectedPaths),
-        JSON.stringify(readScope ?? null),
+        JSON.stringify(readScope ? [name] : null),
       ],
       {
         input,
@@ -63,6 +70,12 @@ export function candidateTools(
    * Reject ambiguous argument normalization and preserve the admitted candidate root.
    */
   async function preflight(toolName: string, input: unknown) {
+    if (discover && toolName === "find" && input && typeof input === "object") {
+      if ("path" in input && input.path !== ".") {
+        throw new Error("Search from the project root");
+      }
+      return ".";
+    }
     if (
       !input ||
       typeof input !== "object" ||
@@ -73,7 +86,7 @@ export function candidateTools(
     }
     const path = input.path;
     if (readScope && !readScope.includes(path.replaceAll("\\", "/").replace(/^\.\//u, ""))) {
-      throw new Error("Candidate path is outside the approved pilot file");
+      throw new Error("Candidate path is outside the approved read scope");
     }
     const absolute = resolve(root, path);
     const candidatePath = relative(root, absolute);
@@ -131,7 +144,8 @@ export function candidateTools(
     }),
   );
   if (scopes.length === 0) {
-    return { tools: [read], preflight };
+    const tools = discover && readScope ? [read, discoveryFind(root, readScope)] : [read];
+    return { tools, preflight };
   }
   /** Writes only after the worker has admitted the requested path. */
   const writeFile = async (path: string, content: string) => {
