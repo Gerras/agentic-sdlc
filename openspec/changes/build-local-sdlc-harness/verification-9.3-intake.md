@@ -5,3 +5,9 @@
 Pi's native `find` searches names in the selected project's committed source, guidance, manifests and specs. Pi's `read` uses the same list and the existing restricted worker. Only the single admitted file crosses the process argument boundary. The discovery session has no edit or write tools. Other roles retain their existing tool sets.
 
 The nested fixture excludes an adjacent project, hidden files, a credential file and an untracked source. The build and seven discovery, isolation and synthetic pilot cases passed on Node 24.22.3. These file filters limit exploration and cannot detect secrets embedded in ordinary source code. No developer credentials or live inference were used.
+
+## Draft authority
+
+The planner can ask a question or propose a short fix. A strict Pi schema rejects undeclared authority. The proposal must cite files successfully read in this turn. The controller generates an isolated stock OpenSpec change, validates the scenario and task mapping, and deliberately leaves the proposed check unregistered.
+
+The focused draft case passed on Node 24.22.3. A denied read, an uncited read result, a proposed check grant and a path outside the draft each failed validation. A valid proposal passed strict OpenSpec validation and returned to intake with exactly one missing check and no eligible tasks.
