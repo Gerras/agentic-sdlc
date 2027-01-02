@@ -1,7 +1,9 @@
 import { requireSourceRead } from "./acceptance-review.js";
 import type { Attempt } from "./attempt.js";
 import { artifactDigest, requireBinding, roleObject } from "./bindings.js";
+import { hostedApi } from "./hosted-provider.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
+import { pilotChecks } from "./pilot-prompt.js";
 import { Role } from "./roles.js";
 import type { Admission } from "./workflow-state.js";
 
@@ -85,7 +87,7 @@ export async function assessFeature(
     task: inputs.task,
     requirements: inputs.requirements,
     candidate: attempt.candidate,
-    checks: attempt.checks,
+    checks: inputs.pi.model.api === hostedApi ? pilotChecks(attempt.checks) : attempt.checks,
   };
   const receipt = await invokeRole(
     inputs,

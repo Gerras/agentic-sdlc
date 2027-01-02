@@ -5,6 +5,7 @@ import {
   SettingsManager,
   VERSION,
 } from "@earendil-works/pi-coding-agent";
+import { hostedApi } from "./hosted-provider.js";
 import type { initializePi } from "./pi-model.js";
 import { pilotFile } from "./pilot-admission.js";
 import { ActivityKind, observeRole, type RoleObservation } from "./role-activity.js";
@@ -91,6 +92,7 @@ async function openTrustedRole(
             observation.approvedPaths.set(callId, path);
           }
         : undefined,
+      pi.model.api === hostedApi,
     ),
     tools: tools.map((tool) => tool.name),
     customTools: tools,
@@ -160,6 +162,9 @@ export async function dispatch(
       throw new Error(`Pi ${role} ended without an assistant message`);
     }
     if (last.stopReason !== "stop") {
+      if (session.model?.api === hostedApi) {
+        throw new Error("Hosted Pi request failed. Check the selected model and API key.");
+      }
       throw new Error(
         `Pi ${role} stopped with ${last.stopReason}: ${last.errorMessage ?? "no provider detail"}`,
       );

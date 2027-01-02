@@ -2,6 +2,7 @@ import { type Attempt, requireCandidate } from "./attempt.js";
 import { type AcceptedPlan, artifactDigest, requirePlan } from "./bindings.js";
 import { CheckOutcome, checkResult, type NamedCheck } from "./check.js";
 import { checkImage, checkProfile } from "./check-container.js";
+import { hostedApi } from "./hosted-provider.js";
 import { type DeliveryInputs, invocation, invokeRole } from "./invoke.js";
 import { pilotChecks } from "./pilot-prompt.js";
 import { parseReview, type ReviewBinding } from "./review.js";
@@ -108,7 +109,7 @@ export async function reviewCandidate(
     artifacts: inputs.artifacts,
     plan,
     candidate: attempt.candidate,
-    checks: inputs.pilot ? pilotChecks(checks) : checks,
+    checks: inputs.pilot || inputs.pi.model.api === hostedApi ? pilotChecks(checks) : checks,
   };
   const guidance = inputs.pilot
     ? " Read v2/cli.ts once. Copy the binding object verbatim, compare exact diff and current observed check evidence, and return raw JSON only without Markdown fences. On approval omit finding entirely."

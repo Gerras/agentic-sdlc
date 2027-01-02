@@ -1,4 +1,10 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import {
+  hostedApi,
+  hostedModels,
+  requireHostedModel,
+  requireHostedPayload,
+} from "./hosted-provider.js";
 import type { BudgetAccess } from "./inference-access.js";
 import type { SendOrigin } from "./inference-budget.js";
 import { type PilotPayload, requirePilotPayload } from "./pilot-prompt.js";
@@ -15,6 +21,9 @@ export const sendIdentityHeader = "x-agentic-sdlc-send-id";
 
 /** Computes the only qualified inference URL from the admitted native model base. */
 export function inferenceEndpoint(baseUrl: string) {
+  if (hostedModels.some((choice) => choice.baseUrl === baseUrl)) {
+    return `${baseUrl}/responses`;
+  }
   return new URL("chat/completions", `${baseUrl.replace(/\/$/u, "")}/`).href;
 }
 
@@ -35,11 +44,11 @@ function usagePresent(value: unknown) {
 }
 
 /** Recognizes the last usage supplied in either location that the native adapter parses. */
-function observedUsage(chunk: unknown, subscription: boolean): boolean | undefined {
+function observedUsage(chunk: unknown, responses: boolean): boolean | undefined {
   if (!chunk || typeof chunk !== "object") {
     return undefined;
   }
-  if (subscription) {
+  if (responses) {
     if (
       !("type" in chunk) ||
       !["response.completed", "response.done", "response.incomplete"].includes(String(chunk.type))
@@ -88,12 +97,17 @@ export function bindInference(
   pilot?: PilotPayload,
 ) {
   const selected = session.model;
+  const hosted = selected?.api === hostedApi;
+  if (hosted) {
+    requireHostedModel(selected);
+  }
   const subscription = role === Role.SubscriptionProbe || pilot !== undefined;
   if (
     !selected ||
     (subscription
       ? !isSubscriptionModel(selected) || endpoint !== subscriptionRoute.endpoint
-      : selected.api !== "openai-completions" || inferenceEndpoint(selected.baseUrl) !== endpoint)
+      : (!hosted && selected.api !== "openai-completions") ||
+        inferenceEndpoint(selected.baseUrl) !== endpoint)
   ) {
     throw new Error("Pi inference route differs from admission");
   }
@@ -120,18 +134,18 @@ export function bindInference(
       throw new Error("Unqualified Pi inference route, fallback or concurrent stream");
     }
     if (
-      subscription &&
+      (subscription || hosted) &&
       (options?.apiKey !== undefined ||
         options?.headers !== undefined ||
         options?.env !== undefined)
     ) {
-      throw new Error("Unqualified subscription auth override");
+      throw new Error("Unqualified provider auth override");
     }
     const observation: StreamReceipt = { usageSeen: false };
     active = observation;
     return original(model, transcript, {
       ...options,
-      maxRetries: subscription ? subscriptionRoute.maximumRetries : providerRetryLimit,
+      maxRetries: subscription || hosted ? subscriptionRoute.maximumRetries : providerRetryLimit,
       transport: "sse",
       cacheRetention: "none",
       onPayload: async (payload, requestModel) => {
@@ -147,7 +161,9 @@ export function bindInference(
         ) {
           throw new Error("Unqualified native inference payload model");
         }
-        if (pilot) {
+        if (hosted) {
+          requireHostedPayload(actual, role, session);
+        } else if (pilot) {
           requirePilotPayload(actual, pilot);
         } else if (subscription) {
           requireProbePayload(actual);
@@ -155,7 +171,7 @@ export function bindInference(
         return actual;
       },
       onProviderStreamEvent: async (chunk, requestModel) => {
-        const observed = observedUsage(chunk, subscription);
+        const observed = observedUsage(chunk, subscription || hosted);
         if (observed !== undefined) {
           observation.usageSeen = observed;
         }
@@ -171,6 +187,10 @@ export function bindInference(
         let outbound: Request;
         try {
           const headers = new Headers(request.headers);
+          if (hosted) {
+            headers.delete("openai-organization");
+            headers.delete("openai-project");
+          }
           headers.set(sendIdentityHeader, id);
           outbound = oneShotRequest(request, headers, signal);
         } catch (error) {

@@ -52,7 +52,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 /** Recursively checks decoded native request data including JSON-encoded tool arguments and outputs. */
-function hasPrivatePath(value: unknown, paths: readonly string[]): boolean {
+export function hasPrivatePath(value: unknown, paths: readonly string[]): boolean {
   if (typeof value === "string") {
     const normalized = value.replace(/\\+/gu, "/").toLowerCase();
     return paths.some((path) => normalized.includes(path.replace(/\\+/gu, "/").toLowerCase()));
