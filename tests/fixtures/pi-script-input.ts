@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 export type ProviderMode =
+  | "request"
   | "pilot-plan"
   | "approve"
   | "high-approve"
