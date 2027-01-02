@@ -9,6 +9,7 @@ import { checkDocker, dockerIdentity, reconcileCheck } from "./check-docker.js";
 import { stageCheck } from "./check-input.js";
 import { ObservationKind } from "./check-observations.js";
 import { draftCheck, stageProbe } from "./draft-probe.js";
+import { registeredTask } from "./draft-task.js";
 import type { RequestDraft } from "./request-draft.js";
 
 const ownerPrefixLength = 32;
@@ -19,7 +20,7 @@ export const baselineFailed =
 /** An approval needs a genuine, independently observed regression on the pinned source. */
 export async function baseline(
   draft: RequestDraft,
-  input: { project: string; root: string; original: string; directory: string; base: string },
+  input: Parameters<typeof registeredTask>[0] & { project: string; original: string },
   token: string,
 ) {
   const { project, root, original, directory, base } = input;
@@ -34,6 +35,7 @@ export async function baseline(
     requireWorkspaceDigest(root, original, "Original project changed");
   };
   unchanged();
+  const { requirementsDigest } = await registeredTask(input, draft, check);
   const owner = artifactDigest({ token, original, check });
   const id = owner.slice(0, ownerPrefixLength);
   const docker = checkDocker(directory, dockerIdentity(directory));
@@ -58,6 +60,7 @@ export async function baseline(
       .flatMap((o, i) => (o.passed ? [] : [i + 1]));
     return {
       original,
+      requirementsDigest,
       checkDigest: artifactDigest(check),
       imageId: profile.imageId,
       failures,

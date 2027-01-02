@@ -1,19 +1,14 @@
-import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { artifactDigest } from "./bindings.js";
-import { git, requireWorkspaceDigest } from "./candidate.js";
-import { discoveryFiles } from "./discovery.js";
-import { draftCheck, stageProbe } from "./draft-probe.js";
+import { git } from "./candidate.js";
+import { draftCheck } from "./draft-probe.js";
 import { ReservationStatus } from "./inference-budget.js";
-import { draftTasks } from "./request-artifacts.js";
 import { ResponseKind } from "./request-draft.js";
 import type { RequestReply } from "./request-owner.js";
 import { revisitRequest } from "./request-start.js";
-import { requiresArchitecture } from "./risk.js";
 import { Role } from "./roles.js";
 import type { StartRequest } from "./start-inputs.js";
-import { selectedTask } from "./task-view.js";
 
 /** An explicit developer decision, bound to one planning turn and the confirmed model. */
 export type DraftApproval = {
@@ -98,59 +93,3 @@ export async function approvedDelivery(
 
 /** The admission pins the reviewed steps, read scope, failing baseline and prior charges. */
 export type DraftSource = Awaited<ReturnType<typeof approvedDelivery>>["source"];
-
-/** Registers a protected check in a disposable intake project, keeping the candidate tree pristine. */
-export async function draftTask(
-  approved: Awaited<ReturnType<typeof approvedDelivery>>,
-  directory: string,
-  root: string,
-  original: string,
-) {
-  const { request, source, check, path } = approved;
-  const { specRoot, change, revision: base } = request;
-  const rootSpec = join(root, specRoot);
-  const allowed = discoveryFiles(root, base, specRoot);
-  if (
-    original !== source.proof.original ||
-    source.readScope.some((file) => !allowed.includes(file)) ||
-    existsSync(join(rootSpec, "harness.json")) ||
-    existsSync(join(rootSpec, "changes", change)) ||
-    existsSync(join(rootSpec, "specs", change))
-  ) {
-    throw new Error("Draft conflicts with existing project policy, change or source");
-  }
-  using scratch = mkdtempDisposableSync(join(directory, "intake-"));
-  const dir = join(scratch.path, specRoot);
-  const proposed = join(dir, "changes", change);
-  mkdirSync(dir, { recursive: true });
-  if (existsSync(rootSpec)) {
-    cpSync(rootSpec, dir, { recursive: true });
-  } else {
-    writeFileSync(join(dir, "config.yaml"), "schema: spec-driven\n", { flag: "wx" });
-  }
-  cpSync(path, proposed, { recursive: true });
-  requireWorkspaceDigest(proposed, source.artifactDigest, "Saved draft changed");
-  const file = join(proposed, "tasks.md");
-  writeFileSync(file, `${draftTasks(approved.draft, [check.name]).join("\n\n")}\n`);
-  writeFileSync(
-    join(dir, "harness.json"),
-    JSON.stringify({
-      checks: [check.name],
-      checkProfiles: { [check.name]: check },
-    }),
-    { flag: "wx" },
-  );
-  stageProbe(scratch.path, check);
-  const selected = await selectedTask(request, scratch.path, specRoot, base);
-  if (
-    requiresArchitecture(selected.risk.level) ||
-    selected.task.id !== "1.1" ||
-    selected.task.writeScope.length !== 1 ||
-    selected.task.writeScope[0] !== check.probe?.file ||
-    selected.checks.length !== 1 ||
-    selected.checks[0]?.name !== check.name
-  ) {
-    throw new Error("Expected one eligible low or medium risk module");
-  }
-  return { ...selected, checks: [check] };
-}
