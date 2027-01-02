@@ -41,3 +41,9 @@ Both unattended command tests passed on Node 24.22.3. The signed-zero provider e
 The picker lists literal examples alongside the proposed steps. Review implementation opens a second confirmation with the original commit, billing route and remaining allowance. Save and Cancel stay first. The command reuses Pi SelectList and the existing delivery controls and progress view. It never applies the patch to the operator's project.
 
 The controlled terminal case removed the fixture's OpenSpec root, selected private setup and declined the final confirmation. It reopened the same request and explicitly approved it. The native edit, Docker checks and fresh Review finished in twelve original-budget submissions. The printed patch contained the fix and the original Git status was clean. All four new and existing request prompt cases passed.
+
+## Hosted path rehearsal
+
+A disposable project with no OpenSpec root used a Canadian-cents formatter, an erased TypeScript type import and five examples covering signed zero, ordinary zero, a real negative, null and omitted input. A test-only interceptor supplied every Responses event under a disposable profile. No call reached a model provider.
+
+Three provider and terminal cases passed. The new case reached the accepted patch through the interactive command. It confirmed twelve remaining submissions after two discovery requests and finished at eight total. The original checkout stayed clean and the chosen API key marker stayed out of both streams.
