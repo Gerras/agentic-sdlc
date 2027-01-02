@@ -20,3 +20,17 @@ read the copied test file. The same controlled case with the standard
 `022` mask succeeded, and all eleven command and start tests passed
 unchanged. The private state directory and the check mount have different
 access requirements. No host permissions or Docker policy were relaxed.
+
+## Check inputs with private checkout permissions
+
+The new production CLI case inherited a restrictive mask from its parent.
+It failed before this correction. The supervisor now creates a private
+staging directory and mounts only the inner copy. On POSIX the copy gives
+the container user read access, preserves executable bits and is verified
+against the candidate digest. The sealed checkout stays private and the
+container keeps its read-only mount, non-root user and network isolation.
+
+All 18 focused startup, profile and check interruption cases passed on
+Linux, including the new run with mask `077`. The test observed the
+passing check and confirmed the original check and staging parent were
+still inaccessible to group and other users.

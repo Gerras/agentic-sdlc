@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { recoveryProject, reportOf } from "./fixtures/pi-recovery.js";
 import { launch } from "./fixtures/pi-start.js";
 
 test("production Pi start accepts a checked candidate", async (context) => {
@@ -161,5 +162,32 @@ test("native Pi tool_call blocks denied metadata probes while quoted and accente
   );
   for (const name of ["read", "edit", "write"]) {
     assert.equal(readFileSync(join(probe.root, `${name}.txt`), "utf8"), "outside sentinel\n");
+  }
+});
+
+test("private checkout files remain private while the isolated check can read its copy", async (t) => {
+  const run = await recoveryProject(t, "approve");
+  const mask = process.umask(0o077);
+  let start: ReturnType<typeof run.startRun>;
+  try {
+    start = run.startRun();
+  } finally {
+    process.umask(mask);
+  }
+  const result = await start.done;
+  assert.equal(result.code, 0, result.stderr);
+  const report = reportOf(result.stdout);
+  const [check] = report.attempts[0]?.checks ?? [];
+  assert.ok(check?.passed);
+  assert.equal(check.profile.user, "65534:65534");
+  if (process.platform !== "win32") {
+    const root = join(run.target.state, report.runId);
+    const privatePaths = [
+      join(root, "candidate", "checks", "quantity.test.mjs"),
+      join(root, `check-input-${check.binding.invocationId}`),
+    ];
+    for (const path of privatePaths) {
+      assert.equal(statSync(path).mode & 0o077, 0);
+    }
   }
 });
