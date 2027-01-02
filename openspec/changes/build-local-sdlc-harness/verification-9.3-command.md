@@ -34,3 +34,18 @@ All 18 focused startup, profile and check interruption cases passed on
 Linux, including the new run with mask `077`. The test observed the
 passing check and confirmed the original check and staging parent were
 still inaccessible to group and other users.
+
+## Change inspection and history
+
+The installed picker previously displayed only the selected tasks even
+when the change had two waiting runs. The selected change now shows
+the existing Durable history in start order, including the latest run,
+status and available relative report links. Redirected listing keeps its
+existing JSON shape. The default state location is outside the project.
+The operator can point to an existing external directory.
+
+All four command cases passed. Two waiting runs remained at four total
+controlled requests. A replaced private report did not affect either
+status and stayed untouched. The view omitted the marker, token and
+absolute state path. An in-project state setting was refused without
+creating the directory or sending a request.
