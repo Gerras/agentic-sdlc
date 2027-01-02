@@ -10,6 +10,7 @@ import { Workflow } from "./durable-contract.js";
 import { databaseFile, ownRun, RunBusyError } from "./durable-host.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import type { OperatorInput } from "./operator-response.js";
+import { routeDigest } from "./pi-model.js";
 import { readSavedPlan } from "./plan-source.js";
 import { initializePi } from "./roles.js";
 import type { ReservedStart } from "./run-admission.js";
@@ -91,10 +92,7 @@ async function prepareStart(
     : await selectedTask(request, root, specRoot, base, pilot);
   if (!pilot) {
     const pi = await initializePi(profile, model).catch(initializationFailure);
-    if (
-      artifactDigest(pi.model) !== modelDigest ||
-      inferenceEndpoint(pi.model.baseUrl) !== endpoint
-    ) {
+    if (routeDigest(pi.model) !== modelDigest || inferenceEndpoint(pi.model.baseUrl) !== endpoint) {
       throw new Error("Admitted qualification model route changed");
     }
   }

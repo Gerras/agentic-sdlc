@@ -6,6 +6,7 @@ import { git } from "./candidate.js";
 import { Workflow } from "./durable-contract.js";
 import { hostedApi } from "./hosted-provider.js";
 import { inferenceEndpoint } from "./inference-transport.js";
+import { routeDigest } from "./pi-model.js";
 import { admitPilot } from "./pilot-admission.js";
 import { resolvePiModel } from "./roles.js";
 import { subscriptionRoute } from "./subscription-policy.js";
@@ -153,7 +154,7 @@ export async function resolveStart(request: StartRequest) {
     throw new Error("Hosted delivery requires interactive model and billing confirmation");
   }
   const endpoint = local ? inferenceEndpoint(local.baseUrl) : subscriptionRoute.endpoint;
-  const modelDigest = artifactDigest(local ?? subscriptionRoute);
+  const modelDigest = local ? routeDigest(local) : artifactDigest(subscriptionRoute);
   const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");

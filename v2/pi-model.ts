@@ -1,7 +1,16 @@
 import { join } from "node:path";
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { hostedChoice, hostedHint, hostedKey, hostedPi, hostedProfile } from "./hosted-provider.js";
+import { artifactDigest } from "./bindings.js";
+import { planAccess, planModel } from "./chatgpt.js";
+import {
+  hostedApi,
+  hostedChoice,
+  hostedHint,
+  hostedKey,
+  hostedPi,
+  hostedProfile,
+} from "./hosted-provider.js";
 
 /** Resolves the allowed local model using the native catalog without contacting a provider. */
 function localModel(modelRuntime: ModelRuntime, selection: string) {
@@ -53,10 +62,37 @@ export async function initializePi(profile: string, selection: string) {
   return { modelRuntime, model, profile };
 }
 
+/** Pins subscription billing explicitly while preserving all existing paid and loopback receipts. */
+export function routeDigest(model: Awaited<ReturnType<typeof resolvePiModel>>) {
+  return artifactDigest(
+    planModel(model.provider, model.id) && model.api === hostedApi
+      ? { model, billing: "chatgpt-plan" }
+      : model,
+  );
+}
+
 /** Checks the original hosted credential before releasing a pause or consuming a scoped decision. */
-export function requireHostedAccess(admission: { profile: string; model: string }) {
+export async function requireHostedAccess(admission: {
+  profile: string;
+  model: string;
+  modelDigest?: string;
+}) {
   const choice = hostedChoice(admission.model);
-  if (choice && (admission.profile !== hostedProfile() || !hostedKey(choice))) {
+  if (!choice) {
+    return;
+  }
+  if (admission.profile !== hostedProfile()) {
+    throw new Error(hostedHint);
+  }
+  if ("plan" in choice) {
+    const selected = await resolvePiModel(admission.profile, admission.model);
+    if (routeDigest(selected) !== admission.modelDigest) {
+      throw new Error(hostedHint);
+    }
+    await planAccess(admission.profile);
+    return;
+  }
+  if (!hostedKey(choice)) {
     throw new Error(hostedHint);
   }
 }

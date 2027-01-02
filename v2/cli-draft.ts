@@ -2,7 +2,7 @@ import { pickRow } from "./cli-picker.js";
 import { controlledDelivery } from "./cli-project.js";
 import { displayedRoute } from "./cli-provider.js";
 import { baselineFailed, checkRequired } from "./draft-baseline.js";
-import { hostedHint } from "./hosted-provider.js";
+import { chatGPTSelection, hostedHint } from "./hosted-provider.js";
 import { safeLabel } from "./progress-activity.js";
 import { type RequestDraft, ResponseKind } from "./request-draft.js";
 import type { startRequest } from "./request-start.js";
@@ -65,7 +65,8 @@ export async function chooseDraft(
   if (!turn) {
     return false;
   }
-  const billing = hosted ? "paid API key" : "loopback";
+  const paid = chatGPTSelection(model) ? "ChatGPT plan" : "paid API key";
+  const billing = hosted ? paid : "loopback";
   const title = turn.approval
     ? "This turn is already approved"
     : `${feedback} sends feedback to ${safeLabel(model)} (${billing})`;

@@ -1,7 +1,9 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { planModel, requirePlanBearer } from "./chatgpt.js";
 import {
   hostedApi,
   hostedModels,
+  hostedProfile,
   requireHostedModel,
   requireHostedPayload,
 } from "./hosted-provider.js";
@@ -183,6 +185,9 @@ export function bindInference(
           throw new Error("Unqualified inference HTTP request");
         }
         const signal = AbortSignal.any([request.signal, budget.signal]);
+        if (hosted && planModel(origin.provider, origin.model)) {
+          requirePlanBearer(hostedProfile(), request.headers.get("authorization"));
+        }
         const id = await budget.reserve(origin);
         let outbound: Request;
         try {

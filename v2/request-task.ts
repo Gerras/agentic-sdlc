@@ -10,6 +10,7 @@ import { budgetAccess } from "./inference-access.js";
 import { Budget, ReservationStatus, readBudget } from "./inference-budget.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { invokeRole } from "./invoke.js";
+import { routeDigest } from "./pi-model.js";
 import { draftArtifacts } from "./request-artifacts.js";
 import { discoveryPrompt, parseDiscovery, ResponseKind } from "./request-draft.js";
 import { roleActivityKey } from "./role-activity.js";
@@ -118,7 +119,7 @@ export const RequestTask = defineTask<RequestInput, PlanningPhase, string>({
       const files = discoveryFiles(root, base, specRoot);
       const pi = await initializePi(profile, model);
       if (
-        artifactDigest(pi.model) !== input.modelDigest ||
+        routeDigest(pi.model) !== input.modelDigest ||
         inferenceEndpoint(pi.model.baseUrl) !== endpoint
       ) {
         throw new Error("Planning route changed");

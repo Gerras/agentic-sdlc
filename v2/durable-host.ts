@@ -157,7 +157,7 @@ export async function ownRun(
       throw new Error("Run close requested");
     }
     if (!observing && !start) {
-      requireHostedAccess(state.admission);
+      await requireHostedAccess(state.admission);
     }
     const paused = originalTask.abortRequested
       ? undefined

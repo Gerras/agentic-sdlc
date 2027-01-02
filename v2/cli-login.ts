@@ -95,7 +95,7 @@ export async function chooseHosted(project: string, change = false) {
     return;
   }
   const choice = hostedChoice(model);
-  if (!choice || settings.drainErrors().length > 0) {
+  if (!choice || !("prefix" in choice) || settings.drainErrors().length > 0) {
     throw new Error(hostedHint);
   }
   if ((!hostedKey(choice) || (change && model === saved)) && !(await login(choice))) {

@@ -1,10 +1,10 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { artifactDigest } from "./bindings.js";
 import { chooseHosted } from "./cli-login.js";
 import { pickRow } from "./cli-picker.js";
 import { hostedApi, hostedHint } from "./hosted-provider.js";
 import { inferenceEndpoint } from "./inference-transport.js";
+import { routeDigest } from "./pi-model.js";
 import { safeLabel } from "./progress-activity.js";
 import { resolvePiModel } from "./roles.js";
 import { outside } from "./start-inputs.js";
@@ -41,7 +41,7 @@ export async function displayedRoute(
   return {
     profile,
     model,
-    expectedModelDigest: artifactDigest(selected),
+    expectedModelDigest: routeDigest(selected),
     endpoint: inferenceEndpoint(selected.baseUrl),
   };
 }

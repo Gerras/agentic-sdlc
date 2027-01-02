@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { EffectiveScenario } from "../src/controller/intake/scenarios.js";
 import type { ReadyIntakeTask } from "../src/controller/intake/tasks.js";
-import { artifactDigest, type Invocation } from "./bindings.js";
+import type { Invocation } from "./bindings.js";
 import type { NamedCheck } from "./check.js";
 import type { DiscoveryInputs } from "./discovery.js";
 import type { DraftSource } from "./draft-intake.js";
@@ -14,6 +14,7 @@ import {
   UnresolvedInferenceError,
 } from "./inference-denial.js";
 import { bindInference } from "./inference-transport.js";
+import { routeDigest } from "./pi-model.js";
 import { type PilotAdmission, pilotFile } from "./pilot-admission.js";
 import { pilotPrivatePaths } from "./pilot-prompt.js";
 import type { PlanSource } from "./plan-source.js";
@@ -70,7 +71,7 @@ export async function deliveryInputs(
   }
   const activity = context.value(roleActivityKey);
   const pi = prepared ?? (await initializePi(admission.profile, admission.model));
-  if (admission.modelDigest && artifactDigest(pi.model) !== admission.modelDigest) {
+  if (admission.modelDigest && routeDigest(pi.model) !== admission.modelDigest) {
     throw new Error("Admitted qualification model route changed");
   }
   return {
