@@ -25,7 +25,7 @@ export const syntheticFinding = "// synthetic independent review finding";
 const syntheticWait = syntheticGuidance[1];
 
 /** Creates native Codex Responses SSE output from synthetic text or tool calls. */
-function sse(items: Record<string, unknown>[]) {
+export function sse(items: Record<string, unknown>[]) {
   const events: object[] = [
     { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
   ];
@@ -81,7 +81,7 @@ function sse(items: Record<string, unknown>[]) {
 }
 
 /** Returns the SDK-native wire tool call format used by Codex SSE. */
-function tool(id: string, name: string, args: object) {
+export function tool(id: string, name: string, args: object) {
   return {
     type: "function_call",
     id: `fc_${id}`,
@@ -93,7 +93,7 @@ function tool(id: string, name: string, args: object) {
 }
 
 /** Returns native assistant text without bypassing the actual Pi session. */
-function text(content: string) {
+export function text(content: string) {
   return sse([
     {
       id: "msg_fixture",

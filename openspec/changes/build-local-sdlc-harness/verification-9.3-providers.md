@@ -11,3 +11,9 @@ An offline probe on Node 24.22.3 confirmed both providers request a secret throu
 Model resolution now lives in `pi-model.ts`. The ordinary environment-configured route continues to require loopback. An API-key start requires an external operator profile and the digest of the model shown for approval. Explicit activation of an open run verifies the original stored key is available before lifting a pause or consuming a decision. Report inspection, cancellation and replay of completed work bypass this check.
 
 The focused routing test also rejected a hosted start without a confirmed digest and blocked a missing credential before activation. No HTTP requests were made.
+
+## Native Responses transport
+
+Two controlled Plans used real Pi sessions, native read tools and Pi Durable with synthetic credentials. Each observed exactly two distinct reservations, two settled POSTs, 50 reported tokens and zero remaining submissions. The fixture checked the exact host, key, model, tool, redirect mode and non-storage flag at the final fetch. No network connection was made.
+
+The transport rejects private host paths before reserving a submission. Hosted roles use the same scoped tools, isolated worker, check summaries and per-request budget accounting as delivery. Ambient organization and project headers are removed from the outgoing request. The interactive authorization screen follows separately.

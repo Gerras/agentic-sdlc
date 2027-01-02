@@ -1,11 +1,11 @@
 import { join } from "node:path";
-
 import { type AcceptedPlan, type Invocation, requirePlan } from "./bindings.js";
 import { digest, seal, stageTree } from "./candidate.js";
 import type { checkResult } from "./check.js";
 import type { inspectCheck } from "./check-container.js";
 import type { CheckLaunch } from "./durable-check.js";
 import type { assessFeature } from "./feature.js";
+import { hostedApi } from "./hosted-provider.js";
 import { type DeliveryInputs, invocation, invokeRole, type RoleReceipt } from "./invoke.js";
 import { pilotFile } from "./pilot-admission.js";
 import { pilotChecks } from "./pilot-prompt.js";
@@ -149,7 +149,10 @@ export async function editCandidate(
       review && {
         reviewedCandidate: repair.previous.candidate,
         review,
-        checks: inputs.pilot ? pilotChecks(repair.previous.checks) : repair.previous.checks,
+        checks:
+          inputs.pilot || inputs.pi.model.api === hostedApi
+            ? pilotChecks(repair.previous.checks)
+            : repair.previous.checks,
       }),
     ...(repair &&
       !review && {

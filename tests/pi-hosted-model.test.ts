@@ -2,18 +2,24 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
+import { artifactDigest } from "../v2/bindings.js";
 import {
   hostedChoice,
   hostedPi,
   hostedProfile,
   requireHostedModel,
 } from "../v2/hosted-provider.js";
-import { requireHostedAccess } from "../v2/pi-model.js";
+import { requireHostedAccess, resolvePiModel } from "../v2/pi-model.js";
+import { start } from "../v2/start.js";
 import { resolveStart } from "../v2/start-inputs.js";
+import { sse, text, tool } from "./fixtures/pi-pilot-script.js";
+import { change, fixture } from "./fixtures/pi-project.js";
+import { messageText, object } from "./fixtures/pi-script-input.js";
 import { createProject } from "./fixtures/project.js";
 
-test("hosted routing uses the selected stored key, ignores project configuration and refuses a different endpoint", async (t) => {
+/** Uses a fresh home for this test process so setup cannot read any operator credentials. */
+function testProfile(t: TestContext) {
   const home = createProject(t);
   for (const [name, value] of Object.entries({
     HOME: home,
@@ -33,6 +39,11 @@ test("hosted routing uses the selected stored key, ignores project configuration
   assert.equal(homedir(), home);
   const profile = hostedProfile();
   mkdirSync(profile, { recursive: true });
+  return profile;
+}
+
+test("hosted routing uses the selected stored key, ignores project configuration and refuses a different endpoint", async (t) => {
+  const profile = testProfile(t);
   const choice = hostedChoice("xai/grok-4.3");
   assert.ok(choice);
   assert.equal(hostedChoice("xai/unqualified"), undefined);
@@ -63,5 +74,88 @@ test("hosted routing uses the selected stored key, ignores project configuration
   const pi = await hostedPi(profile, choice, true);
   const auth = await pi.modelRuntime.getAuth(pi.model);
   assert.equal(auth?.auth.apiKey, "xai-synthetic");
-  await assert.rejects(hostedPi(home, choice, true), /stored API key/u);
+  await assert.rejects(hostedPi(process.cwd(), choice, true), /stored API key/u);
+});
+
+test("both hosted Plans use the approved API key, isolate reads and debit the exact native requests", async (t) => {
+  const profile = testProfile(t);
+  const file = join(profile, "auth.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      xai: { type: "api_key", key: "xai-synthetic" },
+      openai: { type: "api_key", key: "sk-synthetic" },
+    }),
+  );
+  const sends: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: Request) => {
+    assert.equal(input.method, "POST");
+    assert.equal(input.redirect, "error");
+    const payload = object(await input.json());
+    assert.equal(payload.store, false);
+    const xai = payload.model === "grok-4.3";
+    assert.equal(
+      input.url,
+      xai ? "https://api.x.ai/v1/responses" : "https://api.openai.com/v1/responses",
+    );
+    assert.equal(
+      input.headers.get("authorization"),
+      xai ? "Bearer xai-synthetic" : "Bearer sk-synthetic",
+    );
+    assert.ok(!JSON.stringify(payload).includes("synthetic"));
+    assert.ok(Array.isArray(payload.tools) && Array.isArray(payload.input));
+    assert.deepEqual(
+      payload.tools.map((entry) => object(entry).name),
+      ["read"],
+    );
+    const send = input.headers.get("x-agentic-sdlc-send-id");
+    assert.ok(send);
+    sends.push(send);
+    const messages = payload.input.map(object);
+    const body = messageText(object(messages[1]));
+    const request = object(JSON.parse(body.slice(body.indexOf("\n") + 1)));
+    const result = messages.find((entry) => entry.type === "function_call_output");
+    const task = object(request.task);
+    if (result) {
+      assert.match(JSON.stringify(result.output), /formatQuantity/u);
+    }
+    const stream = result
+      ? text(
+          JSON.stringify({
+            binding: request.binding,
+            scenarios: task.scenarios,
+            writeScope: task.writeScope,
+            checks: task.checks,
+            steps: ["Render the quantity correctly."],
+          }),
+        )
+      : sse([tool("read_1", "read", { path: "src/quantity.mjs" })]);
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  });
+  for (const model of ["xai/grok-4.3", "openai/gpt-5.4-mini"]) {
+    const { project, state, base } = fixture(t, "approve");
+    const result = await start({
+      profile,
+      model,
+      project,
+      change,
+      stateDir: state,
+      revision: base,
+      specRoot: "openspec",
+      expectedModelDigest: artifactDigest(await resolvePiModel(profile, model)),
+      workflow: "plan",
+      maximumSubmissions: 2,
+      requestKey: model,
+    });
+    assert.equal(result.status, "planned");
+    assert.ok("budget" in result);
+    assert.deepEqual(
+      result.budget.reservations.map((entry) => entry.sendId),
+      sends.slice(-2),
+    );
+    assert.equal(result.budget.observedUsage.totalTokens, 50);
+    assert.equal(result.budget.remaining, 0);
+    assert.ok(!JSON.stringify(result).includes("-synthetic"));
+  }
+  assert.equal(new Set(sends).size, 4);
 });

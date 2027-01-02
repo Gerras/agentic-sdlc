@@ -4,6 +4,7 @@ import {
   type Extension,
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
+import { hostedSystem } from "./hosted-provider.js";
 import { pilotRoleSystem } from "./pilot-prompt.js";
 import { Role } from "./roles.js";
 import { probeSystem } from "./subscription-policy.js";
@@ -15,6 +16,7 @@ export function resources(
   preflight: ReturnType<typeof candidateTools>["preflight"],
   pilot = false,
   approvedPath?: (toolCallId: string, path: string) => void,
+  hosted = false,
 ): ResourceLoader {
   // The SDK's native tool_call hook runs before its tools resolve or queue filesystem paths.
   const path = "<inline:candidate-path-guard>";
@@ -40,7 +42,7 @@ export function resources(
             try {
               path = await preflight(event.toolName, event.input);
             } catch (error) {
-              if (pilot) {
+              if (pilot || hosted) {
                 return {
                   block: true,
                   reason: "Candidate operation denied; use the approved relative file only.",
@@ -71,9 +73,9 @@ export function resources(
   if (role === Role.SubscriptionProbe) {
     extension.handlers.set("before_agent_start", [async () => ({ systemPrompt: probeSystem })]);
   }
-  if (pilot) {
+  if (pilot || hosted) {
     extension.handlers.set("before_agent_start", [
-      async () => ({ systemPrompt: pilotRoleSystem(role) }),
+      async () => ({ systemPrompt: pilot ? pilotRoleSystem(role) : hostedSystem(role) }),
     ]);
     extension.handlers.set("tool_result", [
       async (event: unknown) => {
