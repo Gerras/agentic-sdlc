@@ -35,6 +35,14 @@ For 9.3, expose `agentic-sdlc start` through the same intake, delivery and resum
 
 **Qualification.** Prove the terminal can be removed with the same workflow decisions and effects. Apply the [native capability check](#decide-what-needs-custom-code) before adding any replacement for Pi functionality. Revisit the presentation boundary only when an actual second consumer or a demonstrated limitation warrants it.
 
+## Free-text intake in 9.3
+
+**Entry.** Offer “Describe a new change” in the Pi picker even when the change list is empty. Accept the same request headlessly. Resolve the repository and revision first. If an OpenSpec root is missing, offer explicit setup and keep the checkout unchanged until authorized. Ask the developer to resolve ambiguous roots. Keep existing change selection and `--workflow plan` for mapped work.
+
+**Exploration.** After the operator authorizes the model and budget, give a fresh Pi `AgentSession` read-only access to an isolated copy of permitted tracked files. Use native Pi search and read tools through the worker. Treat repository instructions as context within trusted policy. Ask only about uncertainty that affects the outcome, scope or verification. Use Pi Durable checkpoints and the existing decision and feedback path so a restart preserves the draft, answers and spend.
+
+**Handoff.** Show a small fix as a short plan with a focused check. Apply the existing design and review gates as risk increases. Reuse stock OpenSpec scaffolding, validation and task binding to turn the proposal into reviewable artifacts in isolation. Resolve checks from trusted project configuration. Where coverage is missing, include the proposed regression test in the review and have the controller validate and protect it before implementation. A proposed check cannot count as a pass or authorize itself. Bind approval to the reviewed plan and base, then reuse the ordinary delivery path. Keep raw prompts and answers out of portable evidence.
+
 ## Prove the loop first
 
 Start one approved, mapped task with `node --run start -- ...` and no runtime-selection flag. In task 6.1 the correct first candidate needs zero repairs. Observe an authorized edit by the Pi implementer in the isolated workspace. Seal that candidate, execute the named independent check against those bytes and give the actual diff, digest and check result to a new read-only Pi reviewer. Accept only if the result and approval identify that digest. Repeat with the prototype dispatcher disabled. Run the same command with Pi unavailable and observe zero role dispatches.

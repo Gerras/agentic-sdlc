@@ -2,7 +2,7 @@
 
 ### Requirement: OpenSpec governs development and execution
 
-Changes to the harness itself and work executed for an adopting project SHALL use the owning project's OpenSpec change for intent, capability scenarios, design where applicable, tasks and acceptance results. The system SHALL identify the repository, OpenSpec root and change before dispatch.
+Changes to the harness itself and work executed for an adopting project SHALL use the owning project's OpenSpec change for intent, capability scenarios, design where applicable, tasks and acceptance results. Before exploration the system SHALL identify the repository, base revision and request. Before dispatching work on a task it SHALL bind the OpenSpec root and validated change.
 
 #### Scenario: Build the harness before a runner exists
 
@@ -16,7 +16,7 @@ Changes to the harness itself and work executed for an adopting project SHALL us
 
 ### Requirement: Start an OpenSpec change from the repository
 
-After installation and repository setup, `agentic-sdlc start` SHALL discover the repository and applicable OpenSpec root from the working directory. It SHALL let the developer select an active change, inspect progress and eligible work, and start or resume through the existing intake and run history. It SHALL use trusted defaults for the qualified supervisor, route and external run storage. Selecting a change SHALL grant no additional permissions or billing authority.
+After installation and repository setup, `agentic-sdlc start` SHALL discover the repository and applicable OpenSpec root from the working directory. It SHALL offer both a new free-text request and selection of an active change, and let developers inspect progress, see eligible tasks and resume from history. It SHALL use trusted defaults for the qualified supervisor, route and external run storage. Selecting a change SHALL grant no additional permissions or billing authority.
 
 #### Scenario: Start from a nested project with several active changes
 
@@ -28,7 +28,7 @@ After installation and repository setup, `agentic-sdlc start` SHALL discover the
 
 #### Scenario: Intake cannot safely choose work
 
-- **WHEN** the developer dismisses selection, the root is ambiguous, no task is eligible or the selected route is unqualified
+- **WHEN** the developer dismisses selection, the root is ambiguous, a selected change has no eligible task or the selected route is unqualified
 - **THEN** the command identifies any missing prerequisite and exits or waits for an explicit choice without dispatch, inference or candidate edits
 - **AND** an unattended invocation with insufficient inputs reports what is missing without waiting for a terminal prompt
 
@@ -37,6 +37,37 @@ After installation and repository setup, `agentic-sdlc start` SHALL discover the
 - **WHEN** the developer selects a change with an older paused run A and a newer run B
 - **THEN** the terminal offers both reports in original start order and distinguishes a new start from resuming A
 - **AND** inspecting either report creates no run, and explicitly resuming A preserves its identity and leaves B latest
+
+### Requirement: Turn a free-text request into a reviewable plan
+
+`agentic-sdlc start` SHALL accept a plain-language bug report or feature request without a prepared change, task ID, scope, check mapping or test supplied by the developer. Planning SHALL respect the selected model, budget and read permissions. The developer SHALL be able to review, revise, save or decline the plan before authorizing implementation.
+
+#### Scenario: No OpenSpec root exists
+
+- **WHEN** the developer describes a change in a Git repository without OpenSpec
+- **THEN** the CLI retains the request and offers setup without requiring the developer to author files
+- **AND** declining setup leaves the checkout unchanged and starts no implementation
+
+#### Scenario: Describe a small bug in a repository with no active change
+
+- **WHEN** the developer selects “Describe a new change”, reports a display bug and authorizes planning
+- **THEN** Pi inspects relevant committed code, project guidance, specs and tests within the permitted scope
+- **AND** it presents a short plan citing repository evidence, expected behavior, assumptions, risk, affected files and a targeted regression check
+- **AND** it drafts the applicable OpenSpec artifacts and task mappings without modifying the developer's checkout or starting an implementation worker
+
+#### Scenario: A report has several plausible meanings
+
+- **WHEN** the report says “Negative values look wrong” and the available evidence cannot establish which behavior should change
+- **THEN** the planner asks for an example of actual and expected output before settling on a fix
+- **AND** an unattended command returns the question and a resumable checkpoint without blocking on input or editing code
+
+#### Scenario: Approve only the reviewed proposal
+
+- **WHEN** the developer saves a draft, requests a revision or dismisses the prompt
+- **THEN** the draft remains inspectable after restart and no implementation starts
+- **WHEN** the developer approves the current plan and its scope
+- **THEN** the controller validates the exact revision, task dependencies, risk, grants and independent checks before releasing work through the existing delivery workflow
+- **AND** stale approval or a missing required check blocks implementation and identifies what needs attention
 
 ### Requirement: Intake binds work to effective scenarios and dependencies
 
