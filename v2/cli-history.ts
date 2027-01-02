@@ -12,7 +12,7 @@ import { outside } from "./start-inputs.js";
 import { RunStatus } from "./workflow-state.js";
 
 /** Resolves an operator-owned location before touching any database or creating directories. */
-function stateDirectory(project: string) {
+export function stateDirectory(project: string) {
   const directory = process.env.AGENTIC_SDLC_STATE_DIR ?? join(homedir(), ".agentic-sdlc", "runs");
   if (!isAbsolute(directory) || !outside(project, directory)) {
     throw new Error("Expected absolute external state directory");

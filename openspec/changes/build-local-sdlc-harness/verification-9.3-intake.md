@@ -27,3 +27,7 @@ The controlled run reopened the question unchanged, refused a conflicting start 
 ## First bug report fixture
 
 The test project contains a currency formatter, a nested config and no prepared change, mapping or test. A synthetic loopback model receives only the free-text report before it asks for a reproduction. Native find and read run again in the second session. The proposed regression covers negative zero, a real negative amount and a missing value. This verifies the handoff to a draft. A scripted model does not demonstrate diagnosis quality or a passing fix.
+
+## Unattended command
+
+The compiled entry point test and all three prior command cases passed. A controlled loopback start with no prepared change returned a question and one token. Inspection and replay used zero additional submissions. The same request resumed in a new process with the supplied example and returned a draft without a token at the six-send limit. Mixed delivery flags and duplicate input failed before admission. Unattended hosted use is disabled.
