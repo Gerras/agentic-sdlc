@@ -13,3 +13,9 @@ Two offline tests passed on Node 24.22.3. Synthetic markers covered an ambient A
 The approved OpenAI plan models are GPT-6.2 Sol and GPT-5.4, subject to the signed-in account's visible model list. Paid OpenAI and xAI selections keep their earlier IDs and digests. The subscription digest explicitly includes plan billing. Approval, revision, resume and role activation require the original selection, and each outbound plan request must carry the current OAuth bearer before a submission is reserved.
 
 Investigation of a failed controlled Plan showed that Pi places tools in an initial developer declaration on GPT-6.2 Sol. The existing payload validation now accepts that native shape when the physical model supports it and checks the exact tool names. The old key test's synchronous exception assertion was changed to await the now asynchronous access guard. All five focused cases passed. Four simulated model selections made two distinct metered requests each, with a native read and zero unused allowance. No remote inference took place.
+
+## Installed command
+
+The terminal offers Sign in with ChatGPT separately from paid key entry. Pi's native login manages registration, state, callback, token exchange and refresh. Its trusted settings supply a stable installation ID. The operator opens the sign-in link and only Pi receives the hidden redirect. Escape cancels and no browser is launched. Role dispatch and the final confirmation use the original named selection.
+
+The controlled first-use rehearsal reached the ChatGPT plan confirmation, cancelled without inference and remembered the selection in a second project. Five other command and request prompt tests passed. The next test change retains that rehearsal. Account access and model availability still require separate, explicitly authorized live qualification.

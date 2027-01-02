@@ -30,7 +30,7 @@ In an interactive terminal, use the arrow keys and Enter to inspect a change. Es
 
 The change view includes prior runs in start order. It labels the most recently started run and shows report references relative to the state directory. The installed picker uses `~/.agentic-sdlc/runs` by default. Set `AGENTIC_SDLC_STATE_DIR` to a private absolute directory outside the project to see runs created with that `--state-dir`. Select a **Report** row to inspect a compact summary directly from Pi Durable, even without a model configured. Inspection never resumes a run or rewrites its report and patches.
 
-For explicit task inspection run the second command at the Git root. Substitute your change name and add `--spec-root apps/store/openspec` for a nested root. The [task mapping and check requirements](v2/README.md#run-the-delivery-workflow) apply. Explicit options go to the existing Pi workflow. The local model route uses a controlled loopback endpoint. Subscription delivery remains restricted to the supervised pilot.
+For explicit task inspection run the second command at the Git root. Substitute your change name and add `--spec-root apps/store/openspec` for a nested root. The [task mapping and check requirements](v2/README.md#run-the-delivery-workflow) apply. Explicit options go to the existing Pi workflow. The local model route uses a controlled loopback endpoint. The older Codex subscription command remains restricted to the supervised pilot. The ordinary picker uses the separate Sign in with ChatGPT flow.
 
 ## Describe a bug or feature
 
@@ -59,7 +59,11 @@ Use a fresh request key for a different report. Repeating an identical start key
 
 For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run-the-delivery-workflow). For a local model, set `AGENTIC_SDLC_PI_PROFILE` to the absolute path of a trusted Pi profile outside the adopting repository. Set `AGENTIC_SDLC_PI_MODEL` to its `provider/model` entry for a local OpenAI-compatible server at `http://127.0.0.1:<port>/v1`. Keep `models.json` and any `auth.json` as ordinary private files. Leave both unset to use the hosted picker.
 
-For hosted use, choose OpenAI or xAI and enter a provider API key at the hidden prompt. This uses **paid API access**. A ChatGPT subscription and a Codex sign-in do not pay for these calls. Pi stores the key and model choice under `~/.agentic-sdlc/pi` outside your project. Protect that directory as private. The next project can reuse the same choice. Select **Change model or key** at confirmation to switch, or choose the same model to replace its key. Cancel leaves the saved settings in place and spends no submissions. Resume retains the original model. The picker never switches from the supervised subscription to API billing.
+For **ChatGPT plan usage**, select **Sign in with ChatGPT**. Open the printed OpenAI link yourself and authorize plan access. If the callback cannot complete, paste the final redirect URL only into Pi’s hidden terminal prompt. Keep both URLs private. Pi lists the supported models visible to your account. Pick one, then verify **ChatGPT plan** on the confirmation screen. Plan limits apply. A missing login, failed refresh or unavailable model stops the request. The command cannot switch that run to an API key. Pi uses its own login and never reads your Codex credentials.
+
+For **paid API access**, choose an OpenAI or xAI entry marked **API key**. Enter its key at the hidden prompt. The provider bills that API account separately.
+
+Pi remembers the selected model outside the project in `~/.agentic-sdlc/pi`. Protect that directory, including the separate ChatGPT and API key credentials. Select **Change model or key** at confirmation to switch providers for a new run or reconnect the selected login. Cancel leaves the saved settings in place without sending a model request. Resume retains the original model and billing mode.
 
 1. Run `agentic-sdlc start` in your project. Choose a change and an eligible task.
 2. Check the commit, task, model and submission limit. The default is **Cancel**. Select **Start** and press Enter to authorize delivery. This uses the existing 64-submission limit for a single task. For local delivery you can use explicit options for a lower limit.

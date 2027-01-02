@@ -1,10 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { Input, ProcessTerminal, Text, TuiMainScreen } from "@earendil-works/pi-tui";
+import { chatGPTLabel, planCredential } from "./chatgpt.js";
+import { choosePlanModel } from "./cli-chatgpt.js";
 import { pickRow } from "./cli-picker.js";
-import { runPrompt } from "./cli-prompt.js";
+import { hiddenInput } from "./cli-prompt.js";
 import {
+  chatGPTSelection,
   type HostedModel,
   hostedChoice,
   hostedHint,
@@ -15,27 +17,11 @@ import {
 } from "./hosted-provider.js";
 import { outside } from "./start-inputs.js";
 
-/** Routes keys through Pi's native editor without adding the secret input to the rendered tree. */
-async function hiddenKey(choice: HostedModel) {
-  const ui = new TuiMainScreen(new ProcessTerminal());
-  const input = new Input();
-  const pending = Promise.withResolvers<string | undefined>();
-  input.onSubmit = (value) => pending.resolve(value.trim());
-  input.onEscape = () => pending.resolve(undefined);
-  ui.addChild(
-    new Text(
-      `API key for ${choice.provider} (hidden) | Paste and press Enter to save in your private Pi profile | Esc cancels`,
-      0,
-      0,
-    ),
-  );
-  ui.setFocus(input);
-  return runPrompt(ui, pending, true);
-}
-
 /** Delegates provider login and storage to Pi, accepting only an explicit literal key. */
 async function login(choice: HostedModel) {
-  const key = await hiddenKey(choice);
+  const key = await hiddenInput(
+    `API key for ${choice.provider} (hidden) | Paste and press Enter to save in your private Pi profile | Esc cancels`,
+  );
   if (!key) {
     return false;
   }
@@ -82,8 +68,14 @@ export async function chooseHosted(project: string, change = false) {
     label: `${provider}/${id}`,
     description: "API key | paid usage",
   }));
-  const model =
-    change || !hostedChoice(saved)
+  available.push({
+    value: chatGPTLabel,
+    label: chatGPTLabel,
+    description: "Use your plan | no API key",
+  });
+  const savedPlan = chatGPTSelection(saved);
+  const selected =
+    change || !hostedChoice(saved) || (savedPlan && !planCredential(profile))
       ? await pickRow(
           "Choose a Pi model | remembered across projects",
           available,
@@ -91,14 +83,22 @@ export async function chooseHosted(project: string, change = false) {
           "selects",
         )
       : saved;
+  const model =
+    selected === chatGPTLabel
+      ? await choosePlanModel(profile, settings, change && savedPlan)
+      : selected;
   if (!model) {
     return;
   }
   const choice = hostedChoice(model);
-  if (!choice || !("prefix" in choice) || settings.drainErrors().length > 0) {
+  if (!choice || settings.drainErrors().length > 0) {
     throw new Error(hostedHint);
   }
-  if ((!hostedKey(choice) || (change && model === saved)) && !(await login(choice))) {
+  if (
+    "prefix" in choice &&
+    (!hostedKey(choice) || (change && model === saved)) &&
+    !(await login(choice))
+  ) {
     return;
   }
   if (model !== saved) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context, withContextValue } from "@earendil-works/chord/context";
 import { Input, ProcessTerminal, Text, TuiMainScreen } from "@earendil-works/pi-tui";
+import { chatGPTHint } from "./chatgpt.js";
 import { chooseDraft, showProbe } from "./cli-draft.js";
 import { stateDirectory } from "./cli-history.js";
 import { pickRow } from "./cli-picker.js";
@@ -213,7 +214,11 @@ export async function describe(
     );
     await review(project, stateDir, result, context);
   } catch (error) {
-    console.error(error instanceof Error && error.message === hostedHint ? hostedHint : hint);
+    console.error(
+      error instanceof Error && [hostedHint, chatGPTHint].includes(error.message)
+        ? hostedHint
+        : hint,
+    );
     process.exitCode = 1;
   } finally {
     await display.close();
