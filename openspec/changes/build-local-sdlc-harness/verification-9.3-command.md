@@ -128,3 +128,17 @@ from an empty adopting directory. The nine other command cases passed with
 the repacked executable. Both protected source help scenarios passed.
 The direct compiled `node --run start -- --help` output matched the
 previous build byte for byte.
+
+## Git index comparison
+
+The first local full run flagged the existing isolation test at the raw
+index comparison. A focused run reproduced the failure on Git 2.34.1.
+The bytes matched immediately after delivery and after
+`git --no-optional-locks status`. Running ordinary `git status` then
+changed the bytes. Both the isolation and terminal acceptance tests now
+disable optional index refreshes on their before and after status reads.
+The raw index, worktree and staged status assertions remain in place.
+
+All five isolated delivery and terminal replay cases passed with the
+read-only status flag, including the original failure. This correction
+changes only the tests and this evidence.
