@@ -16,6 +16,7 @@ const catalogRetryMs = 25;
 export type StartIdentity = {
   planningOnly?: true;
   fromPlan?: string;
+  draftDigest?: string;
   requestKey: string;
   fingerprint: string;
   /** Present only for local starts that explicitly selected the Review exhaustion gate. */
