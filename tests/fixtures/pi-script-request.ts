@@ -1,13 +1,30 @@
 import assert from "node:assert/strict";
 import { messageText, object, tool } from "./pi-script-input.js";
 
+export const requestPath = "app/src/amount.ts";
+export const requestSteps = ["Normalize the displayed zero before adding its sign."];
+
+/** Supplies literal examples only when the controlled request explicitly asks for them. */
+function proposedProbe(request: string) {
+  const passing = { args: [-1.01], expected: "-$1.01" };
+  const cases = request.includes("Already passes.")
+    ? [passing]
+    : [
+        { args: [{ negativeZero: true }], expected: "$0.00" },
+        { args: [-0.001], expected: "$0.00" },
+        passing,
+        { args: [], expected: "" },
+      ];
+  return { file: requestPath, exportName: "formatAmount", cases };
+}
+
 /** Asks for a reproduction before inferring signed zero from the developer's answer. */
 export function requestReply(tools: unknown[], messages: Record<string, unknown>[], text: string) {
   assert.deepEqual(tools.map((item) => object(object(item).function).name).sort(), [
     "find",
     "read",
   ]);
-  const path = "app/src/amount.ts";
+  const path = requestPath;
   const req = object(JSON.parse(text));
   const previous = req.previous;
   assert.ok(Array.isArray(previous));
@@ -37,7 +54,10 @@ export function requestReply(tools: unknown[], messages: Record<string, unknown>
     };
   }
   assert.match(JSON.stringify(previous), /-\$0.00/u);
+  const { request } = req;
+  assert.ok(typeof request === "string");
   const draft = {
+    ...(request.includes("Use examples.") && { probe: proposedProbe(request) }),
     kind: "draft",
     change: "fix-amount-display",
     summary: "Normalize signed zero when formatting currency.",
@@ -46,7 +66,7 @@ export function requestReply(tools: unknown[], messages: Record<string, unknown>
     risk: "Only change display logic.",
     files: [path],
     evidence: [path],
-    steps: ["Normalize the displayed zero before adding its sign."],
+    steps: requestSteps,
     when: "A negative amount rounds to zero cents",
     regression: "Expect $0.00 for -0.001, keep -$1.01 for -1.01 and leave missing values blank.",
   };
