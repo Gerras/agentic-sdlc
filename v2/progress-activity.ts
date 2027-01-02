@@ -102,13 +102,13 @@ export function roleProgress(activity: RoleActivity) {
     case ActivityKind.Role:
       return `Role ${role} | ${safeLabel(activity.provider)}/${safeLabel(activity.model)} | effort ${safeLabel(activity.effort)}`;
     case ActivityKind.ToolStart: {
-      const tool = ["read", "edit", "write"].includes(activity.tool)
+      const tool = ["find", "read", "edit", "write"].includes(activity.tool)
         ? activity.tool
         : "unavailable";
       return `Provisional ${role} tool ${tool}: started`;
     }
     case ActivityKind.ToolEnd: {
-      const tool = ["read", "edit", "write"].includes(activity.tool)
+      const tool = ["find", "read", "edit", "write"].includes(activity.tool)
         ? activity.tool
         : "unavailable";
       return `Provisional ${role} tool ${tool}: ${activity.error ? "denied or failed" : "completed"}${!activity.error && activity.path ? ` ${safeLabel(activity.path)}` : ""}`;
