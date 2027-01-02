@@ -5,9 +5,11 @@ import { TaskStatus } from "./durable-contract.js";
 import { describeReport } from "./durable-report.js";
 import { safeLabel } from "./progress-activity.js";
 import { interactiveReport } from "./progress-view.js";
+import { pauseBinding } from "./run-control.js";
 import { HistoryStatus, history, readStoredRun } from "./run-history.js";
 import { findStart } from "./start-catalog.js";
 import { outside } from "./start-inputs.js";
+import { RunStatus } from "./workflow-state.js";
 
 /** Resolves an operator-owned location before touching any database or creating directories. */
 function stateDirectory(project: string) {
@@ -91,4 +93,25 @@ export async function inspectHistory(
     task.state.status !== TaskStatus.Terminal,
   );
   console.log(JSON.stringify(interactiveReport(summary), null, 2));
+  if (
+    task.state.status === TaskStatus.Terminal ||
+    state.admission.pilot ||
+    summary.status !== RunStatus.Paused
+  ) {
+    return;
+  }
+  const { base, profile, model, modelDigest, endpoint, task: work } = state.admission;
+  return {
+    runId,
+    directory,
+    base,
+    taskId: work.id,
+    profile,
+    model,
+    modelDigest,
+    endpoint,
+    remaining: budget.remaining,
+    held: budget.held,
+    binding: pauseBinding(state, budget, task.state.checkpoint),
+  };
 }

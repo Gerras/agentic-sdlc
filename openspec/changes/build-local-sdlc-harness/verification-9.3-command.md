@@ -75,3 +75,19 @@ chosen UUID without reading or replacing the private files. No decision
 token, absolute state path or injected report marker appeared. Both runs
 remained at four controlled requests in total. All seven command tests
 passed with the new choices.
+
+## Resuming an older pause
+
+A confirmed local pause can continue through the existing resume route.
+An ephemeral Pi Chord context value carries the displayed selection to
+the exclusive owner. It compares admission, root task, pending request,
+checkpoint and budget before lifting the pause. No additional durable
+state, task type, operator decision or scheduling policy is required.
+
+The local CLI proof paused run A during its fourth submission, in Implement, then
+accepted a newer B. Reading both reports and declining Resume cost
+nothing. A different profile was refused. Explicit Resume accepted A
+with its original UUID and one held request still counted against eight.
+The original order, B's latest marker and B's report bytes were unchanged.
+An intervening resume invalidated an open confirmation while preserving
+the original Plan decision and its two submissions. No live profile was used.

@@ -41,6 +41,12 @@ For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run
 3. Watch Pi plan, edit the isolated checkout, check the candidate and review it. Press `p` to pause, Ctrl+X to cancel or Ctrl+C to close.
 4. Inspect the private report and candidate patch under the displayed run UUID in the state directory. The command leaves your working tree untouched. Acceptance covers only the selected task.
 
+## Resume a paused task
+
+Run `agentic-sdlc start` again and choose the same change. Select its **Report** row, even if another run is newer. A local paused run with the original profile and model offers **Resume** after displaying the summary. Check the original commit, UUID, remaining submissions and held requests. Cancel is the default.
+
+Resume continues from the saved checkpoint. It keeps the original budget and start order. Any pending approval still needs its own decision. Use the explicit resume and decision commands in `agentic-sdlc start --help` for other waiting states.
+
 ## Save a Plan before deciding to run it
 
 Inspection needs no Pi profile. Planning makes model requests. For a mapped low- or medium-risk task, configure the local profile and model as described in the [workflow guide](v2/README.md#run-the-delivery-workflow). Run this from the adopting Git root with a private state directory outside the repository.
