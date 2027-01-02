@@ -24,13 +24,22 @@ agentic-sdlc start --list-tasks --change fix-quantity
 agentic-sdlc start --help
 ```
 
-Bare `start` reads the Git commit at HEAD without contacting a model or modifying the working tree. It looks for a committed `openspec/config.yaml` or `config.yml`. When there are several roots, run it inside the relevant subproject. Redirect stdout for the change list as JSON.
+Bare `start` begins by inspecting the Git commit at HEAD without contacting a model or modifying the working tree. It looks for a committed `openspec/config.yaml` or `config.yml`. When there are several roots, run it inside the relevant subproject. Redirect stdout for the change list as JSON.
 
 In an interactive terminal, use the arrow keys and Enter to inspect a change. Escape closes the picker. Selecting a change shows task eligibility and dependencies or tells you which planning inputs are missing. It grants no permission to edit.
 
 The change view includes prior runs in start order. It labels the most recently started run and shows report references relative to the state directory. The installed picker uses `~/.agentic-sdlc/runs` by default. Set `AGENTIC_SDLC_STATE_DIR` to a private absolute directory outside the project to see runs created with that `--state-dir`. Opening the view never resumes a run.
 
 For explicit task inspection run the second command at the Git root. Substitute your change name and add `--spec-root apps/store/openspec` for a nested root. The [task mapping and check requirements](v2/README.md#run-the-delivery-workflow) apply. Explicit options go to the existing Pi workflow. The local model route uses a controlled loopback endpoint. Subscription delivery remains restricted to the supervised pilot.
+
+## Run one eligible task
+
+For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run-the-delivery-workflow). Set `AGENTIC_SDLC_PI_PROFILE` to the absolute path of a trusted Pi profile outside the adopting repository. Set `AGENTIC_SDLC_PI_MODEL` to its `provider/model` entry for a local OpenAI-compatible server at `http://127.0.0.1:<port>/v1`. Keep `models.json` and any `auth.json` as ordinary private files. Without those environment settings the picker ends after inspection.
+
+1. Run `agentic-sdlc start` in your project. Choose a change and an eligible task.
+2. Check the commit, task, model and submission limit. The default is **Cancel**. Select **Start** and press Enter to authorize local delivery. This uses the existing 64-submission limit for a single task. Use explicit options for a lower limit.
+3. Watch Pi plan, edit the isolated checkout, check the candidate and review it. Press `p` to pause, Ctrl+X to cancel or Ctrl+C to close.
+4. Inspect the private report and candidate patch under the displayed run UUID in the state directory. The command leaves your working tree untouched. Acceptance covers only the selected task.
 
 ## Save a Plan before deciding to run it
 

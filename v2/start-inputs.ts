@@ -24,6 +24,8 @@ export interface StartRequest {
   stateDir?: string;
   profile: string;
   model: string;
+  /** Matches a route displayed before interactive authorization. */
+  expectedModelDigest?: string;
   awaitRepairApproval?: boolean;
   awaitPlanApproval?: boolean;
   awaitExhaustionDecision?: boolean;
@@ -33,7 +35,7 @@ export interface StartRequest {
   subscriptionDelivery?: boolean;
 }
 
-const defaultSubmissionLimit = 64;
+export const defaultSubmissionLimit = 64;
 
 /** Rejects an evidence directory inside the adopting checkout. */
 export function outside(project: string, path: string) {
@@ -141,10 +143,6 @@ export async function resolveStart(request: StartRequest) {
         request.awaitRepairApproval,
       )
     : undefined;
-  mkdirSync(stateDir, { recursive: true });
-  if (!outside(project, realpathSync(stateDir))) {
-    throw new Error("The run directory must be outside the project");
-  }
   const profile = pilot ? subscriptionProfile() : canonicalProfile(request.profile);
   const model = pilot ? `${subscriptionRoute.provider}/${subscriptionRoute.model}` : request.model;
   const local = pilot
@@ -155,6 +153,13 @@ export async function resolveStart(request: StartRequest) {
   const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
   if (!Number.isSafeInteger(maximumSubmissions) || maximumSubmissions < 1) {
     throw new Error("Expected a positive maximum submission count");
+  }
+  if (request.expectedModelDigest !== undefined && modelDigest !== request.expectedModelDigest) {
+    throw new Error("Pi initialization failed");
+  }
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  if (!outside(project, realpathSync(stateDir))) {
+    throw new Error("The run directory must be outside the project");
   }
   const identity = {
     ...(request.fromPlan && { fromPlan: request.fromPlan }),

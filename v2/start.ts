@@ -146,6 +146,7 @@ async function prepareStart(
     storeIdentity: randomUUID(),
     ...(request.workflow === Workflow.Plan ? { planningOnly: true as const, modelDigest } : {}),
     ...(saved && { planSource: saved.source, modelDigest }),
+    ...(request.expectedModelDigest && { modelDigest }),
     change: request.change,
     directory,
     project,

@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // Keep the caller's working directory, Pi terminal, signal handlers and process identity.
 const usage =
-  "agentic-sdlc start [options]\nRun start without options to inspect committed changes without starting a run.";
+  "agentic-sdlc start [options]\nRun start without options to inspect committed changes and confirm a local task.";
 const Command = { Start: "start", Help: "--help", ShortHelp: "-h" } as const;
 const [command, ...args] = process.argv.slice(2);
 if (command === Command.Start && args.length === 0) {
   const { browse } = await import("./cli-changes.js");
-  await browse();
+  const selected = await browse();
+  if (selected) {
+    const { selectDelivery } = await import("./cli-project.js");
+    await selectDelivery(selected);
+  }
 } else if (!command || command === Command.Help || command === Command.ShortHelp) {
   console.log(usage);
   console.log("Run agentic-sdlc start --help for task selection, delivery and resume options.");
