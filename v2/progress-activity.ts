@@ -9,15 +9,20 @@ import { DecisionKind, type RunState, RunStatus } from "./workflow-state.js";
 const labelLimit = 160;
 const labelScanLimit = labelLimit * 4;
 
-/** Bounds a displayed label and neutralizes terminal escapes, controls and absolute host paths. */
-export function safeLabel(value: string) {
-  const label = replaceControlCharacters(stripTerminalSequences(value.slice(0, labelScanLimit)))
+/** Sanitizes a length-bounded line before display, masking absolute host paths before wrapping. */
+export function safeLine(value: string) {
+  const label = replaceControlCharacters(stripTerminalSequences(value))
     .replace(/\p{Cf}/gu, " ")
     .trim();
   if (/[A-Za-z]:[\\/]|\\\\|(?:^|[\s("'=])\/(?:\/|[^/\s])/u.test(label)) {
     return "[private label]";
   }
-  return label.slice(0, labelLimit);
+  return label;
+}
+
+/** Keeps progress labels compact without applying the label limit to planner prose. */
+export function safeLabel(value: string) {
+  return safeLine(value.slice(0, labelScanLimit)).slice(0, labelLimit);
 }
 
 /** Reports separate reserved, spent and observed quantities from the native budget document. */

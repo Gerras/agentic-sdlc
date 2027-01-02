@@ -49,3 +49,11 @@ The combined source at `62968705f13c0ab62f724580f1d0800240bcac0d` passed a froze
 A second clean worktree produced a private tarball with SHA-256 `01548705e4f07b1f8cf42e3aa8484e1d6850312465a819762515445ad37bb3cd`. Bun installed it under an isolated directory. The unattended case passed first. Five interactive cases initially failed because the scratch terminal fixture matched the compiled entry path and Bun invoked a symlink instead. Resolving the entry path in the scratch fixture enabled the intended simulated terminal. All six cases passed on the same installed package. No personal installation or live model was used.
 
 After planning, a separate comparison ran the original disposable formatter against examples withheld from the planner. For `-0.001` the result was `-$0.00` instead of `$0.00`. For `-1.01` it was `-$1.01` and for a missing amount it was blank. The proposed regression covers all three outcomes. This exercise used synthetic responses and a synthetic repository. The developer's project, provider account and the approval-to-delivery handoff still need separate qualification. Task 9.3 stays open.
+
+## Complete questions and draft fields
+
+The interactive intake used the 160-character progress label limit on planner text even though the schema allows 600 characters per line. A simulated request reproduced two mid-word cutoffs in the question and the regression example. Intake now sanitizes each bounded field before using Pi TUI to wrap it to the terminal width. Status labels keep the existing limit.
+
+The seven focused CLI, request and review cases passed. In the final installed package the synthetic clarification case passed at 45, 80 and 160 columns. It saved the question at three submissions, displayed the complete text on reopen and showed the end of the regression example after an answer at six total. An additional offline check preserved all 600 characters at those widths, masked absolute paths beyond character 160 and removed terminal control sequences.
+
+Tests used Node 24.22.3 on Linux, a frozen Bun 1.4.5 install and disposable repositories. Strict validation passed for all three OpenSpec changes. No live inference was used. Task 9.3 remains open.

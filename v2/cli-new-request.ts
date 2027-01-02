@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context, withContextValue } from "@earendil-works/chord/context";
-import { Input, ProcessTerminal, Text, TuiMainScreen } from "@earendil-works/pi-tui";
+import {
+  Input,
+  ProcessTerminal,
+  Text,
+  TuiMainScreen,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { chatGPTHint } from "./chatgpt.js";
 import { chooseDraft, showProbe } from "./cli-draft.js";
 import { stateDirectory } from "./cli-history.js";
@@ -10,7 +16,7 @@ import { authorizeModel, displayedRoute } from "./cli-provider.js";
 import { currentProject } from "./cli-root.js";
 import { hostedChoice, hostedHint } from "./hosted-provider.js";
 import { shellProgress } from "./progress.js";
-import { safeLabel } from "./progress-activity.js";
+import { safeLabel, safeLine } from "./progress-activity.js";
 import { ResponseKind, requestText } from "./request-draft.js";
 import { planningSubmissionLimit, revisitRequest, startRequest } from "./request-start.js";
 import { roleActivityKey } from "./role-activity.js";
@@ -52,7 +58,15 @@ async function choose(title: string, leave: string, action: string) {
   );
 }
 
-/** Shows only bounded, untrusted proposal text. The full files remain under private state. */
+const defaultColumns = 80;
+
+/** Wraps the complete schema-bounded question or draft field at the current terminal width. */
+function showLine(prefix: string, value: string) {
+  const line = prefix + safeLine(value);
+  console.log(wrapTextWithAnsi(line, process.stdout.columns || defaultColumns).join("\n"));
+}
+
+/** Presents a saved or fresh turn without shortening the text needed to answer or revise it. */
 function present(result: Awaited<ReturnType<typeof startRequest>>) {
   const { turn, base, model, budget, runId } = result;
   console.log(
@@ -66,11 +80,11 @@ function present(result: Awaited<ReturnType<typeof startRequest>>) {
   }
   const response = turn.response;
   if (response.kind === ResponseKind.Question) {
-    console.log(`Pi asks | ${safeLabel(response.question)}`);
+    showLine("Pi asks | ", response.question);
   } else {
-    console.log(`Plan | ${safeLabel(response.summary)}`);
+    showLine("Plan | ", response.summary);
     for (const step of response.steps) {
-      console.log(`- ${safeLabel(step)}`);
+      showLine("- ", step);
     }
     for (const [name, value] of Object.entries({
       Evidence: response.evidence,
@@ -82,7 +96,7 @@ function present(result: Awaited<ReturnType<typeof startRequest>>) {
       Regression: [response.regression],
     })) {
       for (const line of value) {
-        console.log(`${name} | ${safeLabel(line)}`);
+        showLine(`${name} | `, line);
       }
     }
     showProbe(response);

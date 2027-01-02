@@ -5,26 +5,46 @@ import { test } from "node:test";
 import { git } from "../v2/candidate.js";
 import { openCommand } from "./fixtures/pi-command.js";
 import { bugReport, example, requestProject } from "./fixtures/pi-request.js";
+import { amountQuestion } from "./fixtures/pi-script-request.js";
 import { createProject } from "./fixtures/project.js";
 
 const proceed = "\x1b[B\r";
 test("the Pi picker clarifies an ambiguous request and saves a read-only draft", async (t) => {
   const { project, env, provider, stateDir } = await requestProject(t);
-  const result = await openCommand(t, project, env, [
+  const saved = await openCommand(t, project, env, [
     ["Describe a new change", "\r"],
     ["What should change?", `${bugReport}\r`],
     ["Confirm local read-only planning", proceed],
-    ["Answer sends feedback", proceed],
-    ["Your example", `${example}\r`],
-    ["Revise sends feedback", "\r"],
+    ["Answer sends feedback", "\r"],
   ]);
+  assert.equal(saved.code, 0, saved.stderr);
+  assert.equal(saved.remaining, 0, saved.stdout);
+  const question = "Pi asks | " + amountQuestion;
+  assert.ok(saved.stdout.replace(/\s+/gu, " ").includes(question), saved.stdout);
+  assert.ok(!saved.stdout.includes(question), "A long question should wrap across lines");
+  const id = /start --continue-request ([a-f0-9-]+)/u.exec(saved.stdout)?.[1];
+  assert.ok(id);
+  assert.equal(provider.arrivals.length, 3);
+
+  const result = await openCommand(
+    t,
+    project,
+    env,
+    [
+      ["Answer sends feedback", proceed],
+      ["Your example", `${example}\r`],
+      ["Revise sends feedback", "\r"],
+    ],
+    ["--continue-request", id],
+  );
   assert.deepEqual(provider.errors, []);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.remaining, 0, result.stdout);
-  assert.match(result.stdout, /Pi asks .*actual and expected/u);
+  const visible = result.stdout.replace(/\s+/gu, " ");
+  assert.ok(visible.includes(question), result.stdout);
   assert.match(result.stdout, /Normalize signed zero/u);
   assert.match(result.stdout, /Evidence .*app\/src\/amount.ts/u);
-  assert.match(result.stdout, /missing values blank/u);
+  assert.match(visible, /missing values blank/u);
   assert.match(result.stdout, /start --continue-request [0-9a-f-]+/u);
   assert.match(result.stderr, /planner tool find: completed/u);
   assert.match(result.stderr, /planner tool read: completed/u);
