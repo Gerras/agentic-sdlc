@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { sse, text, tool } from "./pi-pilot-script.js";
+import { messageText, object, promptRole } from "./pi-script-input.js";
+
+/** Intercepts the SDK at the network boundary and responds only to the selected physical model. */
+export async function hostedSse(input: string | URL | Request, init?: RequestInit) {
+  const post = input instanceof Request && !init ? input : new Request(input, init);
+  const payload = object(await post.json());
+  const xai = payload.model === "grok-4.3";
+  assert.equal(
+    post.url,
+    xai ? "https://api.x.ai/v1/responses" : "https://api.openai.com/v1/responses",
+  );
+  assert.equal(
+    post.headers.get("authorization"),
+    xai ? "Bearer xai-private-marker" : "Bearer sk-private-marker",
+  );
+  assert.equal(post.redirect, "error");
+  assert.ok(post.headers.has("x-agentic-sdlc-send-id"));
+  assert.equal(payload.store, false);
+  assert.doesNotMatch(JSON.stringify(payload), /private-marker/u);
+  assert.ok(Array.isArray(payload.input));
+  const messages = payload.input.map(object);
+  const prompt = messageText(object(messages[1]));
+  const role = promptRole(prompt);
+  const request = object(JSON.parse(prompt.slice(prompt.indexOf("\n") + 1)));
+  const result = messages.find((entry) => entry.type === "function_call_output");
+  const { binding } = request;
+  const path = "src/quantity.mjs";
+  let reply: string;
+  if (role === "implement") {
+    const edit = { oldText: 'return "wrong";', newText: "return String(quantity);" };
+    reply = result ? text("complete") : sse([tool("edit", "edit", { path, edits: [edit] })]);
+  } else if (!result) {
+    reply = sse([tool("read", "read", { path })]);
+  } else if (role === "plan") {
+    const task = object(request.task);
+    reply = text(
+      JSON.stringify({
+        binding,
+        scenarios: task.scenarios,
+        writeScope: task.writeScope,
+        checks: task.checks,
+        steps: ["Show the stored quantity."],
+      }),
+    );
+  } else {
+    assert.equal(role, "review");
+    assert.ok(
+      Array.isArray(request.checks) &&
+        request.checks.length > 0 &&
+        request.checks.every((check) => object(check).passed),
+    );
+    assert.match(JSON.stringify(result.output), /String\(quantity\)/u);
+    reply = text(JSON.stringify({ binding, decision: "approved" }));
+  }
+  return new Response(reply, { headers: { "content-type": "text/event-stream" } });
+}

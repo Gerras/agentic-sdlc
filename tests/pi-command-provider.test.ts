@@ -57,3 +57,49 @@ test("installed picker remembers the provider across repositories and requires e
   assert.doesNotMatch(reused, /Choose a Pi model|API key for/u);
   assert.doesNotMatch(readFileSync(join(directory, "settings.json"), "utf8"), /private-marker/u);
 });
+
+test("confirmed provider selection drives metered delivery from the installed command", async (t) => {
+  const home = createProject(t);
+  for (const xai of [true, false]) {
+    const { project, state } = fixture(t, "approve");
+    const steps: [string, string][] = [
+      ["Enter inspects", "\r"],
+      ["Enter reviews 1.1", "\r"],
+    ];
+    if (!xai) {
+      steps.push([confirm, "\x1b[B\x1b[B\r"]);
+    }
+    steps.push(
+      ["Choose a Pi model", xai ? "\r" : "\x1b[B\r"],
+      xai
+        ? ["API key for xai", "xai-private-marker\r"]
+        : ["API key for openai", "sk-private-marker\r"],
+      [confirm, "\x1b[B\r"],
+    );
+    const result = await openCommand(
+      t,
+      project,
+      {
+        HOME: home,
+        USERPROFILE: home,
+        PI_TEST_OPERATOR_HOME: home,
+        AGENTIC_SDLC_STATE_DIR: state,
+        PI_TEST_HOSTED_SSE: "1",
+      },
+      steps,
+    );
+    assert.equal(result.remaining, 0, result.stdout);
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-marker/u);
+    const id = /"runId": "([a-f0-9-]+)"/u.exec(result.stdout)?.[1];
+    assert.ok(id, result.stdout);
+    const report = readFileSync(join(state, id, "report.json"), "utf8");
+    assert.doesNotMatch(report, /private-marker/u);
+    assert.partialDeepStrictEqual(JSON.parse(report), {
+      status: "accepted",
+      budget: { settled: 6, held: 0, observedUsage: { totalTokens: 150 } },
+    });
+    assert.match(readFileSync(join(state, id, "candidate-a.patch"), "utf8"), /String\(quantity\)/u);
+    assert.match(readFileSync(join(project, "src/quantity.mjs"), "utf8"), /return "wrong"/u);
+  }
+});

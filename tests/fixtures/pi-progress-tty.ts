@@ -28,7 +28,7 @@ if (/[\\/]dist[\\/]v2[\\/](?:cli|command)\.js$/u.test(process.argv[1] ?? "")) {
   });
 }
 
-// A setup-only fixture must never use the real operator's profile or make a network request.
+// A controlled fixture must never use the real operator's profile or make a network request.
 if (process.env.PI_TEST_OPERATOR_HOME) {
   const { homedir } = await import("node:os");
   if (homedir() !== process.env.PI_TEST_OPERATOR_HOME) {
@@ -37,4 +37,8 @@ if (process.env.PI_TEST_OPERATOR_HOME) {
   globalThis.fetch = async () => {
     throw new Error("Unexpected provider request during setup");
   };
+}
+
+if (process.env.PI_TEST_OPERATOR_HOME && process.env.PI_TEST_HOSTED_SSE) {
+  globalThis.fetch = (await import("./pi-hosted-sse.js")).hostedSse;
 }
