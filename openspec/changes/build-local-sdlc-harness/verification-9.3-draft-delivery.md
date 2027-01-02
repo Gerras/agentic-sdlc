@@ -35,3 +35,9 @@ A disposable integration probe using the controlled provider and existing Docker
 A loopback operator can approve the current turn with an explicit decision, separately from giving feedback. The command uses the same private report and patch export as mapped delivery. Approving a stale question or mixing a revision with approval cannot spend another submission.
 
 Both unattended command tests passed on Node 24.22.3. The signed-zero provider exercised the real planner, a refused read outside its approved evidence, an isolated edit, four passing Docker cases and fresh Review. The delivered patch changed only the intended source. Six planning requests plus six delivery requests left two of fourteen. Repeating the approved action returned the same result at twelve. The adopter stayed clean.
+
+## Terminal decision
+
+The picker lists literal examples alongside the proposed steps. Review implementation opens a second confirmation with the original commit, billing route and remaining allowance. Save and Cancel stay first. The command reuses Pi SelectList and the existing delivery controls and progress view. It never applies the patch to the operator's project.
+
+The controlled terminal case removed the fixture's OpenSpec root, selected private setup and declined the final confirmation. It reopened the same request and explicitly approved it. The native edit, Docker checks and fresh Review finished in twelve original-budget submissions. The printed patch contained the fix and the original Git status was clean. All four new and existing request prompt cases passed.

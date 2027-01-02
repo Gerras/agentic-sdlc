@@ -21,14 +21,17 @@ export type DraftApproval = {
   stateDir: string;
   id: string;
   reply: RequestReply & { approve: true };
+  signal?: AbortSignal;
 };
 
 /** Derives the only authorized start from a completed request in its original native store. */
 export async function approvedDelivery(
-  { project, stateDir, id, reply }: DraftApproval,
+  { project, stateDir, id, reply, signal }: DraftApproval,
   context: Context,
 ) {
+  signal?.throwIfAborted();
   const result = await revisitRequest(project, stateDir, id, reply, context);
+  signal?.throwIfAborted();
   const { approved, turn, base, profile, model, budget, modelDigest } = result;
   if (
     !approved ||
@@ -88,6 +91,7 @@ export async function approvedDelivery(
     expectedModelDigest: modelDigest,
     maximumSubmissions: budget.maximumSubmissions,
     awaitRepairApproval: true,
+    ...(signal && { closeSignal: signal }),
   };
   return { request, draft, check, source, reservations, path: join(stateDir, turn.path) };
 }

@@ -101,7 +101,7 @@ async function resumeSelected(
 }
 
 /** Restores native controls on setup failure, success or operator interruption. */
-async function controlledDelivery(
+export async function controlledDelivery(
   action: (context: Context, signal: AbortSignal) => ReturnType<typeof start>,
 ) {
   const controls = cliControls(true, false);
