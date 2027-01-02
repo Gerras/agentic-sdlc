@@ -11,7 +11,7 @@ export function openCommand(
   t: TestContext,
   cwd: string,
   env: NodeJS.ProcessEnv,
-  steps: [string, string | (() => string)][],
+  steps: [string, string | ((diagnostics: string) => string)][],
   args: string[] = [],
 ) {
   const child = spawn(process.execPath, [entry, "start", ...args], {
@@ -46,7 +46,7 @@ export function openCommand(
       cursor = stdout.length;
       steps.shift();
       const key = step[1];
-      child.stdin.write(typeof key === "string" ? key : key());
+      child.stdin.write(typeof key === "string" ? key : key(stderr));
     }
   });
   return once(child, "close").then(([code]) => ({ code, stdout, stderr, remaining: steps.length }));
