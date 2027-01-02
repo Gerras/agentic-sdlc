@@ -23,3 +23,7 @@ The transport rejects private host paths before reserving a submission. Hosted r
 After task selection, the installed command uses Pi's native terminal input, ModelRuntime login and operator settings. No secrets are rendered or copied into settings. Cancel is the default for a new paid start. A resumed run stays on its original model.
 
 The 13 focused picker, history, provider and CLI cases passed on Node 24.22.3. A disposable home and blocked network exercised Escape, pasted synthetic keys, saving and changing providers across repositories and cancelling before spend. Supported hosted choices in this increment use paid API keys. General subscription access and provider-specific OAuth setup remain open. No real credentials or live calls were used.
+
+## Delivery through the confirmed picker
+
+Both installed-command provider tests passed with a disposable home and an in-process synthetic Responses transport. The two deliveries used separate adopters and the real Plan, edit, independent check and fresh Review paths. Each finished with six settled requests, 150 observed tokens and no holds. Both exported a patch without changing the adopter or disclosing the marker in the terminal or report. The fixture checks the provider, endpoint, credential selection and send ID on every request. This does not qualify an actual provider account.
