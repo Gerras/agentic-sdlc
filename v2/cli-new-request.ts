@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context, withContextValue } from "@earendil-works/chord/context";
 import { Input, ProcessTerminal, Text, TuiMainScreen } from "@earendil-works/pi-tui";
+import { chooseDraft, showProbe } from "./cli-draft.js";
 import { stateDirectory } from "./cli-history.js";
 import { pickRow } from "./cli-picker.js";
 import { runPrompt } from "./cli-prompt.js";
@@ -15,9 +16,8 @@ import { roleActivityKey } from "./role-activity.js";
 
 export const describeChange = "Describe a new change";
 const Choice = {
-  Setup: "Use private draft only",
+  Setup: "Set up privately",
   Cancel: "Cancel",
-  Save: "Save and exit",
   Answer: "Answer",
   Revise: "Revise",
 } as const;
@@ -58,7 +58,7 @@ function present(result: Awaited<ReturnType<typeof startRequest>>) {
     `Request ${runId} | ${base}\n${safeLabel(model)} | ${budget.remaining} submissions left | ${budget.held} held`,
   );
   console.log(`Reopen with agentic-sdlc start --continue-request ${runId}`);
-  if (!result.ready || !turn) {
+  if (!turn || (!result.ready && !turn.approval)) {
     console.error("Planning stopped. Check the original model, inputs and remaining budget.");
     process.exitCode = 1;
     return;
@@ -84,9 +84,13 @@ function present(result: Awaited<ReturnType<typeof startRequest>>) {
         console.log(`${name} | ${safeLabel(line)}`);
       }
     }
+    showProbe(response);
     if ("path" in turn) {
+      console.log(`Full draft in private state | ${turn.path}`);
       console.log(
-        `Full draft in private state | ${turn.path}\nProposed check only. Implementation has not started.`,
+        turn.approval
+          ? "Implementation authorized. Check the linked delivery."
+          : "Proposed check only. Implementation has not started.",
       );
     }
   }
@@ -95,7 +99,7 @@ function present(result: Awaited<ReturnType<typeof startRequest>>) {
   }
 }
 
-/** Releases the native owner before each question and checks the original route on every answer. */
+/** Releases the native owner before each question and checks the original route on every answer or approval. */
 async function review(
   project: string,
   stateDir: string,
@@ -116,14 +120,7 @@ async function review(
       return;
     }
     const hosted = Boolean(hostedChoice(model));
-    const billing = hosted ? "paid API key" : "loopback";
-    if (
-      !(await choose(
-        `Saved privately | ${action} sends feedback to ${safeLabel(model)} (${billing})`,
-        Choice.Save,
-        action,
-      ))
-    ) {
+    if (!(await chooseDraft(project, stateDir, result, action, hosted))) {
       return;
     }
     const text = await ask(action === Choice.Answer ? "Your example" : "What should Pi revise?");
@@ -150,7 +147,7 @@ async function review(
   }
 }
 
-/** Plans against HEAD with a confirmed model. No action in this menu can release a writer. */
+/** Plans against HEAD with a confirmed model. A separate explicit decision can authorize an isolated edit. */
 export async function describe(
   target: ReturnType<typeof currentProject>,
   selection: Selection = {},
