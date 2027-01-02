@@ -91,3 +91,30 @@ with its original UUID and one held request still counted against eight.
 The original order, B's latest marker and B's report bytes were unchanged.
 An intervening resume invalidated an open confirmation while preserving
 the original Plan decision and its two submissions. No live profile was used.
+
+## Installed command qualification
+
+The first two-run fixture failed when the controlled provider compared B's
+Plan to A's. Each simulated endpoint intentionally remembers the exact Plan
+for a single run. The final test gives B a separate provider for the same
+project and state directory. This also exercises refusal of B's profile
+when resuming A.
+
+All nine focused CLI tests passed on Linux. Repacked the built command
+and installed the private archive in an empty Bun home. The same nine
+cases passed with the copied launch fixture invoking the installed
+`agentic-sdlc` on PATH and recognizing that executable in its TTY fixture.
+Seeding and competing explicit runs still used the ordinary harness CLI.
+Bun blocked one dependency postinstall. No script override was needed.
+
+A separate Linux pseudo-terminal exercise used the installed binary without
+a TTY preload, harness path or per-run flags. From a nested project with
+two active changes it used default external storage in a disposable home.
+Six synthetic requests reached acceptance with a report and patch, the
+terminal attributes were restored, and the adopting checkout remained
+clean. The terminal capture contained neither the synthetic key nor a
+private absolute path. No Windows desktop application was used.
+
+This qualifies individual eligible tasks and confirmed local pause
+recovery. It leaves the change open for dependency-ordered delivery,
+portable evidence and destination-specific selection, sync and archive.
