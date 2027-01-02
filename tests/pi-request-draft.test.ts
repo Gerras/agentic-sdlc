@@ -36,7 +36,17 @@ test("a proposed regression needs a verified source read and never authorizes de
   assert.throws(() => parse({ ...answer, evidence: ["other.ts"] }), /verified reads/u);
   assert.throws(() => parse({ ...answer, checks: ["trust-me"] }), /Invalid planning response/u);
   assert.throws(() => parse({ ...answer, change: "../overwrite" }), /Invalid planning response/u);
-  const draft = parse(answer);
+  const probe = {
+    file: path,
+    exportName: "amount",
+    cases: [{ args: [{ negativeZero: true }], expected: "$0.00" }],
+  };
+  assert.throws(() => parse({ ...answer, probe: { ...probe, file: "other.ts" } }));
+  assert.throws(() => parse({ ...answer, probe: { ...probe, command: "anything" } }));
+  assert.throws(() =>
+    parse({ ...answer, probe: { ...probe, cases: [...probe.cases, ...probe.cases] } }),
+  );
+  const draft = parse({ ...answer, probe });
   assert.equal(draft.kind, "draft");
   const digest = await draftArtifacts(temp.path, draft);
   assert.match(digest, /^[0-9a-f]{64}$/u);
