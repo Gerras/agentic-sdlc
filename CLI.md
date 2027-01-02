@@ -28,7 +28,7 @@ Bare `start` begins by inspecting the Git commit at HEAD without contacting a mo
 
 In an interactive terminal, use the arrow keys and Enter to inspect a change. Escape closes the picker. Selecting a change shows task eligibility and dependencies or tells you which planning inputs are missing. It grants no permission to edit.
 
-The change view includes prior runs in start order. It labels the most recently started run and shows report references relative to the state directory. The installed picker uses `~/.agentic-sdlc/runs` by default. Set `AGENTIC_SDLC_STATE_DIR` to a private absolute directory outside the project to see runs created with that `--state-dir`. Opening the view never resumes a run.
+The change view includes prior runs in start order. It labels the most recently started run and shows report references relative to the state directory. The installed picker uses `~/.agentic-sdlc/runs` by default. Set `AGENTIC_SDLC_STATE_DIR` to a private absolute directory outside the project to see runs created with that `--state-dir`. Select a **Report** row to inspect a compact summary directly from Pi Durable, even without a model configured. Inspection never resumes a run or rewrites its report and patches.
 
 For explicit task inspection run the second command at the Git root. Substitute your change name and add `--spec-root apps/store/openspec` for a nested root. The [task mapping and check requirements](v2/README.md#run-the-delivery-workflow) apply. Explicit options go to the existing Pi workflow. The local model route uses a controlled loopback endpoint. Subscription delivery remains restricted to the supervised pilot.
 

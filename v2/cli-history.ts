@@ -1,8 +1,12 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { TaskStatus } from "./durable-contract.js";
+import { describeReport } from "./durable-report.js";
 import { safeLabel } from "./progress-activity.js";
-import { HistoryStatus, history } from "./run-history.js";
+import { interactiveReport } from "./progress-view.js";
+import { HistoryStatus, history, readStoredRun } from "./run-history.js";
+import { findStart } from "./start-catalog.js";
 import { outside } from "./start-inputs.js";
 
 /** Resolves an operator-owned location before touching any database or creating directories. */
@@ -41,4 +45,50 @@ export async function showHistory(project: string, specRoot: string, change: str
     }
   }
   return { stateDir, runs };
+}
+
+/** Selects admitted reports in original order, preserving a distinct action from a new task. */
+export function reportItems(runs: Awaited<ReturnType<typeof history>>["runs"]) {
+  return runs
+    .filter((run) => run.status === HistoryStatus.Admitted)
+    .map((run) => ({
+      value: `Report ${run.runId}`,
+      label: `Report ${run.runId}`,
+      description: safeLabel(run.workflowStatus),
+      runId: run.runId,
+    }));
+}
+
+/** Reopens the selected native record for a safe summary, without publishing or resuming. */
+export async function inspectHistory(
+  target: { stateDir: string; project: string; specRoot: string; change: string },
+  runId: string,
+) {
+  const { stateDir, project, specRoot, change } = target;
+  const directory = realpathSync(stateDir);
+  if (!outside(project, directory)) {
+    throw new Error("State directory resolves inside the project");
+  }
+  const reservation = await findStart(directory, runId);
+  if (
+    reservation.project !== project ||
+    reservation.specRoot !== specRoot ||
+    reservation.change !== change
+  ) {
+    throw new Error("Run selection changed");
+  }
+  const stored = await readStoredRun(directory, reservation);
+  if (stored.status !== HistoryStatus.Admitted) {
+    throw new Error("Run is unavailable");
+  }
+  const { state, budget, evidence, task } = stored;
+  const summary = describeReport(
+    state,
+    budget,
+    evidence.blocked,
+    evidence.failure,
+    "acceptance" in evidence ? evidence.acceptance : undefined,
+    task.state.status !== TaskStatus.Terminal,
+  );
+  console.log(JSON.stringify(interactiveReport(summary), null, 2));
 }

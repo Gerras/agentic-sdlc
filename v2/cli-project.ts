@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { artifactDigest } from "./bindings.js";
 import type { browse } from "./cli-changes.js";
 import { cliControls } from "./cli-controls.js";
+import { inspectHistory, reportItems } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
 import { deliveryCommand, terminalDiagnostic } from "./cli-report.js";
 import { safeLabel } from "./progress-activity.js";
@@ -49,26 +50,46 @@ async function confirmDelivery(title: string) {
 export async function selectDelivery(selection: Selection) {
   const { tasks, project, base, specRoot, change, stateDir } = selection;
   const eligible = new Set(tasks.filter((task) => task.eligible).map((task) => task.id));
+  const reports = reportItems(selection.runs);
+  const { AGENTIC_SDLC_PI_PROFILE: directory, AGENTIC_SDLC_PI_MODEL: model } = process.env;
   if (eligible.size === 0) {
     console.log("No eligible tasks in this commit.");
-    return;
-  }
-  const { AGENTIC_SDLC_PI_PROFILE: directory, AGENTIC_SDLC_PI_MODEL: model } = process.env;
-  if (!directory || !model) {
+  } else if (!directory || !model) {
     console.log(
-      "Inspection complete. No run started. Configure AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL for local delivery.",
+      "No run started. Configure AGENTIC_SDLC_PI_PROFILE and AGENTIC_SDLC_PI_MODEL for local delivery.",
     );
+    eligible.clear();
+  }
+  const rows = eligible.size > 0 ? taskItems(tasks) : [];
+  for (const report of reports) {
+    eligible.add(report.value);
+  }
+  if (eligible.size === 0) {
     return;
   }
 
-  let hint = "Check the external Pi profile and local loopback model.";
+  let hint = "Unable to inspect this selection. Reopen the change and try again.";
   try {
-    const route = await localRoute(project, directory, model);
-    hint = "Unable to confirm the selected task.";
-    const taskId = await pickRow("Select one task", taskItems(tasks), eligible, "reviews");
-    if (!taskId) {
+    const choice = await pickRow(
+      "Select a new task or inspect a report",
+      [...rows, ...reports],
+      eligible,
+      "reviews",
+    );
+    if (!choice) {
       return;
     }
+    const report = reports.find((row) => row.value === choice);
+    if (report) {
+      return await inspectHistory(selection, report.runId);
+    }
+    if (!directory || !model) {
+      return;
+    }
+    const taskId = choice;
+    hint = "Check the external Pi profile and local loopback model.";
+    const route = await localRoute(project, directory, model);
+    hint = "Unable to confirm the selected task.";
     const title = `Confirm local delivery | ${safeLabel(change)} | ${safeLabel(taskId)}\n${base}\n${safeLabel(model)} | up to ${defaultSubmissionLimit} submissions | isolated checkout`;
     if (!(await confirmDelivery(title))) {
       return;
