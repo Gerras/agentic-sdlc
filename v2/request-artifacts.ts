@@ -58,6 +58,9 @@ export async function draftArtifacts(project: string, draft: RequestDraft) {
     `- [ ] 1.1 ${summary}`,
     "## Proposed regression check",
     regression,
+    ...(draft.probe
+      ? [[`${fence}json`, JSON.stringify(draft.probe, null, 2), fence].join("\n")]
+      : []),
     [fence + taskMappingFence, JSON.stringify(mapping, null, 2), fence].join("\n"),
   ];
   for (const [path, lines] of new Map([
