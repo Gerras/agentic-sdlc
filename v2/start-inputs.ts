@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { artifactDigest } from "./bindings.js";
 import { git } from "./candidate.js";
 import { Workflow } from "./durable-contract.js";
+import { hostedApi } from "./hosted-provider.js";
 import { inferenceEndpoint } from "./inference-transport.js";
 import { admitPilot } from "./pilot-admission.js";
 import { resolvePiModel } from "./roles.js";
@@ -148,6 +149,9 @@ export async function resolveStart(request: StartRequest) {
   const local = pilot
     ? undefined
     : await resolvePiModel(profile, model).catch(initializationFailure);
+  if (local?.api === hostedApi && (!outside(project, profile) || !request.expectedModelDigest)) {
+    throw new Error("Hosted delivery requires interactive model and billing confirmation");
+  }
   const endpoint = local ? inferenceEndpoint(local.baseUrl) : subscriptionRoute.endpoint;
   const modelDigest = artifactDigest(local ?? subscriptionRoute);
   const maximumSubmissions = request.maximumSubmissions ?? defaultSubmissionLimit;
