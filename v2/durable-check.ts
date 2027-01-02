@@ -17,6 +17,7 @@ import {
   reconcileCheck,
 } from "./check-docker.js";
 import { stageCheck } from "./check-input.js";
+import { stageProbe } from "./draft-probe.js";
 import type { BudgetWriter } from "./inference-access.js";
 import { invocation } from "./invoke.js";
 import { type Admission, type RunState, readTransactionalRun, writeRun } from "./workflow-state.js";
@@ -76,6 +77,7 @@ async function observeCheck(
   const owner = launchOwner(launch);
   runtime.signal.throwIfAborted();
   const root = stageCheck(attempt, inputs.directory, id);
+  const removeProbe = stageProbe(root, check);
   const docker = checkDocker(inputs.directory, launch.docker);
   let container: string | undefined;
   try {
@@ -93,6 +95,7 @@ async function observeCheck(
     }, context);
     state.activeCheck = started;
     const result = await executeCheck(docker, container, runtime.signal);
+    removeProbe();
     requireCandidate(attempt);
     if (digest(root) !== attempt.candidate.digest) {
       throw new Error("Check input changed during execution");
