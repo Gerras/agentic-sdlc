@@ -32,6 +32,24 @@ The change view includes prior runs in start order. It labels the most recently 
 
 For explicit task inspection run the second command at the Git root. Substitute your change name and add `--spec-root apps/store/openspec` for a nested root. The [task mapping and check requirements](v2/README.md#run-the-delivery-workflow) apply. Explicit options go to the existing Pi workflow. The local model route uses a controlled loopback endpoint. Subscription delivery remains restricted to the supervised pilot.
 
+## Describe a bug or feature
+
+1. In the project, run `agentic-sdlc start` and select **Describe a new change**. For example, type “Negative values look wrong. Can you fix this?” If there is no OpenSpec root, choose **Use private draft only** to keep setup outside the checkout.
+2. Check the model, billing and budget. For a hosted model, your description and the committed files Pi reads can leave your machine. Keep private data out of the request. Select **Plan** to proceed or **Cancel** to leave without model usage. Planning defaults to 14 submissions across all turns.
+3. If Pi asks for an example, choose **Answer** and describe what you saw and what you expected. For example, “I see `-$0.00` when the amount rounds to zero. Show `$0.00`. Keep genuine negatives and leave missing amounts blank.”
+4. Inspect the proposed steps, cited files, risk and regression check. Choose **Revise** to send feedback, or **Save and exit**. Escape also leaves the saved turn intact. Reopen it with `agentic-sdlc start --continue-request RUN_ID` from the same repository.
+
+Pi works on the selected commit. Local edits are invisible to the planner. File filters exclude hidden paths and some common sensitive filenames, but ordinary tracked source may still contain secrets. Only use a provider approved for that source. The full proposal, design, specs and tasks are saved under the printed path relative to the private state directory. A proposal has no registered check and cannot launch implementation. Keep state private, including prompts, answers and model output.
+
+For an unattended request, configure the loopback model described below and capture stdout as private JSON. Add `--private-setup` if the project has no OpenSpec root. Use the returned run ID and current token to answer a question or revise a draft. Arguments can appear in shell history.
+
+```sh
+agentic-sdlc start --request "Negative values look wrong" --request-key signed-zero --max-submissions 14
+agentic-sdlc start --continue-request RUN_ID --turn TURN_TOKEN --answer "A tiny negative amount displays a minus sign at zero cents."
+```
+
+Use a fresh request key for a different report. Repeating an identical start key retrieves the same run. Inspection with only `--continue-request RUN_ID` never submits an answer.
+
 ## Run one eligible task
 
 For delivery, prepare Linux Docker and the [pinned check image](v2/README.md#run-the-delivery-workflow). For a local model, set `AGENTIC_SDLC_PI_PROFILE` to the absolute path of a trusted Pi profile outside the adopting repository. Set `AGENTIC_SDLC_PI_MODEL` to its `provider/model` entry for a local OpenAI-compatible server at `http://127.0.0.1:<port>/v1`. Keep `models.json` and any `auth.json` as ordinary private files. Leave both unset to use the hosted picker.

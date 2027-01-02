@@ -37,3 +37,15 @@ The compiled entry point test and all three prior command cases passed. A contro
 The existing Pi picker now offers **Describe a new change** with or without active tasks. The Pi editor accepts the report. Private setup and the model and budget confirmation default to cancellation. The planner's session events use the same progress renderer as delivery. Closing the native owner before user input lets the developer leave and reopen the question or proposal. No step releases an edit or a check.
 
 Fourteen CLI and terminal cases passed against the source build, including interactive clarification and declining setup without provider access. The two new interaction cases passed again after adding a message for inspection at a different revision.
+
+## Reopening a hosted proposal
+
+Seven focused discovery, owner, draft and CLI tests passed. The simulated hosted case used a disposable home and Pi's Responses adapter. After closing the prompt, the operator could inspect the same draft without its key. A revision was refused before starting the planner. Restoring the original credential allowed a new read and revised proposal. Four submissions were spent overall with ten remaining. No other provider received a call. The terminal exposed neither the key nor the private turn token.
+
+## Packaged CLI verification
+
+The combined source at `62968705f13c0ab62f724580f1d0800240bcac0d` passed a frozen Bun 1.4.5 install and `node --run check` on Node 24.22.3 under Linux. All 302 tests passed with zero failures, cancellations, skips or todos. Biome reported 45 advisory file-length warnings and no blocking errors.
+
+A second clean worktree produced a private tarball with SHA-256 `01548705e4f07b1f8cf42e3aa8484e1d6850312465a819762515445ad37bb3cd`. Bun installed it under an isolated directory. The unattended case passed first. Five interactive cases initially failed because the scratch terminal fixture matched the compiled entry path and Bun invoked a symlink instead. Resolving the entry path in the scratch fixture enabled the intended simulated terminal. All six cases passed on the same installed package. No personal installation or live model was used.
+
+After planning, a separate comparison ran the original disposable formatter against examples withheld from the planner. For `-0.001` the result was `-$0.00` instead of `$0.00`. For `-1.01` it was `-$1.01` and for a missing amount it was blank. The proposed regression covers all three outcomes. This exercise used synthetic responses and a synthetic repository. The developer's project, provider account and the approval-to-delivery handoff still need separate qualification. Task 9.3 stays open.

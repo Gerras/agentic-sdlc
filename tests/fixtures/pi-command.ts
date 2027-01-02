@@ -6,14 +6,15 @@ import type { TestContext } from "node:test";
 const entry = resolve("dist/v2/command.js");
 const commandTimeoutMs = 90_000;
 
-/** Feeds one operator action per actual prompt in the adopting project. */
+/** Feeds the actual start or continuation prompts in the adopter, one operator action at a time. */
 export function openCommand(
   t: TestContext,
   cwd: string,
   env: NodeJS.ProcessEnv,
   steps: [string, string | (() => string)][],
+  args: string[] = [],
 ) {
-  const child = spawn(process.execPath, [entry, "start"], {
+  const child = spawn(process.execPath, [entry, "start", ...args], {
     cwd,
     windowsHide: true,
     timeout: commandTimeoutMs,
