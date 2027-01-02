@@ -1,53 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
 import { type Context, withContextValue } from "@earendil-works/chord/context";
-import { artifactDigest } from "./bindings.js";
 import type { browse } from "./cli-changes.js";
 import { cliControls } from "./cli-controls.js";
 import { inspectHistory, reportItems } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
+import { displayedRoute, localProfile, profileHint } from "./cli-provider.js";
 import { deliveryCommand, terminalDiagnostic } from "./cli-report.js";
-import { hostedApi } from "./hosted-provider.js";
-import { inferenceEndpoint } from "./inference-transport.js";
 import { safeLabel } from "./progress-activity.js";
-import { resolvePiModel } from "./roles.js";
 import { selectedPauseKey } from "./run-control.js";
 import { resume, start } from "./start.js";
-import { defaultSubmissionLimit, outside, resolveTarget } from "./start-inputs.js";
+import { defaultSubmissionLimit, resolveTarget } from "./start-inputs.js";
 
 /** A committed selection with its task rows and external history, after scratch cleanup. */
 type Selection = NonNullable<Awaited<ReturnType<typeof browse>>>;
-
-/** Refuses a project-supplied profile, including file replacements during confirmation. */
-function localProfile(project: string, directory: string) {
-  const profile = realpathSync(directory);
-  if (!isAbsolute(directory) || !outside(project, profile)) {
-    throw new Error("Expected an external profile");
-  }
-  for (const name of ["models.json", "auth.json"]) {
-    const file = lstatSync(join(profile, name), { throwIfNoEntry: false });
-    if (file && (!file.isFile() || file.nlink !== 1)) {
-      throw new Error("Expected ordinary profile files");
-    }
-  }
-  return profile;
-}
-
-/** Resolves the displayed route through Pi's offline model catalog. */
-async function localRoute(project: string, directory: string, model: string) {
-  const profile = localProfile(project, directory);
-  const selected = await resolvePiModel(profile, model);
-  if (selected.api === hostedApi) {
-    throw new Error(profileHint);
-  }
-  return {
-    profile,
-    model,
-    expectedModelDigest: artifactDigest(selected),
-    endpoint: inferenceEndpoint(selected.baseUrl),
-  };
-}
 
 const Choice = { Cancel: "Cancel", Start: "Start", Resume: "Resume" } as const;
 
@@ -98,14 +63,13 @@ async function chooseAction(selection: Selection, configured: boolean) {
 
 /** The inspected native pause, carried only while the run owner is closed. */
 type Paused = NonNullable<Awaited<ReturnType<typeof inspectHistory>>>;
-const profileHint = "Check the external Pi profile and local loopback model.";
 
 /** Authorizes only the inspected pause and original model, with no implicit gate response. */
 async function resumeSelected(
   paused: Paused,
   project: string,
   directory: string,
-  route: Awaited<ReturnType<typeof localRoute>>,
+  route: Awaited<ReturnType<typeof displayedRoute>>,
 ) {
   const { model } = route;
   if (
@@ -120,7 +84,7 @@ async function resumeSelected(
   if (!(await confirmDelivery(title, Choice.Resume))) {
     return;
   }
-  const current = await localRoute(project, directory, model);
+  const current = await displayedRoute(project, directory, model);
   if (
     current.profile !== route.profile ||
     current.expectedModelDigest !== route.expectedModelDigest
@@ -162,7 +126,7 @@ export async function selectDelivery(selection: Selection) {
       return;
     }
     hint = profileHint;
-    const route = await localRoute(project, directory, model);
+    const route = await displayedRoute(project, directory, model);
     if ("paused" in selected) {
       hint = "";
       return await resumeSelected(selected.paused, project, directory, route);
