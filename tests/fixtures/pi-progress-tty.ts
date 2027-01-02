@@ -42,3 +42,6 @@ if (process.env.PI_TEST_OPERATOR_HOME) {
 if (process.env.PI_TEST_OPERATOR_HOME && process.env.PI_TEST_HOSTED_SSE) {
   globalThis.fetch = (await import("./pi-hosted-sse.js")).hostedSse;
 }
+if (process.env.PI_TEST_OPERATOR_HOME && process.env.PI_TEST_PLAN_SETUP) {
+  globalThis.fetch = (await import("./pi-chatgpt.js")).signInFixture;
+}

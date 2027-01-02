@@ -19,3 +19,7 @@ Investigation of a failed controlled Plan showed that Pi places tools in an init
 The terminal offers Sign in with ChatGPT separately from paid key entry. Pi's native login manages registration, state, callback, token exchange and refresh. Its trusted settings supply a stable installation ID. The operator opens the sign-in link and only Pi receives the hidden redirect. Escape cancels and no browser is launched. Role dispatch and the final confirmation use the original named selection.
 
 The controlled first-use rehearsal reached the ChatGPT plan confirmation, cancelled without inference and remembered the selection in a second project. Five other command and request prompt tests passed. The next test change retains that rehearsal. Account access and model availability still require separate, explicitly authorized live qualification.
+
+## Login cancellation and reuse
+
+The retained CLI test uses an isolated home, a system-assigned loopback port in the fixture and fully simulated token and model-list responses. The native prompt consumed the synthetic redirect without printing it. A separately cancelled login left no usable plan credential. A second repository used the original choice with an ambient API key present. The fixture rejects unexpected network requests.
