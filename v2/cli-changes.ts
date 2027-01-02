@@ -1,41 +1,25 @@
 import { mkdtempDisposableSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, posix } from "node:path";
+import { basename, join } from "node:path";
 import { IntakeStatus } from "../src/controller/intake/intake-status.js";
 import { listChanges } from "../src/controller/intake/openspec.js";
 import { startIntake } from "../src/controller/intake/start.js";
-import { checkout, git } from "./candidate.js";
+import { checkout } from "./candidate.js";
 import { showHistory } from "./cli-history.js";
 import { pickRow, taskItems } from "./cli-picker.js";
+import { currentProject } from "./cli-root.js";
 import { safeLabel } from "./progress-activity.js";
 import { outside } from "./start-inputs.js";
 import { taskRows } from "./task-view.js";
 
 const shortCommitLength = 12;
 
-/** Picks a single committed root or the closest enclosing project in a multi-root repository. */
-function selectRoot(project: string, base: string) {
-  const files = git(project, "ls-tree", "-r", "--name-only", "-z", base).split("\0");
-  const roots = files
-    .filter((file) => /(?:^|\/)openspec\/config\.ya?ml$/u.test(file))
-    .map(posix.dirname);
-  if (roots.length <= 1) {
-    return roots[0];
-  }
-  const cwd = realpathSync(process.cwd());
-  return roots
-    .filter((root) => !outside(join(project, posix.dirname(root)), cwd))
-    .sort((a, b) => b.length - a.length)[0];
-}
-
 /** Inspects only HEAD, without loading a model, reserving a run or using local edits. */
 export async function browse() {
-  let hint = "Run agentic-sdlc start inside a Git repository with a committed revision.";
+  let hint =
+    "Use a Git repository with a committed revision and select one of the configured projects.";
   try {
-    const project = realpathSync(git(process.cwd(), "rev-parse", "--show-toplevel").trimEnd());
-    const base = git(project, "rev-parse", "--verify", "HEAD").trim();
-    hint = "Commit an openspec/config.yaml or run start under one of the configured projects.";
-    const specRoot = selectRoot(project, base);
+    const { project, base, specRoot } = currentProject();
     if (!specRoot) {
       throw new Error(hint);
     }
