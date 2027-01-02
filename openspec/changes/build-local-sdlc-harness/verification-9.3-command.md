@@ -118,3 +118,13 @@ private absolute path. No Windows desktop application was used.
 This qualifies individual eligible tasks and confirmed local pause
 recovery. It leaves the change open for dependency-ordered delivery,
 portable evidence and destination-specific selection, sync and archive.
+
+## Installed help
+
+The installed command originally showed resume examples using the harness
+checkout's package script. Installed help now uses `agentic-sdlc start`
+and identifies the picker state directory. The installed help case passed
+from an empty adopting directory. The nine other command cases passed with
+the repacked executable. Both protected source help scenarios passed.
+The direct compiled `node --run start -- --help` output matched the
+previous build byte for byte.

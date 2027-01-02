@@ -43,6 +43,9 @@ async function main() {
     },
   });
   if (values.help) {
+    const resumeExample = import.meta.main
+      ? "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state"
+      : "agentic-sdlc start --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir EXTERNAL_RUN_STATE";
     console.log(usage);
     console.log(subscriptionUsage);
     console.log("Local start: use --task <id> or --pick-task to select one eligible task.");
@@ -63,16 +66,12 @@ async function main() {
       "agentic-sdlc --history --state-dir <dir> --change <change> [--project <repo>] [--spec-root openspec]",
     );
     console.log("\nResume example:");
-    console.log(
-      "node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state",
-    );
+    console.log(resumeExample);
     console.log("\nRepair approval example:");
     console.log(
       "Confirm pending.kind is approve-repair. Inspect the failed check or review finding, then review the candidate patch before using pending.token from the same run's private report.json.",
     );
-    console.log(
-      'node --run start -- --resume 123e4567-e89b-42d3-a456-426614174000 --state-dir ./run-state --decision "<pending-token>"',
-    );
+    console.log(`${resumeExample} --decision "<pending-token>"`);
     console.log(
       "Replace the example run UUID, state directory, and token with your run's values. Keep the token private; withhold the decision to leave the run waiting.",
     );
